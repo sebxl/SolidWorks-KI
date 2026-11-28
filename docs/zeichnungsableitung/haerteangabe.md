@@ -272,11 +272,52 @@ unterscheidet. `tiefe.art`: `CHD`, `SHD`, `NHD`, `CLT` (CLT in µm, die anderen 
 Jede erzeugte Zeile sollte intern den Beleggrad ihrer Regel tragen (z. B. im Prüfbericht), damit der Prüfer C-Wortlaut
 erkennt und mit der Firmenvorlage abgleicht.
 
+## Kurzschreibweise (Nutzerentscheidung 28.11.2026)
+
+Wörtlich: „Lieber kürzer schreiben. Außerdem, Punkte wie Wärmebehandlung, wenn da ein Satz gehärtet steht, dann wird das
+meist einfach angegeben mit Einsatzhärten und in Klammern die Temperatur und Dauer, ganz kurz. Dass da jemand
+‚einsatzgehärtet und angelassen‘ reinschreibt, ist unüblich.“
+
+Die Tabelle oben (Wortangabe als Zustand, Klammerform nach ISO 15787:2016) ist damit für die Zeichnung abgelöst. swki
+schreibt jetzt so, wie es in der Werkstatt üblich ist. Feld und Band verwenden dieselbe Form
+(`swki/zeichnung/toleranzangaben.py`):
+
+| Spec | Feld Wärmebehandlung / Härte / Härtetiefe | Band (Rückfall) |
+|---|---|---|
+| `einsatzhaerten`, 60 ± 2 HRC, CHD 0,8 +0,4/0, 550 HV1 | „Einsatzhärten“ / „60 ± 2 HRC“ / „CHD 0,8 +0,4“ | „Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4“ |
+| dasselbe mit `temperatur: 930`, `dauer: 4` | „Einsatzhärten (930 °C, 4 h)“ | „Einsatzhärten (930 °C, 4 h), …“ |
+| `haerten_anlassen`, 58 +4 HRC | „Härten + Anlassen“ / „58 +4 HRC“ | „Härten + Anlassen, 58 +4 HRC“ |
+| `haerten`, ≥ 58 HRC | „Härten“ / „≥ 58 HRC“ | „Härten, ≥ 58 HRC“ |
+| `nitrieren`, `zustand: vor_schleifen` | „Nitrieren, vor dem Schleifen“ | ebenso |
+| `verzinken`, ISO 2081 Fe//Zn8 | Feld Oberflächenbehandlung „Verzinken ISO 2081 Fe//Zn8“ | ebenso |
+| CHD mit Grenzhärte 600 HV3 | „CHD 0,8 +0,4 (600 HV3)“ | ebenso |
+
+Regeln:
+
+- **Verfahren als Substantiv:** Einsatzhärten, Härten, Härten + Anlassen, Vergüten, Randschichthärten, Nitrieren,
+  Nitrocarburieren, Glühen. Die Oberflächenbehandlungen schreibt swki ebenso (Eloxieren, Hartanodisieren, Verzinken,
+  Brünieren, Beschichten), damit beide Felder eine Schreibweise haben. Die Nutzeraussage betraf nur die Wärmebehandlung;
+  für die Oberflächen ist die Substantivform eine Folgerung von swki.
+- **Temperatur und Dauer** in Klammern, und zwar nur aus den optionalen Spec-Feldern `behandlung[].temperatur` (°C) und
+  `dauer` (h). swki erfindet keine Werte; die Referenz-Specs nennen keine. Die Felder stehen nur in der Prüfsumme, wenn
+  sie vorhanden sind (wie `behandlung` selbst). Bestehende Freigaben bleiben deshalb gültig.
+- **Härte ohne Klammern:** „60 ± 2 HRC“, einseitig „58 +4 HRC“, beidseitig verschieden „58 +2/−1 HRC“, ohne Abmaße
+  „≥ 58 HRC“, Kernhärte „Kern 30 ± 5 HRC“.
+- **Härtetiefe:** „CHD 0,8 +0,4“ ohne „=“ und ohne „mm“ (mm ist die Einheit der Zeichnung). „/0“ entfällt nur, wenn
+  `minus` 0 ist oder fehlt; ein Minus ungleich 0 bleibt stehen („CHD 0,8 +0,4/−0,1“, „CHD 0,8 0/−0,2“).
+- **Grenzhärte** nur, wenn sie vom Regelfall abweicht. Ein Regelfall ist nur für CHD belegt (550 HV1, A). Bei SHD, NHD
+  und CLT bleibt jede angegebene Grenzhärte stehen.
+
+Offen bleibt der Härtestil als Hausregel (ISO 15787:2016 oder DIN 6773). Die Kurzform richtet sich nach der
+Werkstattpraxis, nicht nach dem Wortlaut einer der beiden Normen. „58 +4 HRC“ entspricht der verbreiteten Schreibweise
+nach DIN 6773, nur mit Leerzeichen.
+
 ## Offene Fragen
 
 - Genauer Wortlaut und Typografie der Härteangabe nach ISO 15787:2016 (Klammer, ±, „0/−4“, CHD-Form): PDF-Kandidat
   iTeh-Musterauszug oder Normkauf.
-- Nutzerentscheidung: Härtestil `iso15787_2016` oder `din6773` (in der Firma üblich?).
+- Nutzerentscheidung: Härtestil `iso15787_2016` oder `din6773` (in der Firma üblich?). Seit 28.11.2026 schreibt die
+  Zeichnung die Kurzform nach der Werkstattpraxis (Abschnitt „Kurzschreibweise“).
 - **„Darf nicht behandelt werden“ ist im Vorschlag nicht ausdrückbar.** Beispiel: ein Gewinde soll beim Einsatzhärten weich
   bleiben (Kap. 2: Punktlinie nach 2018 bzw. Vermerk „Abdecken“). Möglich wäre am Feature
   `behandlung: {ausnehmen: <id|art>}` oder ein Top-Level-Feld `ausgenommen: [feature-ids]` im Eintrag. Das ist noch nicht entschieden.

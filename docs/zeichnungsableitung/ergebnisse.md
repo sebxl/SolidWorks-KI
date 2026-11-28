@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
 | Z1.3 Zeichnen | umgesetzt: Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
 | Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
-| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
+| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
 ## Z1.1 – was jetzt gilt
 
@@ -215,7 +215,7 @@ Was jetzt gilt:
   `form_lage` mit IT-Grad meldet `FORM_LAGE_IT_OHNE_TABELLE` (keine ISO-286-Tabelle).
 - **Sammelangaben** als Hinweis im Band über dem Schriftfeld:
   - immer: Allgemeintoleranzen ISO 2768-1:1989 – m, Tolerierung ISO 8015:2011, Kanten ISO 13715 −0,1 … −0,3,
-    „Maßgebend ist die Zeichnung“;
+    „Maßgebend ist die Zeichnung“ (seit 28.11. in Kurzform, siehe „Kurzschreibweise, Detail und Ausschnitt“);
   - dazu Behandlung und Halbzeug aus der Spec;
   - rechts daneben das Rauheitsfeld (Symbol „Ra 3,2“, „Alle Flächen ohne andere Angabe“; bis 28.11. die Textzeile
     „Oberflächen ohne Angabe: Ra 3,2“, siehe „Nutzerentscheidungen 28.11.2026“).
@@ -267,7 +267,8 @@ Teil- und Zeichnungs-SHA unverändert, danach keine Dokumente offen.
 
 Vorschläge – Nutzer entscheidet:
 - **Härtestil** nach ISO 15787:2016 / DIN ISO 15787:2018 („(60 ± 2) HRC“, „CHD = (0,8 +0,4/0) mm“) statt DIN 6773
-  („58+4 HRC“). Der Normtext liegt uns nicht vor (`haerteangabe.md`).
+  („58+4 HRC“). Der Normtext liegt uns nicht vor (`haerteangabe.md`). Seit 28.11. schreibt die Zeichnung die
+  Kurzform nach Werkstattpraxis („60 ± 2 HRC“, „CHD 0,8 +0,4“); der Stil als Hausregel bleibt offen.
 - **Ⓔ aus `toleranzen`:** Jede Passung aus `toleranzen` gilt als Passmaß und bekommt Ⓔ, reine Abmaße nicht. Das ist
   eine feste Regel: `toleranzen` kennt nur `passung` bzw. Abmaße, ein Feld `huelle` gibt es nur am Feature.
   Alternative: `huelle` auch in `toleranzen` zulassen.
@@ -318,7 +319,8 @@ Offen:
   (`zeichnen._radius_rahmen`). Die PDF-Prüfung übersah es, weil SolidWorks diesen Rahmen als Viereck (`qu`) ins PDF
   schreibt und `pruefe_pdf` nur Linien und Rechtecke las; jetzt zählen Vierecke mit (Test mit den Live-Zahlen). Am
   alten PDF findet die Prüfung den Befund jetzt (SpannplatteZ und Spannplatte).
-- **Beschriftung „EINZELHEIT Z“ über der Ansicht** bleibt.
+- **Beschriftung „EINZELHEIT Z“ über der Ansicht** bleibt – *abgelöst am selben Tag:* „DETAIL Z“ (vergrößert) bzw.
+  „AUSSCHNITT Z“ (Blattmaßstab), Abschnitt „Kurzschreibweise, Detail und Ausschnitt“. Die Lage über der Ansicht bleibt.
 
 Offen: Ob das Grundsymbol (beliebiges Verfahren) oder „Bearbeitung verlangt“ (wie an den Merkmalsrauheiten) gelten
 soll, entscheidet der Nutzer. Die Lage des Rahmens im PDF ist an den vier Referenzen (Blatt 1:1 und 1:2) nachgemessen,
@@ -581,13 +583,13 @@ Schriftfeld links vom Logo, links vom Schriftfeld). Die Reserve für das Band (`
 | Erstellt durch (`Konstrukteur`) | „swki“ | Z-SCH-1 | swki | swki |
 | Ausgabedatum (`DateCompleted`) | Baudatum (s. u.) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
 | Werkstoff (`Material`) | `material` (wie bisher) | – | 1.7131 | 1.0503 |
-| Allgemeintoleranz | „ISO 2768-1:1989 – m“ | Z-SAM-1 | ✓ | ✓ |
+| Allgemeintoleranz | „ISO 2768-m:1989“ (bis 28.11. „ISO 2768-1:1989 – m“) | Z-SAM-1 | ✓ | ✓ |
 | Oberfläche (allg.) (`Oberflächengüte`) | „Ra 3,2“ | Z-SAM-7 | ✓ | ✓ |
 | Werkstückkanten ISO 13715 | „−0,1 … −0,3“ | Z-SAM-6 | ✓ | ✓ |
-| Bemerkung | „Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung“ | Z-SAM-2, Z-SAM-4 | ✓ | ✓ |
-| Wärmebehandlung / Oberflächenbehandlung | Art (+ „vor dem Schleifen“, Schicht) | Z-SAM-5 | einsatzgehärtet und angelassen / – | – |
-| Härte | Härte, Kernhärte | Z-SAM-5 | (60 ± 2) HRC | – |
-| Härtetiefe CHD/ NHD | Art, Maß, Grenzhärte | Z-SAM-5 | CHD = (0,8 +0,4/0) mm (550 HV1) | – |
+| Bemerkung | „ISO 8015:2011; Zeichnung maßgebend“ (bis 28.11. „Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung“) | Z-SAM-2, Z-SAM-4 | ✓ | ✓ |
+| Wärmebehandlung / Oberflächenbehandlung | Verfahren (+ Temperatur/Dauer, „vor dem Schleifen“, Schicht) | Z-SAM-5 | Einsatzhärten / – | – |
+| Härte | Härte, Kernhärte | Z-SAM-5 | 60 ± 2 HRC | – |
+| Härtetiefe CHD/ NHD | Art, Maß, Grenzhärte außer Regelfall | Z-SAM-5 | CHD 0,8 +0,4 | – |
 | Halbzeug | Art, Norm, Lieferzustand | Z-SAM-5 | Rund EN 10060 | Flach EN 10058 |
 | Rohmaß | Maße (× statt x, Ø beim Rundstab), Toleranz | Z-SAM-5 | Ø55 | 120 × 20 |
 
@@ -619,8 +621,8 @@ nicht ändern und speichern; das Zeichnungsdatum kann deshalb nicht dort stehen.
 wurde, meldet es `SCHRIFTFELD_EIGENSCHAFT_FEHLT: <name>` (Z-SCH-1) statt still leer zu lassen. Mit Krampe-Format
 entfallen Band, Sammelnotiz und Rauheitsfeld; mit SW-Standardformat bleibt alles wie bisher.
 
-**Einpassen (Abweichung, Nutzer bitte bestätigen).** Mehrere Werte sind in der Schrift des Formats breiter als ihr Feld
-(Sonde 28.11., `GetExtent`):
+**Einpassen (seit der Kurzschreibweise nur noch Rückfall).** Mit der Schreibweise bis 28.11. waren mehrere Werte in der
+Schrift des Formats breiter als ihr Feld (Sonde 28.11., `GetExtent`):
 
 | Feld | Text | Feld | Format-Schrift |
 |---|---|---|---|
@@ -698,8 +700,85 @@ Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben u
   leer auf (Sonde), deshalb bleibt die Masse leer. Eine verknüpfte Eigenschaft `Gewicht` = `"SW-Mass@<Teil>.SLDPRT"`
   zeigt die Masse (Sonde: „291.92“, in g ohne Einheit). Die Schreibweise entscheidet der Nutzer.
 - Status, Projekt, Pos., Stück, Änderungsindex, Werkzeugnummer: Quelle offen.
-- Einpassen (Schrift bis 1,8 mm, Breitenfaktor bis 0,7) bitte bestätigen. Alternative wäre eine kürzere Feldschreibweise
-  der Härtetiefe, etwa ohne die Regel-Grenzhärte 550 HV1.
+- Einpassen (Schrift bis 1,8 mm, Breitenfaktor bis 0,7): mit der Kurzschreibweise (Nutzer 28.11.2026) bei den
+  Referenzen nicht mehr nötig; es bleibt als Rückfall mit `SCHRIFTFELD_EINGEPASST` für lange Werte (Kernhärte,
+  „vor dem Schleifen“, abweichende Grenzhärte, Schichtbezeichnungen).
+
+## Kurzschreibweise, Detail und Ausschnitt (Nutzerentscheidungen 28.11.2026)
+
+**Kurzschreibweise der Feldwerte.** Wörtlich: „Lieber kürzer schreiben. Außerdem, Punkte wie Wärmebehandlung, wenn da
+ein Satz gehärtet steht, dann wird das meist einfach angegeben mit Einsatzhärten und in Klammern die Temperatur und
+Dauer, ganz kurz. Dass da jemand ‚einsatzgehärtet und angelassen‘ reinschreibt, ist unüblich.“ Die Feldbezeichnung
+steht schon im Schriftfeld, der Wert wiederholt sie nicht. Im Band des SW-Rückfalls stehen dieselben Werte, mit Vorsatz
+(„Allgemeintoleranzen …“, „Tolerierung …“, „Kanten …“), weil dort die Feldbeschriftung fehlt. Es gibt also eine
+Schreibweise (`toleranzangaben.py`; `behandlungstext` setzt die Feldwerte zusammen).
+
+| Feld | bis 28.11. | jetzt | Breite (Format-Schrift) |
+|---|---|---|---|
+| Allgemeintoleranz (40 mm, 3,5 mm Schrift) | ISO 2768-1:1989 – m | ISO 2768-m:1989 | 44,1 → 36,6 mm (frei 37,5) |
+| Bemerkung (70 mm, 2,5 mm) | Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung | ISO 8015:2011; Zeichnung maßgebend | 90,7 → 62,1 mm (frei 67,5) |
+| Wärmebehandlung (50 mm) | einsatzgehärtet und angelassen | Einsatzhärten (mit `temperatur`/`dauer`: „Einsatzhärten (930 °C, 4 h)“) | 51,7 → 21,2 mm |
+| Härte (30 mm) | (60 ± 2) HRC | 60 ± 2 HRC | 19,6 → 17,2 mm |
+| Härtetiefe (30 mm) | CHD = (0,8 +0,4/0) mm (550 HV1) | CHD 0,8 +0,4 | 52,7 → 20,6 mm |
+| Band: Behandlung | einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1) (zwei Zeilen) | Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4 (eine Zeile) | – |
+| Band: Maßgebend | Maßgebend ist die Zeichnung | Zeichnung maßgebend | – |
+
+- **Allgemeintoleranz „ISO 2768-m:1989“ (Abweichung von den Beispielen).** Die Nutzerentscheidung vom 16.11. (Klasse m
+  mit Ausgabejahr) gilt weiter. „ISO 2768-1:1989-m“ (40,8 mm) und „ISO 2768-m (1989)“ (40,1 mm) passen in der Schrift
+  des Formats nicht ins Feld (frei 37,5 mm), sie bräuchten Verkleinerung. „ISO 2768-m“ ist die Zeichnungsangabe aus
+  ISO 2768-1, das Jahr steht dahinter. Die Angabe ist eindeutig: m ist eine Klasse von Teil 1 (Teil 2 hat H, K, L und
+  ist zurückgezogen), und beide Teile sind von 1989. Gemessen mit der Schrift des Formats (Century Gothic, pymupdf, am
+  Live-PDF auf 0,1 mm kalibriert); live 36,6 mm.
+- **Bemerkung mit Jahr der ISO 8015**, weil es passt. „Tolerierung“ entfällt im Feld, im Band bleibt es als Vorsatz.
+- **Behandlung:** Verfahren als Substantiv, auch für die Oberflächen. Temperatur und Dauer nur aus den neuen optionalen
+  Feldern `behandlung[].temperatur` (°C) und `dauer` (h), nie erfunden; die Referenz-Specs nennen keine. Härte ohne
+  Klammern, CHD ohne „=“, „mm“ und „/0“; die Grenzhärte 550 HV1 entfällt als Regelfall der CHD. Regeln im Einzelnen:
+  `haerteangabe.md`, Abschnitt „Kurzschreibweise“. Der Härtestil als Hausregel (ISO 15787 oder DIN 6773) bleibt offen;
+  die Kurzform folgt der Werkstattpraxis.
+- **Prüfsumme:** `temperatur`/`dauer` stehen nur in der Prüfsumme, wenn vorhanden. Die Freigabe der BuchseZ bleibt
+  gültig (fester Hash im Test).
+- **Prüfung:** Die Soll-Texte (`schriftfeld_soll`, Band) kommen aus denselben Konstanten. Z-SAM-3 schlägt bei
+  „ISO 2768-m:1989“ nicht an, bei „ISO 2768-mK:1989“ schon (Tests für Notiz und Feld). Regeltext Z-SAM-4 jetzt
+  „Zeichnung maßgebend“.
+- **Einpassen** bleibt als Rückfall mit `SCHRIFTFELD_EINGEPASST`, etwa für Kernhärte, „vor dem Schleifen“, eine
+  abweichende Grenzhärte oder Schichtbezeichnungen. Bei den vier Referenzen ist es nicht mehr nötig. Die Live-Tests
+  lassen die Meldung dort nicht mehr zu, ein Unit-Test misst die Breiten ohne SolidWorks.
+- Folge im Rückfall: Das Band der BuchseZ ist eine Zeile niedriger (6 statt 7 Zeilen), weil die Behandlung in eine Zeile
+  passt.
+
+**Detail und Ausschnitt.** Wörtlich zuerst: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“
+Präzisiert: „Sobald wir etwas vergrößern, würde es Detail genannt. Wenn wir den gleichen Maßstab beibehalten, dann ist
+es ein Ausschnitt.“ Die Beschriftung über der Ansicht lautet deshalb „DETAIL Z“, wenn die Einzelheit größer als das Blatt
+gezeichnet ist, sonst „AUSSCHNITT Z“ (darunter weiter „MASSSTAB 1 : 1“). Die Buchstaben laufen weiter ab Z rückwärts;
+interne Namen (Rolle `einzelheit`, Codes `EINZELHEIT_*`) bleiben.
+
+- Reine Funktion `blatt.einzelheit_wort(Blattmaßstab, Ansichtsmaßstab)` mit Test für beide Fälle.
+- `swki zeichnen` legt die Einzelheit mit „DETAIL“ an (2 × Elternansicht). Nach dem Layout setzt es das Wort neu, aus
+  dem endgültigen Blatt- und Ansichtsmaßstab (Dokumentoption `…_CustomName`).
+- Die Zeichnungsprüfung (Z-ANS-3, Regeltext ergänzt) sucht „<Wort> <Buchstabe>“ im PDF-Text. Fehlt das PDF, ist die
+  Beschriftung nicht geprüft; das steht als Hinweis im Bericht.
+- Die Referenzen vergrößern immer (SpannplatteZ und Spannplatte: Blatt 1:2, Einzelheit 1:1), also „DETAIL Z“.
+  „AUSSCHNITT“ belegt ein eigener Live-Test: `einzelheit_wort` liefert dort fest „AUSSCHNITT“, und die Beschriftung
+  folgt dem Wort, das erst nach dem Layout gesetzt wird.
+
+**Live 28.11.2026** (je Datei frisches SolidWorks 2025, Stand ef54615):
+
+- `tests/live/test_live_zeichnen.py` 6/6: Buchse, Spannplatte, SpannplatteZ, BuchseZ (Krampe), BuchseZ im SW-Rückfall
+  und neu der Test mit erzwungenem „AUSSCHNITT“.
+- `tests/live/test_live_zeichnung_pruefen.py` 8/8.
+- Bei keiner Referenz `SCHRIFTFELD_EINGEPASST`, `SCHRIFTFELD_UEBERLAUF` oder `SCHRIFTFELD_WERT_FEHLT`. Alle Feldwerte
+  stehen in der Schrift des Formats (Allgemeintoleranz 3,5 mm, die anderen 2,5 mm). „ISO 2768-m:1989“ endet 1,9 mm
+  vor der Feldlinie.
+- Im PDF steht „DETAIL Z“ bei SpannplatteZ und Spannplatte. Die Sonde zeigt „AUSSCHNITT Z“, und zwar nur durch das
+  späte Setzen; ein „EINZELHEIT“ gibt es nirgends.
+- Restmeldungen wie vorher: SpannplatteZ `RAUHEIT_NUR_EINE_INSTANZ: t1`, `FUNKTION_UNBESTAETIGT: st: passung`,
+  `ANSICHT_DICHT`, `EINZELHEIT: t1`, `EINZELHEIT_NICHT_FUER: k1`, `LAUF_NICHT_BESTANDEN`; sonst nur
+  `LAUF_NICHT_BESTANDEN`.
+- Bildbefund (PNG, Schriftfeld vergrößert, `<arbeitsordner>/Z1-KURZFORM-PNG/`): alle Werte lesbar, nichts berührt eine
+  Feldlinie, das Band im Rückfall hat sechs Zeilen. Nach den Läufen sind keine Dokumente offen.
+
+Offen: Ein Blatt, auf dem die Einzelheit im Blattmaßstab bleibt, kommt bei den Referenzen nicht vor. Der Zweig
+„AUSSCHNITT“ ist darum nur über die Sonde und Unit-Tests belegt.
 
 ## Härte und Halbzeug (Nachrecherche `haerteangabe.md`)
 
