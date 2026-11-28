@@ -330,7 +330,7 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, t
     nicht aus der Vorzugsreihe; Beschriftung im PDF „DETAIL Z“, wenn vergrößert, sonst „AUSSCHNITT Z“, Nutzer
     28.11.2026, `blatt.einzelheit_wort`). Lineare Maße mit `verdeckt None` sind nicht prüfbar; ohne PDF ist die
     Beschriftung nicht geprüft (Hinweis)."""
-    maengel, unbekannt, ohne_pdf = [], 0, False
+    maengel, unbekannt, ohne_pdf, ohne_daten = [], 0, False, []
     pdf_text = normtext(" ".join(t for t, _ in pdf_texte)) if pdf_texte is not None else None
     for m in ist.masse:
         if m.verdeckt is True:
@@ -353,7 +353,9 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, t
             elif massstab not in VORZUGSMASSSTAEBE:
                 maengel.append(_mangel(regeln, "Z-ANS-3", a.name,
                                        f"Einzelheit {a.name}: Maßstab {massstab} nicht aus der Vorzugsreihe"))
-            if massstab and _norm(a.beschriftung) and re.sub(r"\s+", "", ist.massstab or ""):
+            if not (massstab and _norm(a.beschriftung) and re.sub(r"\s+", "", ist.massstab or "")):
+                ohne_daten.append(a.name)   # Buchstabe oder Maßstab nicht gelesen: nicht still
+            else:
                 soll = f"{einzelheit_wort(ist.massstab, massstab)} {_norm(a.beschriftung)}"
                 if pdf_text is None:
                     ohne_pdf = True
@@ -362,7 +364,10 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, t
                                            f"Einzelheit {a.name} ({massstab} auf Blatt {ist.massstab}): Beschriftung "
                                            f"„{soll}“ fehlt im PDF"))
     unpruefbar = f"{unbekannt} lineare Maße: Sichtbarkeit nicht ermittelt (verdeckt unbekannt)" if unbekannt else None
-    hinweis = "Beschriftung der Einzelheit (DETAIL/AUSSCHNITT) nicht geprüft – kein PDF" if ohne_pdf else None
+    hinweise = ["Beschriftung der Einzelheit (DETAIL/AUSSCHNITT) nicht geprüft – kein PDF"] if ohne_pdf else []
+    hinweise += [f"Beschriftung der Einzelheit {n} nicht geprüft – Buchstabe oder Maßstab nicht gelesen"
+                 for n in ohne_daten]
+    hinweis = "; ".join(hinweise) or None
     return _pruefung("ansichten", regeln, ("Z-ANS-1", "Z-ANS-2", "Z-ANS-3"), maengel, unpruefbar=unpruefbar,
                      hinweis=hinweis)
 

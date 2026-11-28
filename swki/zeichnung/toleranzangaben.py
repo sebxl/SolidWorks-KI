@@ -15,9 +15,10 @@ SAMMEL_RAUHEIT_HINWEIS = " ".join(SAMMEL_RAUHEIT_HINWEIS_ZEILEN)
 SAMMEL_RAUHEIT_FELD = (SAMMEL_RAUHEIT,) + SAMMEL_RAUHEIT_HINWEIS_ZEILEN   # Textzeilen des Felds im PDF
 # Kurzschreibweise der Feldwerte (Nutzer 28.11.2026 „Lieber kürzer schreiben“): die Feldbeschriftung steht schon im
 # Schriftfeld, der Wert wiederholt sie nicht; im Band (Rückfall) steht derselbe Wert mit Vorsatz.
-# Allgemeintoleranz mit Jahr (Nutzer 16.11.2026) in der Form „ISO 2768-m“ aus ISO 2768-1 Abschn. 5 plus „:1989“: 36,7 mm
-# bei 3,5 mm Century Gothic im 40-mm-Feld (verfügbar 37,5); „ISO 2768-1:1989-m“ (40,8) und „ISO 2768-m (1989)“ (40,1)
-# bräuchten Verkleinerung. Eindeutig: m ist eine Klasse von Teil 1 (Teil 2: H, K, L; zurückgezogen), beide Teile 1989.
+# Allgemeintoleranz mit Jahr (Nutzer 16.11.2026) als Eintrag „ISO 2768-m“ (recherche.md Kap. 7, B) plus „:1989“ –
+# Vorschlag, Nutzer entscheidet (ergebnisse.md): 36,7 mm bei 3,5 mm Century Gothic im 40-mm-Feld (verfügbar 37,5);
+# „ISO 2768-1:1989-m“ (40,8) und „ISO 2768-m (1989)“ (40,1) bräuchten Verkleinerung. m ist eine Klasse von Teil 1
+# (Teil 2: H, K, L; zurückgezogen 2021), beide Teile sind von 1989 (recherche.md); am Normtext nicht geprüft.
 ALLGEMEINTOLERANZ = "ISO 2768-m:1989"         # Feld „Allgemeintoleranz“ (Formatsatz krampe)
 KANTEN = "−0,1 … −0,3"                       # Feld „Werkstückkanten ISO 13715“
 TOLERIERUNG = "ISO 8015:2011"                # Feld „Bemerkung“, mit Jahr (62,0 mm samt „; Zeichnung maßgebend“ in 67,5)

@@ -158,8 +158,8 @@
   pruefung: ansichten
   text: Jede Einzelheit trägt einen Maßstab aus der Vorzugsreihe und heißt "DETAIL", wenn sie vergrößert ist, sonst
     "AUSSCHNITT".
-  quelle: "R-Kap. 2 (ISO 5455: abweichende Maßstäbe bei Einzelheit angeben; ingenieurkurse, checkedcalc); Bezeichnung
-    Nutzer 28.11.2026"
+  quelle: "R-Kap. 2 (ISO 5455: abweichende Maßstäbe bei Einzelheit angeben; ingenieurkurse, checkedcalc) – Beleg A gilt
+    für den Maßstab; Bezeichnung DETAIL/AUSSCHNITT: Nutzer 28.11.2026 (Projektregel)"
   beleg: A
   art: hart
   herkunft: norm

@@ -285,6 +285,13 @@ def test_einzelheit_heisst_detail_oder_ausschnitt(blatt, einzelheit, richtig, fa
     assert p["ok"] is True and "Beschriftung" in p["hinweis"]
 
 
+def test_einzelheit_ohne_buchstabe_beschriftung_nicht_still():
+    from swki.zeichnung.ist import Ist
+    ist = Ist("A3quer", "1:2", (IstAnsicht("Zeichenansicht4", "einzelheit", "einzelheit", "1:1", None),), (), ())
+    p = pruefe_ansichten(ist, REGELN, _pdf("DETAIL Z"))
+    assert p["ok"] is True and "Zeichenansicht4 nicht geprüft" in p["hinweis"], p
+
+
 def test_verdeckt_unbekannt_ist_nicht_ok():
     ist = _ist_mit([_mass("a", 50.0, verdeckt=None), _mass("b", 30.0, verdeckt=None)])
     p = pruefe_ansichten(ist, REGELN)

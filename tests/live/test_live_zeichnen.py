@@ -400,10 +400,16 @@ def test_einzelheit_beschriftung_folgt_dem_massstab_nach_dem_layout(capsys, tmp_
     shutil.copy2(REFERENZ / "zeichnung" / "spannplatte_z.yaml", spec_pfad)
     offen = _offen()
     try:
-        _, _, _, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-AUSSCHNITT-SONDE")
+        bau, _, _, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-AUSSCHNITT-SONDE")
         assert "einzelheit" in [a["rolle"] for a in z["ansichten"]], z["ansichten"]
         text = " ".join(_pdf_text(z["pdf"]).split())
         assert "AUSSCHNITT Z" in text and "DETAIL Z" not in text and "EINZELHEIT" not in text, text
+        # Negativfall der Zeichnungsprüfung (sie rechnet das Wort selbst, ohne den Monkeypatch): Einzelheit 1:1 auf
+        # Blatt 1:2 heißt „DETAIL Z“ → Z-ANS-3
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        ans = [m for m in b["maengel"] if m["regel"] == "Z-ANS-3"]
+        assert len(ans) == 1 and "„DETAIL Z“ fehlt im PDF" in ans[0]["text"], b["maengel"]
         assert _offen() == offen
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)

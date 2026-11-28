@@ -610,7 +610,10 @@ Leer bleiben (keine Daten in der Spec, offen beim Nutzer):
 
 **Bauen.** `swki bauen` schreibt die Feldwerte als Teil-Eigenschaften (`compiler.eigenschaften.schriftfeld_eigenschaften`,
 nur Eigenteile über `baue_teil_dokument`, nicht Normteile); Eigenschaften der Spec gehen vor. Die Freigabe-Prüfsumme
-ist nicht berührt (keine neuen Spec-Felder); die Teil-SHA ändert sich nur durch den Bau selbst.
+ist nicht berührt (keine neuen Spec-Felder; seit 28.11. gibt es `behandlung[].temperatur`/`dauer`, beide nur in der
+Prüfsumme, wenn vorhanden); die Teil-SHA ändert sich nur durch den Bau selbst. Läufe, die vor der Kurzschreibweise
+gebaut wurden, tragen die alten Feldwerte im Teil: `zeichnen` und Prüfung melden dann `SCHRIFTFELD_WERT_FEHLT`, also
+neu bauen.
 `swki bestand abgleich` zählt die Feldwerte weder als neu noch als fehlend, eine Handänderung bleibt eine Änderung.
 
 **Ausgabedatum = Baudatum (Abweichung).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
@@ -682,7 +685,9 @@ Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben u
   jetzt `swki zeichnung pruefen` mit auf.
 - **SpannplatteZ** hat nur noch den harten Mangel Z-TOL-4 (Ra 1,6 an einer von zwei Taschen, offene
   Nutzerentscheidung).
-- Restmeldungen: `SCHRIFTFELD_EINGEPASST` wie oben, kein `SCHRIFTFELD_UEBERLAUF`, kein `SCHRIFTFELD_WERT_FEHLT`.
+- Restmeldungen: `SCHRIFTFELD_EINGEPASST` wie oben, kein `SCHRIFTFELD_UEBERLAUF`, kein `SCHRIFTFELD_WERT_FEHLT`
+  (Stand vor der Kurzschreibweise; seitdem kein `SCHRIFTFELD_EINGEPASST` mehr, siehe „Kurzschreibweise, Detail und
+  Ausschnitt“).
 - `FORMAT_ERSATZ` kam an den Referenzen nicht vor: Alle wollten ohnehin A3 quer.
 - Bildbefund (PDF als PNG, Schriftfeld vergrößert): alle gefüllten Felder lesbar, kein Text über einer Feldlinie.
   Ansichten liegen weder auf Logo noch auf Schriftfeld. Das Blatt ist sonst wie bisher.
@@ -694,7 +699,8 @@ Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben u
   gezeigt). Blätter in 2:1 oder 5:1 mit Krampe-Format sind live ungeprüft.
 - Die Live-Tests setzen `zeichnung_formatsatz: krampe` in der `config/rechner.yaml` des Rechners voraus und sagen das
   klar (`_krampe_noetig`); der Hauptordner hat die Schlüssel noch nicht.
-- Die eingepasste Schrift ist am PDF belegt. Ob sie nach dem Wiederöffnen der SLDDRW erhalten ist, ist ungeprüft:
+- Die eingepasste Schrift (seit der Kurzschreibweise nur noch Rückfall) ist am PDF belegt. Ob sie nach dem
+  Wiederöffnen der SLDDRW erhalten ist, ist ungeprüft:
   Sie wird mit der Zeichnung gespeichert; ob SolidWorks das Blattformat beim Öffnen aus der .slddrt neu lädt, ist offen.
 - Werkstoff zeigt die Eigenschaft `Material` (Werkstoffnummer). `$PRPSHEET:"SW-Material"` und `"SW-Mass"` lösen am Teil
   leer auf (Sonde), deshalb bleibt die Masse leer. Eine verknüpfte Eigenschaft `Gewicht` = `"SW-Mass@<Teil>.SLDPRT"`
@@ -723,12 +729,18 @@ Schreibweise (`toleranzangaben.py`; `behandlungstext` setzt die Feldwerte zusamm
 | Band: Behandlung | einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1) (zwei Zeilen) | Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4 (eine Zeile) | – |
 | Band: Maßgebend | Maßgebend ist die Zeichnung | Zeichnung maßgebend | – |
 
-- **Allgemeintoleranz „ISO 2768-m:1989“ (Abweichung von den Beispielen).** Die Nutzerentscheidung vom 16.11. (Klasse m
-  mit Ausgabejahr) gilt weiter. „ISO 2768-1:1989-m“ (40,8 mm) und „ISO 2768-m (1989)“ (40,1 mm) passen in der Schrift
-  des Formats nicht ins Feld (frei 37,5 mm), sie bräuchten Verkleinerung. „ISO 2768-m“ ist die Zeichnungsangabe aus
-  ISO 2768-1, das Jahr steht dahinter. Die Angabe ist eindeutig: m ist eine Klasse von Teil 1 (Teil 2 hat H, K, L und
-  ist zurückgezogen), und beide Teile sind von 1989. Gemessen mit der Schrift des Formats (Century Gothic, pymupdf, am
-  Live-PDF auf 0,1 mm kalibriert); live 36,6 mm.
+- **Allgemeintoleranz „ISO 2768-m:1989“ (Vorschlag, Nutzer entscheidet; Abweichung von den Beispielen).** Die
+  Nutzerentscheidung vom 16.11. (Klasse m mit Ausgabejahr) gilt weiter.
+  - Die beiden Beispielformen passen in der Schrift des Formats nicht ins Feld (frei 37,5 mm): „ISO 2768-1:1989-m“ ist
+    40,8 mm breit, „ISO 2768-m (1989)“ 40,1 mm. Beide bräuchten Verkleinerung.
+  - „ISO 2768-m“ ist der übliche Eintrag (`recherche.md` Kap. 7, B), das Jahr steht dahinter. Das ist keine gängige
+    Normschreibweise.
+  - Lesbar ist die Angabe trotzdem eindeutig: m ist eine Klasse von Teil 1, Teil 2 hat H, K, L und ist seit 2021
+    zurückgezogen, beide Teile sind von 1989 (`recherche.md`). Am Normtext ist das nicht geprüft.
+  - Im Feld fehlt „-1“, der Regeltext Z-SAM-1 sagt „nach ISO 2768-1“.
+  - Gemessen mit der Schrift des Formats (Century Gothic, pymupdf, am Live-PDF auf 0,1 mm kalibriert), live 36,6 mm.
+  - Alternativen: „ISO 2768-1:1989-m“ mit Einpassen (Schrift etwa 3,2 statt 3,5 mm, `SCHRIFTFELD_EINGEPASST`) oder das
+    Jahr weglassen („ISO 2768-1-m“, 29,2 mm; widerspricht der Entscheidung vom 16.11.).
 - **Bemerkung mit Jahr der ISO 8015**, weil es passt. „Tolerierung“ entfällt im Feld, im Band bleibt es als Vorsatz.
 - **Behandlung:** Verfahren als Substantiv, auch für die Oberflächen. Temperatur und Dauer nur aus den neuen optionalen
   Feldern `behandlung[].temperatur` (°C) und `dauer` (h), nie erfunden; die Referenz-Specs nennen keine. Härte ohne
@@ -755,11 +767,15 @@ interne Namen (Rolle `einzelheit`, Codes `EINZELHEIT_*`) bleiben.
 - Reine Funktion `blatt.einzelheit_wort(Blattmaßstab, Ansichtsmaßstab)` mit Test für beide Fälle.
 - `swki zeichnen` legt die Einzelheit mit „DETAIL“ an (2 × Elternansicht). Nach dem Layout setzt es das Wort neu, aus
   dem endgültigen Blatt- und Ansichtsmaßstab (Dokumentoption `…_CustomName`).
-- Die Zeichnungsprüfung (Z-ANS-3, Regeltext ergänzt) sucht „<Wort> <Buchstabe>“ im PDF-Text. Fehlt das PDF, ist die
-  Beschriftung nicht geprüft; das steht als Hinweis im Bericht.
+- Die Zeichnungsprüfung (Z-ANS-3, Regeltext ergänzt) sucht „<Wort> <Buchstabe>“ im PDF-Text. Nicht geprüft wird die
+  Beschriftung, wenn das PDF fehlt oder Buchstabe bzw. Maßstab nicht gelesen sind; beides steht als Hinweis im Bericht.
+  Der Beleg A der Regel gilt nur für den Maßstab, die Bezeichnung ist eine Projektregel.
+- Eine Dokumentoption gilt für alle Einzelheiten eines Blatts. Das reicht, solange es höchstens eine gibt.
 - Die Referenzen vergrößern immer (SpannplatteZ und Spannplatte: Blatt 1:2, Einzelheit 1:1), also „DETAIL Z“.
-  „AUSSCHNITT“ belegt ein eigener Live-Test: `einzelheit_wort` liefert dort fest „AUSSCHNITT“, und die Beschriftung
-  folgt dem Wort, das erst nach dem Layout gesetzt wird.
+  „AUSSCHNITT“ belegt ein eigener Live-Test (Sonde): `einzelheit_wort` liefert dort fest „AUSSCHNITT“, und die
+  Beschriftung folgt dem Wort, das erst nach dem Layout gesetzt wird. Dieselbe Sonde ist der Negativfall der Prüfung:
+  Die Einzelheit 1:1 auf Blatt 1:2 müsste „DETAIL Z“ heißen, `swki zeichnung pruefen` meldet genau einen Mangel
+  Z-ANS-3. Das Sonde-Blatt (`<arbeitsordner>/Z1-AUSSCHNITT-SONDE/`) zeigt also absichtlich die falsche Beschriftung.
 
 **Live 28.11.2026** (je Datei frisches SolidWorks 2025, Stand ef54615):
 
