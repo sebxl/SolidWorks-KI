@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
 | Z1.3 Zeichnen | umgesetzt: Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
 | Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
-| Z1.5 Firmenvorlage | wartet auf die Vorlage des Nutzers; Fertigungszeichnungen nur auf dem Firmenrechner |
+| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
 ## Z1.1 – was jetzt gilt
 
@@ -548,6 +548,148 @@ Kurzreview der Fix-Welle (28.11.), bewusst so gelassen bzw. offen:
   Rauheitsfelds und die Spitze des Symbols). Geprüft wird nur der Ankerpunkt, also links oben; bei anderer
   Textausrichtung passt das nicht. `_angaben_abgleich` läuft doppelt. Alles Minor.
 
+## Z1.5 vorgezogen – Krampe-Format (28.11.2026)
+
+Nutzerentscheidung 28.11.2026, wörtlich „Ja, in die Felder“: Mit dem Firmenformat stehen die Sammelangaben in den
+Feldern des Krampe-Schriftfelds statt im Band über dem Schriftfeld und im Rauheitsfeld.
+
+**Herkunft des Formats.** `Krampe Blatt1 420x297.slddrt` (A3 quer, SW 2025) wurde aus einer Kopie der Nutzerzeichnung
+`Auspresscheibe.SLDDRW` per `ISheet.SaveFormat` herausgespeichert. Das Original blieb ungeöffnet. Ablage:
+`<arbeitsordner>/vorlagen/krampe_sw2025/`. Am PDF der Vorschau vermessen (Linien und Bild über pymupdf):
+
+- Zeichenfeld wie ISO 5457 (links 20 mm, sonst 10 mm).
+- Schriftfeld 180 × 63 mm rechts unten (SW-Standard: 180 × 55).
+- Logo 50 × 21,9 mm über dem rechten Rand des Schriftfelds (A3 quer: x 359–409, y 73,9–95,8).
+- Feldraster je Zelle, z. B. Allgemeintoleranz 40 × 9 mm, Bemerkung 70 × 9 mm, Härtetiefe 30 × 9 mm.
+
+Alles steht als Code-Konstante mit Quelle in `swki/zeichnung/formatsatz.py`. Die Felder sind `$PRPSHEET`-Verknüpfungen,
+zeigen also **Eigenschaften des Teils**. „Dokumentenart: Einzelteilzeichnung“ und „Krampe Werkzeuge“ sind Aufdruck.
+
+**Konfiguration.** `config/rechner.yaml`: `zeichnung_formatsatz: krampe` und `zeichnung_formatsaetze: {krampe: {A3quer:
+…}}`; `zeichnung` (SW-Standardformate) bleibt der Rückfall ohne Formatsatz. Dokumentiert in
+`config/rechner.beispiel.yaml`. Fehlt im Satz das Format, das die Layoutwahl will (A4, A4 quer), nimmt `swki zeichnen`
+mit gleichem Maßstab das nächstgrößere vorhandene und meldet `FORMAT_ERSATZ: A4 → A3quer` (Hinweis, kein Mangel).
+Das Layout kennt Schriftfeld und Logo als belegte Fläche (Freiflächen: über dem Logo volle Breite, über dem
+Schriftfeld links vom Logo, links vom Schriftfeld). Die Reserve für das Band (`sammelhoehe_mm`) entfällt.
+
+**Feldabbildung** (`toleranzangaben.schriftfeld_soll`/`schriftfeld_werte`, Regel wie im Band):
+
+| Feld (Eigenschaft) | Wert | Regel | BuchseZ | SpannplatteZ |
+|---|---|---|---|---|
+| Titel/ Benennung (`Benennung`) | `eigenschaften.Benennung`, sonst `name` | Z-SCH-1 | Führungsbuchse | Spannplatte |
+| Zeichnungsnummer | `eigenschaften.Zeichnungsnummer`, sonst `name` | Z-SCH-1 | BuchseZ | SpannplatteZ |
+| Erstellt durch (`Konstrukteur`) | „swki“ | Z-SCH-1 | swki | swki |
+| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
+| Werkstoff (`Material`) | `material` (wie bisher) | – | 1.7131 | 1.0503 |
+| Allgemeintoleranz | „ISO 2768-1:1989 – m“ | Z-SAM-1 | ✓ | ✓ |
+| Oberfläche (allg.) (`Oberflächengüte`) | „Ra 3,2“ | Z-SAM-7 | ✓ | ✓ |
+| Werkstückkanten ISO 13715 | „−0,1 … −0,3“ | Z-SAM-6 | ✓ | ✓ |
+| Bemerkung | „Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung“ | Z-SAM-2, Z-SAM-4 | ✓ | ✓ |
+| Wärmebehandlung / Oberflächenbehandlung | Art (+ „vor dem Schleifen“, Schicht) | Z-SAM-5 | einsatzgehärtet und angelassen / – | – |
+| Härte | Härte, Kernhärte | Z-SAM-5 | (60 ± 2) HRC | – |
+| Härtetiefe CHD/ NHD | Art, Maß, Grenzhärte | Z-SAM-5 | CHD = (0,8 +0,4/0) mm (550 HV1) | – |
+| Halbzeug | Art, Norm, Lieferzustand | Z-SAM-5 | Rund EN 10060 | Flach EN 10058 |
+| Rohmaß | Maße (× statt x, Ø beim Rundstab), Toleranz | Z-SAM-5 | Ø55 | 120 × 20 |
+
+Mehrere Behandlungen stehen je Feld mit „; “ getrennt. Ein Test sichert, dass jedes Wort der bisherigen Sammelzeile in
+genau einem Feld landet (Kernhärte, „vor dem Schleifen“, Schicht, Halbzeug-Toleranz und -Zustand).
+Die Halbzeugzeile ist so aufgeteilt: Art, Norm und Zustand beschreiben das Halbzeug, Maße und Toleranz das Rohmaß.
+`EN 10060` bezeichnet den Durchmesser mit der bloßen Zahl, im Feld „Rohmaß“ steht deshalb „Ø55“.
+Tolerierungsgrundsatz und „Maßgebend“ haben kein eigenes Feld und stehen in der Bemerkung.
+Leer bleiben (keine Daten in der Spec, offen beim Nutzer):
+
+- Techn. Ref. (Wz-Nr.) Art. Nr.
+- Dokumentenstatus
+- Kunde/ Projekt
+- Pos., Stück
+- Änd.
+- Masse
+- Genehmigt von – bleibt bis zur Abnahme leer (Z-SCH-2)
+
+**Bauen.** `swki bauen` schreibt die Feldwerte als Teil-Eigenschaften (`compiler.eigenschaften.schriftfeld_eigenschaften`,
+nur Eigenteile über `baue_teil_dokument`, nicht Normteile); Eigenschaften der Spec gehen vor. Die Freigabe-Prüfsumme
+ist nicht berührt (keine neuen Spec-Felder); die Teil-SHA ändert sich nur durch den Bau selbst.
+`swki bestand abgleich` zählt die Feldwerte weder als neu noch als fehlend, eine Handänderung bleibt eine Änderung.
+
+**Ausgabedatum = Baudatum (Abweichung).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
+nicht ändern und speichern; das Zeichnungsdatum kann deshalb nicht dort stehen. Weglassen hätte Z-SCH-1 gebrochen
+(Ausgabedatum ist Pflichtfeld). Es steht das Datum des Baus.
+
+**Zeichnen.** `swki zeichnen` liest die Teil-Eigenschaften nur. Fehlt eine, weil der Lauf vor dem 28.11.2026 gebaut
+wurde, meldet es `SCHRIFTFELD_EIGENSCHAFT_FEHLT: <name>` (Z-SCH-1) statt still leer zu lassen. Mit Krampe-Format
+entfallen Band, Sammelnotiz und Rauheitsfeld; mit SW-Standardformat bleibt alles wie bisher.
+
+**Einpassen (Abweichung, Nutzer bitte bestätigen).** Mehrere Werte sind in der Schrift des Formats breiter als ihr Feld
+(Sonde 28.11., `GetExtent`):
+
+| Feld | Text | Feld | Format-Schrift |
+|---|---|---|---|
+| Bemerkung | 90,7 mm | 70 mm | 2,5 mm |
+| Härtetiefe | 52,7 mm | 30 mm | 2,5 mm |
+| Allgemeintoleranz | 44,1 mm | 40 mm | 3,5 mm |
+| Wärmebehandlung | 51,7 mm | 50 mm | 2,5 mm |
+
+Zweizeilige Werte (Zeilenumbruch in der Eigenschaft) rendert SolidWorks, sie laufen aber unten aus der Zelle, weil die
+Notiz an ihrer Oberkante hängt. `swki zeichnen` verkleinert deshalb nur in dieser Zeichnung die Schrift der
+betroffenen Feldnotiz: erst die Höhe bis 1,8 mm (so klein schreibt das Format selbst „Kunde/ Projekt“), dann den
+Breitenfaktor bis 0,7. Die `.slddrt` bleibt unverändert. Jede Änderung meldet `SCHRIFTFELD_EINGEPASST` (nur Bericht).
+Was danach noch übersteht, meldet `SCHRIFTFELD_UEBERLAUF` (Mangel der Feldregel).
+
+Gemessen wird mit `INote.GetExtent` vor der Änderung. Das PDF taugt dafür nicht: Es schneidet Text jenseits der
+Blattkante ab, die Bemerkung maß dort 80 statt 91 mm. Ergebnis live:
+
+| Feld | Schrift | betrifft |
+|---|---|---|
+| Bemerkung | 2,5 → 1,85 mm | alle vier Referenzen |
+| Allgemeintoleranz | 3,5 → 2,95 mm | alle vier Referenzen |
+| Wärmebehandlung | 2,5 → 2,3 mm | BuchseZ |
+| Härtetiefe | 2,5 → 1,8 mm, Breitenfaktor 0,72 | BuchseZ |
+
+Alle Werte stehen danach im eigenen Feld.
+
+**Prüfen (Z1.4).** Die Übergabe `zeichnung.json` nennt den Formatsatz (`formatsatz`). Die Prüfung nimmt ihn von dort,
+nicht aus der aktuellen Konfiguration. Mit Feldern gilt:
+
+- Soll aus der Spec (`schriftfeld_soll`), Ist aus dem PDF-Text der jeweiligen Zelle (`formatsatz.feldzeilen`, ohne die
+  Feldbeschriftung). Nie wird die Teil-Eigenschaft mit sich selbst verglichen.
+- Ein Wert im falschen Feld, ein leeres Feld oder eine Zeile, die aus ihrer Zelle ragt, ist ein Mangel der Feldregel
+  (Z-SAM-1/2/4/5/6/7 bzw. Z-SCH-1). Z-SAM-3 prüft Notizen und Feldtexte.
+- Pflichtfelder: Benennung, Zeichnungsnummer und Ersteller gleich dem Soll; Ausgabedatum ein Datum; Dokumentart und
+  Eigentümer als Aufdruck; Blatt „n/m“; „Genehmigt von“ leer (Z-SCH-2). Der Eigentümer ist damit kein Hinweis mehr.
+- Ein freies Rauheitssymbol ist ohne Band nie die Sammelrauheit (Z-TOL-4).
+- Ohne PDF: nicht geprüft (ok None).
+- Neue Codes: `SCHRIFTFELD_WERT_FEHLT`, `SCHRIFTFELD_UEBERLAUF` (Regel in Klammern am Ende), `SCHRIFTFELD_EIGENSCHAFT_FEHLT`
+  (Z-SCH-1), `FORMAT_ERSATZ` und `SCHRIFTFELD_EINGEPASST` (nur Bericht).
+
+Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben unverändert.
+
+**Live 28.11.2026** (je Datei frisches SolidWorks 2025):
+
+- `tests/live/test_live_zeichnen.py` 5/5: Buchse, Spannplatte, SpannplatteZ, BuchseZ mit Krampe-Format, dazu BuchseZ im
+  SW-Rückfall. Ablage `Z1-STUFE1`, `Z1-STUFE4`, `Z1-STUFE4-SW`.
+- `tests/live/test_live_zeichnung_pruefen.py` 8/8. Die zwei Krampe-Fälle liefen nach einer Korrektur der
+  Testannahme erneut. Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt; die Annahme „kein
+  Hinweis mit ISO 2768“ war deshalb zu streng und prüft jetzt nur, dass keine Sammelnotiz des Bands dasteht.
+- **BuchseZ besteht die Zeichnungsprüfung.** Buchse und Spannplatte (Stufe 3) bestehen ebenfalls; `test_zeichnen` ruft
+  jetzt `swki zeichnung pruefen` mit auf.
+- **SpannplatteZ** hat nur noch den harten Mangel Z-TOL-4 (Ra 1,6 an einer von zwei Taschen, offene
+  Nutzerentscheidung).
+- Restmeldungen: `SCHRIFTFELD_EINGEPASST` wie oben, kein `SCHRIFTFELD_UEBERLAUF`, kein `SCHRIFTFELD_WERT_FEHLT`.
+- `FORMAT_ERSATZ` kam an den Referenzen nicht vor: Alle wollten ohnehin A3 quer.
+- Bildbefund (PDF als PNG, Schriftfeld vergrößert): alle gefüllten Felder lesbar, kein Text über einer Feldlinie.
+  Ansichten liegen weder auf Logo noch auf Schriftfeld. Das Blatt ist sonst wie bisher.
+- Rückfall BuchseZ unverändert: Band, Rauheitsfeld, SW-Schriftfeld.
+
+**Was fehlt.**
+
+- A4 und A4 quer im Krampe-Format: liefert der Nutzer nach. Bis dahin A3 quer mit `FORMAT_ERSATZ`.
+- Werkstoff zeigt die Eigenschaft `Material` (Werkstoffnummer). `$PRPSHEET:"SW-Material"` und `"SW-Mass"` lösen am Teil
+  leer auf (Sonde), deshalb bleibt die Masse leer. Eine verknüpfte Eigenschaft `Gewicht` = `"SW-Mass@<Teil>.SLDPRT"`
+  zeigt die Masse (Sonde: „291.92“, in g ohne Einheit). Die Schreibweise entscheidet der Nutzer.
+- Status, Projekt, Pos., Stück, Änderungsindex, Werkzeugnummer: Quelle offen.
+- Einpassen (Schrift bis 1,8 mm, Breitenfaktor bis 0,7) bitte bestätigen. Alternative wäre eine kürzere Feldschreibweise
+  der Härtetiefe, etwa ohne die Regel-Grenzhärte 550 HV1.
+
 ## Härte und Halbzeug (Nachrecherche `haerteangabe.md`)
 
 - Härteangabe nach DIN ISO 15787:2018-08 (= ISO 15787:2016): Wert mit Grenzabmaßen in Klammern, „(60 ± 2) HRC“;
@@ -566,7 +708,7 @@ Kurzreview der Fix-Welle (28.11.), bewusst so gelassen bzw. offen:
 - **Z-GEW-1 maschinell zu schwach (bekannter Fehlschluss):** `pruefe_gewinde` prüft nur Bezeichnung und „tief“ gegen
   den Maßplan, nicht die getrennte Bohrtiefe, die der Regeltext verlangt. Die SpannplatteZ besteht Z-GEW-1 deshalb
   maschinell, obwohl die Kernlochtiefe fehlt; nur der Agent findet es. Mit der Folgeaufgabe oben beheben.
-- **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
+- **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet; mit Krampe-Format seit 28.11. erledigt, gilt nur noch im SW-Rückfall):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
   durch, weil die SW-2025-Vorlage Benennung und Dokumentart nicht zeigt (auch an der Prüfstation). Alternative: bis
   Z1.5 nur als Hinweis führen.
 - Bezugsvorschlag aus `deckungsgleich`-Verknüpfungen der Baugruppe (Design §4.1).

@@ -133,8 +133,10 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         sammel = [a for a in ist["angaben"] if a["art"] == "rauheit" and not a["features"]]
         assert [(a["text"], a["merkmal"], a["lage"] is not None) for a in sammel] == (
             [] if felder else [("Ra 3,2", None, True)]), sammel
-        if felder:  # kein Band: keine Sammelnotiz auf dem Blatt
-            assert not [a for a in ist["angaben"] if a["art"] == "hinweis" and "ISO 2768" in a["text"]], ist["angaben"]
+        if felder:  # kein Band: keine Sammelnotiz auf dem Blatt (die Feldnotizen des Formats liest der Rückleser mit)
+            band = [a for a in ist["angaben"] if a["art"] == "hinweis"
+                    and ("Allgemeintoleranzen" in a["text"] or "Alle Flächen ohne" in a["text"])]
+            assert not band, band
         assert next(p for p in b["pruefungen"] if p["id"] == "sammelangaben")["ok"] is True, b["maengel"]
         # jede andere Rauheit, Form/Lage und jeder Bezug hängt an einer Kante mit Merkmal (Review 4b, I1/I2)
         anf = [a for a in ist["angaben"] if a["art"] in ANFORDERUNGEN and a not in sammel]
