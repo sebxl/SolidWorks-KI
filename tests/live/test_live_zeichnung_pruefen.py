@@ -63,6 +63,14 @@ SUFFIX = 2                # swDimensionTextParts_e.swDimensionTextSuffix
 ANFORDERUNGEN = ("rauheit", "form_lage", "bezug")
 
 
+def _krampe_noetig() -> None:
+    """Vorbedingung der Krampe-Fälle (Z1.5): der Formatsatz steht in config/rechner.yaml dieses Rechners."""
+    r = lade_rechner()
+    assert r.zeichnung_formatsatz == "krampe" and r.zeichnung_formatsaetze.get("krampe"), (
+        "config/rechner.yaml: zeichnung_formatsatz: krampe und zeichnung_formatsaetze.krampe nötig (Z1.5, "
+        "config/rechner.beispiel.yaml)")
+
+
 @pytest.fixture
 def sw_rueckfall(monkeypatch):
     """Rechner-Override nur für `swki zeichnen`: ohne Formatsatz, also die SW-Standardformate (Rückfall). Die Prüfung
@@ -105,6 +113,8 @@ def _gezeichnet(capsys, auftrag: Path, spec: str):
 def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall):
     if rueckfall:
         request.getfixturevalue("sw_rueckfall")
+    else:
+        _krampe_noetig()
     auftrag = tmp_path / f"Z1-STUFE4-{Path(spec).stem}"
     auftrag.mkdir()
     try:
@@ -257,6 +267,8 @@ def test_negativ_spannplatte_z(capsys, tmp_path, request, rueckfall):
     Eigenschaft des Teils: dort entfällt der Teilfall Benennung (die Kopie teilt sich das PDF mit dem Original)."""
     if rueckfall:
         request.getfixturevalue("sw_rueckfall")
+    else:
+        _krampe_noetig()
     auftrag = tmp_path / "Z1-Z14NEG-spannplatte_z"
     auftrag.mkdir()
     try:

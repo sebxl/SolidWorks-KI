@@ -55,7 +55,7 @@ from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhal
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
 from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
-from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_soll
+from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_soll, schriftfeld_werte
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
 from swki.zeichnung.zuordnung import max_je_ansicht
 
@@ -1290,7 +1290,7 @@ def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> 
     except ImportError:
         return ["SCHRIFTFELD_WERT_FEHLT: Felder im PDF ungeprüft – pymupdf fehlt (Extra pdf) (Z-SAM-1)"]
     _, y0, x1, _ = zeichenfeld(format_)
-    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec), satz, (x1, y0))
+    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec), satz, (x1, y0), schriftfeld_werte(spec))
 
 
 def _feldnotizen(drw, satz: fs.Formatsatz) -> list[tuple[fs.Feld, object]]:

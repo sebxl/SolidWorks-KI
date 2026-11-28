@@ -32,7 +32,7 @@ from swki.zeichnung.pruefen import (_huelle_plan, _toleranz_ok, _traegt_huelle, 
                                     masse_umbenennen, meldungscode, normtext, zuordnen)
 from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte
 from swki.zeichnung.zuordnung import max_je_ansicht
-from tests.live.test_live_zeichnung_pruefen import _offen
+from tests.live.test_live_zeichnung_pruefen import _krampe_noetig, _offen
 
 pytestmark = pytest.mark.sw
 REFERENZ = Path(__file__).parents[1] / "referenz"
@@ -176,7 +176,7 @@ def _pruefe_felder(z, spec_daten) -> None:
     _, y0, x1, _ = zeichenfeld(z["format"])
     satz = fs.satz(z["formatsatz"])
     werte = schriftfeld_werte(spec_daten)
-    meldungen = fs.felder_pruefen(zeilen, [("Z-SAM-5", k, v) for k, v in werte.items()], satz, (x1, y0))
+    meldungen = fs.felder_pruefen(zeilen, [("Z-SAM-5", k, v) for k, v in werte.items()], satz, (x1, y0), werte)
     assert meldungen == [], meldungen
     je_feld = fs.feldzeilen(zeilen, satz, (x1, y0))
     assert fs.feldtext(je_feld[satz.feld("DateCompleted")]), "Ausgabedatum leer"
@@ -219,6 +219,7 @@ def _huellsymbole(pdf: str) -> list[str]:
 
 @pytest.mark.parametrize(("ordner", "spec", "drehteil"), FAELLE)
 def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
+    _krampe_noetig()
     auftrag = tmp_path / f"SWKI-LIVE-ZEICHNEN-{ordner}"
     shutil.copytree(REFERENZ / ordner, auftrag)
     spec_pfad = auftrag / spec
@@ -307,6 +308,8 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
     die SW-Standardformate in `Z1-STUFE4-SW`. Mit Formatsatz (Krampe): Sammelangaben in den Feldern (Z1.5)."""
     if rueckfall:
         request.getfixturevalue("sw_rueckfall")
+    else:
+        _krampe_noetig()
     auftrag = tmp_path / f"SWKI-LIVE-ZEICHNEN-{Path(spec).stem}"  # nie „Z1-STUFE4“: das finally löscht den Auftrag
     auftrag.mkdir()
     spec_pfad = auftrag / spec

@@ -138,3 +138,14 @@ def test_felder_pruefen_kein_falsches_bestanden():
     assert any(x.startswith("SCHRIFTFELD_WERT_FEHLT: Allgemeintoleranz") and x.endswith("(Z-SAM-1)") for x in m), m
     assert any(x.startswith("SCHRIFTFELD_WERT_FEHLT: Werkstückkanten") and "ISO 2768" in x for x in m), m
     assert any(x.startswith("SCHRIFTFELD_UEBERLAUF: Bemerkung") and x.endswith("(Z-SAM-2)") for x in m), m
+
+
+def test_felder_pruefen_ganzer_feldtext():
+    """Advisor: „Ø55“ steckt auch in „Ø550“ – mit `werte` muss der ganze Feldtext stimmen."""
+    texte = [_zeile("Ø550", 341.5, 46.6, 352, 51)]
+    soll = [("Z-SAM-5", "Rohmaß", "Ø55")]
+    assert fs.felder_pruefen(texte, soll, fs.KRAMPE, ECKE) == []           # Teiltext allein: kein Befund
+    m = fs.felder_pruefen(texte, soll, fs.KRAMPE, ECKE, {"Rohmaß": "Ø55"})
+    assert len(m) == 1 and m[0].startswith("SCHRIFTFELD_WERT_FEHLT: Rohmaß") and "Ø550" in m[0], m
+    assert m[0].endswith("(Z-SAM-5)")
+    assert fs.felder_pruefen([_zeile("Ø55", 341.5, 46.6, 352, 51)], soll, fs.KRAMPE, ECKE, {"Rohmaß": "Ø55"}) == []

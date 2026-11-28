@@ -652,12 +652,16 @@ nicht aus der aktuellen Konfiguration. Mit Feldern gilt:
 
 - Soll aus der Spec (`schriftfeld_soll`), Ist aus dem PDF-Text der jeweiligen Zelle (`formatsatz.feldzeilen`, ohne die
   Feldbeschriftung). Nie wird die Teil-Eigenschaft mit sich selbst verglichen.
-- Ein Wert im falschen Feld, ein leeres Feld oder eine Zeile, die aus ihrer Zelle ragt, ist ein Mangel der Feldregel
-  (Z-SAM-1/2/4/5/6/7 bzw. Z-SCH-1). Z-SAM-3 prüft Notizen und Feldtexte.
+- Ein Wert im falschen Feld, ein leeres Feld, Zusatztext im Feld (der ganze Feldtext muss stimmen: „Ø55“ steckt
+  auch in „Ø550“) oder eine Zeile, die aus ihrer Zelle ragt, ist ein Mangel der Feldregel (Z-SAM-1/2/4/5/6/7 bzw.
+  Z-SCH-1). Z-SAM-3 prüft Notizen und Feldtexte.
 - Pflichtfelder: Benennung, Zeichnungsnummer und Ersteller gleich dem Soll; Ausgabedatum ein Datum; Dokumentart und
   Eigentümer als Aufdruck; Blatt „n/m“; „Genehmigt von“ leer (Z-SCH-2). Der Eigentümer ist damit kein Hinweis mehr.
 - Ein freies Rauheitssymbol ist ohne Band nie die Sammelrauheit (Z-TOL-4).
-- Ohne PDF: nicht geprüft (ok None).
+- Ohne PDF: Sammelangaben und Schriftfeld nicht geprüft (ok None). `bestanden` bleibt dann wie bei jeder nicht
+  prüfbaren Prüfung True; der Bericht nennt beide unter `nicht_geprueft`.
+- Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt (mit Lage). Ein PDF-unabhängiger Weg
+  für die Feldprüfung (und für Negativfälle an einer Kopie) wäre möglich, ist aber nicht gebaut.
 - Neue Codes: `SCHRIFTFELD_WERT_FEHLT`, `SCHRIFTFELD_UEBERLAUF` (Regel in Klammern am Ende), `SCHRIFTFELD_EIGENSCHAFT_FEHLT`
   (Z-SCH-1), `FORMAT_ERSATZ` und `SCHRIFTFELD_EINGEPASST` (nur Bericht).
 
@@ -667,9 +671,11 @@ Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben u
 
 - `tests/live/test_live_zeichnen.py` 5/5: Buchse, Spannplatte, SpannplatteZ, BuchseZ mit Krampe-Format, dazu BuchseZ im
   SW-Rückfall. Ablage `Z1-STUFE1`, `Z1-STUFE4`, `Z1-STUFE4-SW`.
-- `tests/live/test_live_zeichnung_pruefen.py` 8/8. Die zwei Krampe-Fälle liefen nach einer Korrektur der
-  Testannahme erneut. Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt; die Annahme „kein
-  Hinweis mit ISO 2768“ war deshalb zu streng und prüft jetzt nur, dass keine Sammelnotiz des Bands dasteht.
+- `tests/live/test_live_zeichnung_pruefen.py` 8/8.
+- Endstand (Prüfung des ganzen Feldtexts, Vorbedingung `_krampe_noetig`) in einem Durchgang erneut: 5/5 und 8/8.
+- Im ersten Durchgang scheiterten die zwei Krampe-Fälle an einer zu strengen Testannahme („kein Hinweis mit
+  ISO 2768“): Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt. Der Test prüft jetzt nur,
+  dass keine Sammelnotiz des Bands dasteht.
 - **BuchseZ besteht die Zeichnungsprüfung.** Buchse und Spannplatte (Stufe 3) bestehen ebenfalls; `test_zeichnen` ruft
   jetzt `swki zeichnung pruefen` mit auf.
 - **SpannplatteZ** hat nur noch den harten Mangel Z-TOL-4 (Ra 1,6 an einer von zwei Taschen, offene
@@ -682,7 +688,12 @@ Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben u
 
 **Was fehlt.**
 
-- A4 und A4 quer im Krampe-Format: liefert der Nutzer nach. Bis dahin A3 quer mit `FORMAT_ERSATZ`.
+- A4 und A4 quer im Krampe-Format: liefert der Nutzer nach. Bis dahin A3 quer mit `FORMAT_ERSATZ` (nur per Unit-Test
+  gezeigt). Blätter in 2:1 oder 5:1 mit Krampe-Format sind live ungeprüft.
+- Die Live-Tests setzen `zeichnung_formatsatz: krampe` in der `config/rechner.yaml` des Rechners voraus und sagen das
+  klar (`_krampe_noetig`); der Hauptordner hat die Schlüssel noch nicht.
+- Die eingepasste Schrift ist am PDF belegt. Ob sie nach dem Wiederöffnen der SLDDRW erhalten ist, ist ungeprüft:
+  Sie wird mit der Zeichnung gespeichert; ob SolidWorks das Blattformat beim Öffnen aus der .slddrt neu lädt, ist offen.
 - Werkstoff zeigt die Eigenschaft `Material` (Werkstoffnummer). `$PRPSHEET:"SW-Material"` und `"SW-Mass"` lösen am Teil
   leer auf (Sonde), deshalb bleibt die Masse leer. Eine verknüpfte Eigenschaft `Gewicht` = `"SW-Mass@<Teil>.SLDPRT"`
   zeigt die Masse (Sonde: „291.92“, in g ohne Einheit). Die Schreibweise entscheidet der Nutzer.

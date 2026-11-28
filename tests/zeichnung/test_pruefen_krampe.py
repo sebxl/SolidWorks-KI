@@ -142,3 +142,9 @@ def test_meldungen_des_schriftfelds_nach_regel():
     assert [(x["pruefung"], x["regel"], x["merkmal"]) for x in m] == [
         ("sammelangaben", "Z-SAM-1", "Allgemeintoleranz"), ("sammelangaben", "Z-SAM-5", "Härtetiefe"),
         ("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Benennung")]
+
+
+def test_krampe_zusatztext_im_feld_ist_mangel():
+    spec = _spec_bu()
+    p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE, krampe_pdf(spec, anders={"Rohmaß": "Ø550"}))
+    assert p["ok"] is False and [m["merkmal"] for m in p["maengel"]] == ["Rohmaß"], p["maengel"]

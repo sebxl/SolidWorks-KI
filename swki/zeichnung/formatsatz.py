@@ -155,12 +155,13 @@ def _mm(r: tuple) -> str:
 
 
 def felder_pruefen(pdf_texte: list[tuple[str, tuple]], soll: list[tuple[str, str, str]], s: Formatsatz,
-                   ecke: tuple[float, float]) -> list[str]:
+                   ecke: tuple[float, float], werte: dict[str, str] | None = None) -> list[str]:
     """Stehen die Soll-Texte (Regel, Eigenschaft, Text) im PDF im Feld ihrer Eigenschaft (`feldzeilen`, Teiltext,
-    Leerraum normalisiert), ohne dass eine Zeile des Felds über die Zelle hinausragt? Meldungen
-    `SCHRIFTFELD_WERT_FEHLT` und `SCHRIFTFELD_UEBERLAUF`, jeweils mit der Regel in Klammern am Ende."""
+    Leerraum normalisiert), ohne dass eine Zeile des Felds über die Zelle hinausragt? Mit `werte` (ganzer Feldtext je
+    Eigenschaft, `toleranzangaben.schriftfeld_werte`) muss das Feld genau diesen Text tragen – „Ø55“ steckt auch in
+    „Ø550“. Meldungen `SCHRIFTFELD_WERT_FEHLT` und `SCHRIFTFELD_UEBERLAUF`, mit der Regel in Klammern am Ende."""
     zeilen = feldzeilen(pdf_texte, s, ecke)
-    meldungen, geprueft = [], set()
+    meldungen, geprueft, fehlt, erste = [], set(), set(), {}
     for regel, eigenschaft, text in soll:
         f = s.feld(eigenschaft)
         if f is None:
@@ -171,10 +172,17 @@ def felder_pruefen(pdf_texte: list[tuple[str, tuple]], soll: list[tuple[str, str
             wo = f"im Feld steht „{ist}“" if ist else "das Feld ist leer"
             meldungen.append(f"SCHRIFTFELD_WERT_FEHLT: {eigenschaft} – „{text}“ nicht im Feld „{f.beschriftung}“, "
                              f"{wo} ({regel})")
+            fehlt.add(f)
         if f not in geprueft:
             geprueft.add(f)
             zelle = absolut(f.zelle, ecke)
             for t, r in ueberlauf(zeilen[f], zelle):
                 meldungen.append(f"SCHRIFTFELD_UEBERLAUF: {eigenschaft} – „{t}“ bei {_mm(r)} ragt aus dem Feld "
                                  f"„{f.beschriftung}“ {_mm(zelle)} ({regel})")
+        erste.setdefault(f, (regel, eigenschaft))
+    for f, (regel, eigenschaft) in erste.items():   # alle Teile da: der ganze Feldtext muss stimmen
+        ist = feldtext(zeilen[f])
+        if f not in fehlt and werte and eigenschaft in werte and ist != _norm(werte[eigenschaft]):
+            meldungen.append(f"SCHRIFTFELD_WERT_FEHLT: {eigenschaft} – im Feld „{f.beschriftung}“ steht „{ist}“ statt "
+                             f"„{werte[eigenschaft]}“ ({regel})")
     return meldungen

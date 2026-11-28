@@ -17,7 +17,8 @@ from swki.zeichnung.massplan import Mass
 from swki.zeichnung.regeln import Regel, regel
 from swki.zeichnung.sammelfeld import sammel_zeilenzahl, sammelband
 from swki.zeichnung.toleranzangaben import (KONSTRUKTEUR, SAMMEL_RAUHEIT, SAMMEL_RAUHEIT_FELD, SAMMEL_RAUHEIT_HINWEIS,
-                                            Toleranz, sammelangaben, schriftfeld_soll, toleranztext)
+                                            Toleranz, sammelangaben, schriftfeld_soll, schriftfeld_werte,
+                                            toleranztext)
 
 # ISO 5455 (Entscheidung 5): Vorzugsreihe für das Blatt und jede Einzelheit.
 VORZUGSMASSSTAEBE: tuple[str, ...] = ("1:1", "1:2", "1:5", "1:10", "1:20", "1:50", "1:100",
@@ -678,7 +679,8 @@ def _sammel_in_feldern(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Forma
         return _pruefung("sammelangaben", regeln, ids, maengel,
                          unpruefbar=f"Felder des Schriftfelds ({satz.name}) nicht geprüft – {grund}")
     soll = [x for x in schriftfeld_soll(spec) if x[0].startswith("Z-SAM")]
-    maengel += _feld_maengel(fs.felder_pruefen(pdf_texte, soll, satz, ecke), regeln)
+    werte = {k: v for k, v in schriftfeld_werte(spec).items() if any(e == k for _, e, _ in soll)}
+    maengel += _feld_maengel(fs.felder_pruefen(pdf_texte, soll, satz, ecke, werte), regeln)
     for f, zeilen in fs.feldzeilen(pdf_texte, satz, ecke).items():
         text = fs.feldtext(zeilen)
         if text and (_ISO_2768_K.search(text) or "DIN 7167" in text):
