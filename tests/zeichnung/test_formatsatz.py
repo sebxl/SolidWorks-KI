@@ -41,7 +41,7 @@ def test_feldabbildung_buchse():
     w = schriftfeld_werte(BUCHSE_Z)
     assert w == {
         "Benennung": "Führungsbuchse", "Zeichnungsnummer": "BuchseZ", "Konstrukteur": "swki",
-        "Allgemeintoleranz": "ISO 2768-m:1989", "Oberflächengüte": "Ra 3,2", "Werkstückkanten": "−0,1 … −0,3",
+        "Allgemeintoleranz": "ISO 2768-m", "Oberflächengüte": "Ra 3,2", "Werkstückkanten": "−0,1 … −0,3",
         "Bemerkung": "ISO 8015:2011; Zeichnung maßgebend",
         "Wärmebehandlung": "Einsatzhärten", "Härte": "60 ± 2 HRC",
         "Härtetiefe": "CHD 0,8 +0,4",

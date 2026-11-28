@@ -90,7 +90,7 @@ def test_halbzeug():
 def test_sammelangaben_reihenfolge():
     spec = _lade("zeichnung/buchse_z.yaml")
     assert sammelangaben(spec) == [
-        "Allgemeintoleranzen ISO 2768-m:1989", "Tolerierung ISO 8015:2011", "Kanten ISO 13715 −0,1 … −0,3",
+        "Allgemeintoleranzen ISO 2768-m", "Tolerierung ISO 8015:2011", "Kanten ISO 13715 −0,1 … −0,3",
         "Zeichnung maßgebend",
         "Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4",
         "Halbzeug: Rund EN 10060 – 55"]

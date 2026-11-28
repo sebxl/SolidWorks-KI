@@ -72,8 +72,8 @@
   herkunft: norm
 - id: Z-SAM-1
   pruefung: sammelangaben
-  text: Allgemeintoleranz mit Normjahr und Klasse m nach ISO 2768-1.
-  quelle: "Nutzer 16.11.2026 (Klasse m, Ausgabejahr); R-Kap. 7 (Folge undatierter Verweise, GPSlife, Wevolver)"
+  text: Allgemeintoleranz Klasse m nach ISO 2768-1, Schreibweise „ISO 2768-m“.
+  quelle: "Nutzer 16.11.2026 (Klasse m), 28.11.2026 (Schreibweise ISO 2768-m ohne Jahr); R-Kap. 7 (Folge undatierter Verweise, GPSlife, Wevolver)"
   beleg: A
   art: hart
   herkunft: norm

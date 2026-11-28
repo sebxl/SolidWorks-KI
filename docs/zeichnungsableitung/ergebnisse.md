@@ -729,6 +729,8 @@ Schreibweise (`toleranzangaben.py`; `behandlungstext` setzt die Feldwerte zusamm
 | Band: Behandlung | einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1) (zwei Zeilen) | Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4 (eine Zeile) | – |
 | Band: Maßgebend | Maßgebend ist die Zeichnung | Zeichnung maßgebend | – |
 
+- **Entschieden (Nutzer 28.11.2026): „ISO 2768-m“ ohne Jahr** – ersetzt „mit Ausgabejahr“ vom 16.11.; Feld und Band
+  (Rückfall) schreiben „ISO 2768-m“, Regeltext Z-SAM-1 angepasst. Der folgende Vorschlag ist damit überholt.
 - **Allgemeintoleranz „ISO 2768-m:1989“ (Vorschlag, Nutzer entscheidet; Abweichung von den Beispielen).** Die
   Nutzerentscheidung vom 16.11. (Klasse m mit Ausgabejahr) gilt weiter.
   - Die beiden Beispielformen passen in der Schrift des Formats nicht ins Feld (frei 37,5 mm): „ISO 2768-1:1989-m“ ist

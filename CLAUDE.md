@@ -143,7 +143,7 @@ docs/laufzeit-audit/ergebnisse.md; Bemaßungsbezug: docs/bemassungsbezug/ergebni
 - Toleranzen, Passungen, Rauheit, Form/Lage folgen aus der Funktion: `funktion` am Feature (Tabelle
   `swki/wissen/funktionen.yaml`, nur mit Quelle und Beleg erweitern, C-Werte vom Nutzer bestätigen lassen), dazu
   `verfahren`, `bezuege`, `toleranzen`, `behandlung`, `halbzeug`. Anforderungen: die Prüfsumme schützt sie nach Wirkung
-  (ohne Feature-IDs); ISO 8015, Hülle Ⓔ nur an Passmaßen, Allgemeintoleranz ISO 2768-1 m mit Jahr (Nutzer 16.11.2026).
+  (ohne Feature-IDs); ISO 8015, Hülle Ⓔ nur an Passmaßen, Allgemeintoleranz ISO 2768-1 Klasse m, geschrieben „ISO 2768-m“ ohne Jahr (Nutzer 16. und 28.11.2026).
 - Zeichnungen für die Fertigung nur auf der SolidWorks-Vollversion (Firmenrechner); Rechner A (Student) nur Entwicklung.
 - Nach der Zeichnung: `swki zeichnung pruefen` (oder `durchlauf --zeichnung`), dann Agent `zeichnungspruefer` (Pflicht, Urteil an `sha256_slddrw` gebunden), Skill `konstruieren`.
 

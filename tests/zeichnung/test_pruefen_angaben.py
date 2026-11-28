@@ -235,7 +235,7 @@ def test_huelle_ohne_passmass_wie_task2():
 def test_sammelangaben_ideal_und_fehlend():
     spec = _spec_bu()
     assert pruefe_sammelangaben(_ideal_bu(), spec, REGELN)["ok"] is True
-    for teil, regel in (("ISO 2768-m:1989", "Z-SAM-1"), ("ISO 8015", "Z-SAM-2"), ("ISO 13715", "Z-SAM-6"),
+    for teil, regel in (("ISO 2768-m", "Z-SAM-1"), ("ISO 8015", "Z-SAM-2"), ("ISO 13715", "Z-SAM-6"),
                         ("maßgebend", "Z-SAM-4"), ("Einsatzhärten", "Z-SAM-5"), ("Halbzeug", "Z-SAM-5"),
                         ("Alle Flächen ohne", "Z-SAM-7")):
         p = pruefe_sammelangaben(_ohne_notiz_mit(_ideal_bu(), teil), spec, REGELN)
@@ -255,10 +255,10 @@ def test_iso_2768_1_m_ist_kein_treffer():
 
 
 def test_kurzform_2768_m_jahr_ist_kein_treffer():
-    """Kurzform (Nutzer 28.11.2026) „ISO 2768-m:1989“: kein „mK“ – auch nicht vor einer Folgenotiz „Kanten …“; mit K
+    """Kurzform (Nutzer 28.11.2026) „ISO 2768-m“: kein „mK“ – auch nicht vor einer Folgenotiz „Kanten …“; mit K
     schlägt Z-SAM-3 weiter an."""
     assert pruefe_sammelangaben(_ideal_bu(), _spec_bu(), REGELN)["ok"] is True   # Band enthält die Kurzform
-    ist = _notizen(_ideal_bu(), "Allgemeintoleranzen ISO 2768-m:1989", "Kanten ISO 13715")
+    ist = _notizen(_ideal_bu(), "Allgemeintoleranzen ISO 2768-m", "Kanten ISO 13715")
     assert _regeln_der(pruefe_sammelangaben(ist, _spec_bu(), REGELN)) == set()
     for text in ("ISO 2768-mK:1989", "Allgemeintoleranzen ISO 2768-mK:1989"):
         assert _regeln_der(pruefe_sammelangaben(_notizen(_ideal_bu(), text), _spec_bu(), REGELN)) == {"Z-SAM-3"}, text

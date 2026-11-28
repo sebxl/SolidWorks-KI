@@ -80,7 +80,7 @@ def test_krampe_feld_leer_oder_falsch_ist_mangel_der_regel():
 
 def test_krampe_wert_im_falschen_feld_zaehlt_nicht():
     spec = _spec_bu()
-    zeilen = krampe_pdf(spec, ohne=("Allgemeintoleranz",)) + [_zeile_im_feld("Werkstückkanten", "ISO 2768-m:1989")]
+    zeilen = krampe_pdf(spec, ohne=("Allgemeintoleranz",)) + [_zeile_im_feld("Werkstückkanten", "ISO 2768-m")]
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE, zeilen)
     assert "Z-SAM-1" in {m["regel"] for m in p["maengel"]}
 
@@ -91,15 +91,15 @@ def test_krampe_verbotenes_2768_k_im_feld():
                              krampe_pdf(spec, anders={"Allgemeintoleranz": "ISO 2768-mK"}))
     assert {"Z-SAM-1", "Z-SAM-3"} <= {m["regel"] for m in p["maengel"]}
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE,
-                             krampe_pdf(spec, anders={"Allgemeintoleranz": "ISO 2768-mK:1989"}))
+                             krampe_pdf(spec, anders={"Allgemeintoleranz": "ISO 2768-mK"}))
     assert {"Z-SAM-1", "Z-SAM-3"} <= {m["regel"] for m in p["maengel"]}
 
 
 def test_krampe_kurzform_im_feld_kein_z_sam_3():
-    """Die Kurzform „ISO 2768-m:1989“ im Feld (Nutzer 28.11.2026) schlägt Z-SAM-3 nicht an."""
+    """Die Kurzform „ISO 2768-m“ im Feld (Nutzer 28.11.2026) schlägt Z-SAM-3 nicht an."""
     spec = _spec_bu()
     zeilen = krampe_pdf(spec)
-    assert any(t == "ISO 2768-m:1989" for t, _ in zeilen), zeilen
+    assert any(t == "ISO 2768-m" for t, _ in zeilen), zeilen
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE, zeilen)
     assert "Z-SAM-3" not in {m["regel"] for m in p["maengel"]} and p["ok"] is True, p["maengel"]
 

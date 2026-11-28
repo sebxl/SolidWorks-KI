@@ -220,7 +220,7 @@ def test_vorbereiten_schriftfeld_nur_auf_wunsch_und_spec_gewinnt(monkeypatch):
     assert "Allgemeintoleranz" not in werte[-1]   # Normteile: ohne Schriftfeld
     bauen_modul.vorbereiten(None, None, spec, "A", False, True)
     w = werte[-1]
-    assert w["Allgemeintoleranz"] == "ISO 2768-m:1989" and w["DateCompleted"]
+    assert w["Allgemeintoleranz"] == "ISO 2768-m" and w["DateCompleted"]
     assert w["Bemerkung"] == "eigene" and w["Benennung"] == "Platte" and w["Auftrag"] == "A"
 
 
