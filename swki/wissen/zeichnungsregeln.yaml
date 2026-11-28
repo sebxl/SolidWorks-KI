@@ -93,8 +93,8 @@
   herkunft: norm
 - id: Z-SAM-4
   pruefung: sammelangaben
-  text: Der Satz "Maßgebend ist die Zeichnung" steht in den Sammelangaben.
-  quelle: "Nutzer 16.11.2026 (Design §2 Modellmaß, §13)"
+  text: Der Vermerk "Zeichnung maßgebend" steht in den Sammelangaben.
+  quelle: "Nutzer 16.11.2026 (Design §2 Modellmaß, §13); Kurzform Nutzer 28.11.2026 (bis dahin \"Maßgebend ist die Zeichnung\")"
   beleg: C
   art: hart
   herkunft: projekt

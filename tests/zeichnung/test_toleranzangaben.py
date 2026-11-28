@@ -37,20 +37,48 @@ def test_formlage_it_ohne_tabelle():
     assert fl == [] and meld == ["FORM_LAGE_IT_OHNE_TABELLE: f1 rundheit IT4 – keine ISO-286-Tabelle"]
 
 
-def test_behandlung_iso15787():
+def test_behandlung_kurzform():
+    """Nutzer 28.11.2026 „Lieber kürzer schreiben“: Verfahren als Substantiv („Einsatzhärten“, nicht „einsatzgehärtet
+    und angelassen“), Härte ohne Klammern, CHD ohne „=“, „mm“ und „/0“, Grenzhärte 550 HV1 (Regelfall) weggelassen."""
     b = {"art": "einsatzhaerten", "haerte": {"wert": 60, "plus": 2, "minus": 2, "verfahren": "HRC"},
          "tiefe": {"art": "CHD", "wert": 0.8, "plus": 0.4, "minus": 0, "grenzhaerte": "550 HV1"}, "zustand": "fertigteil"}
-    assert behandlungstext(b) == "einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1)"
-    assert behandlungstext({"art": "bruenieren"}) == "brüniert"
+    assert behandlungstext(b) == "Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4"
+    assert behandlungstext({"art": "bruenieren"}) == "Brünieren"
 
 
 def test_behandlung_varianten():
-    assert behandlungstext({"art": "haerten", "haerte": {"wert": 58, "verfahren": "HRC"}}) == "gehärtet ≥ 58 HRC"
+    assert behandlungstext({"art": "haerten", "haerte": {"wert": 58, "verfahren": "HRC"}}) == "Härten, ≥ 58 HRC"
     assert behandlungstext({"art": "haerten", "haerte": {"wert": 58, "plus": 2, "minus": 1, "verfahren": "HRC"}}) \
-        == "gehärtet (58 +2/−1) HRC"
-    assert behandlungstext({"art": "nitrieren", "zustand": "vor_schleifen"}) == "nitriert (vor dem Schleifen)"
+        == "Härten, 58 +2/−1 HRC"
+    assert behandlungstext({"art": "haerten_anlassen", "haerte": {"wert": 58, "plus": 4, "verfahren": "HRC"}}) \
+        == "Härten + Anlassen, 58 +4 HRC"
+    assert behandlungstext({"art": "nitrieren", "zustand": "vor_schleifen"}) == "Nitrieren, vor dem Schleifen"
     assert behandlungstext({"art": "verzinken", "schicht": {"norm": "ISO 2081", "bezeichnung": "Fe//Zn8"}}) \
-        == "verzinkt, ISO 2081 Fe//Zn8"
+        == "Verzinken ISO 2081 Fe//Zn8"
+
+
+def test_behandlung_temperatur_und_dauer_nur_aus_der_spec():
+    """Temperatur und Dauer in Klammern nur, wenn die Spec sie nennt (Nutzer 28.11.2026); nie erfunden."""
+    b = {"art": "einsatzhaerten", "temperatur": 930, "dauer": 4}
+    assert behandlungstext(b) == "Einsatzhärten (930 °C, 4 h)"
+    assert behandlungstext({"art": "vergueten", "temperatur": 850}) == "Vergüten (850 °C)"
+    assert behandlungstext({"art": "nitrieren", "dauer": 0.5}) == "Nitrieren (0,5 h)"
+    assert behandlungstext({"art": "einsatzhaerten"}) == "Einsatzhärten"
+    assert behandlungstext({**b, "zustand": "vor_schleifen"}) == "Einsatzhärten (930 °C, 4 h), vor dem Schleifen"
+
+
+def test_haertetiefe_kurz_und_grenzhaerte_nur_ausser_regelfall():
+    def tiefe(**t):
+        return behandlungstext({"art": "einsatzhaerten", "tiefe": {"art": "CHD", "wert": 0.8, **t}})
+    assert tiefe() == "Einsatzhärten, CHD 0,8"
+    assert tiefe(plus=0.4, minus=0, grenzhaerte="550HV1") == "Einsatzhärten, CHD 0,8 +0,4"   # Regelfall, ohne Leerzeichen
+    assert tiefe(plus=0.4, minus=0.1) == "Einsatzhärten, CHD 0,8 +0,4/−0,1"   # ein Minus ≠ 0 bleibt sichtbar
+    assert tiefe(minus=0.2) == "Einsatzhärten, CHD 0,8 0/−0,2"
+    assert tiefe(plus=0.1, minus=0.1) == "Einsatzhärten, CHD 0,8 ± 0,1"
+    assert tiefe(plus=0.4, grenzhaerte="600 HV3") == "Einsatzhärten, CHD 0,8 +0,4 (600 HV3)"   # weicht ab: steht da
+    # Regelfall gilt nur für CHD: bei NHD/SHD bleibt jede Grenzhärte stehen
+    assert behandlungstext({"art": "nitrieren", "tiefe": {"art": "NHD", "wert": 0.2, "grenzhaerte": "550 HV1"}}) \
+        == "Nitrieren, NHD 0,2 (550 HV1)"
 
 
 def test_halbzeug():
@@ -62,9 +90,9 @@ def test_halbzeug():
 def test_sammelangaben_reihenfolge():
     spec = _lade("zeichnung/buchse_z.yaml")
     assert sammelangaben(spec) == [
-        "Allgemeintoleranzen ISO 2768-1:1989 – m", "Tolerierung ISO 8015:2011", "Kanten ISO 13715 −0,1 … −0,3",
-        "Maßgebend ist die Zeichnung",
-        "einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1)",
+        "Allgemeintoleranzen ISO 2768-m:1989", "Tolerierung ISO 8015:2011", "Kanten ISO 13715 −0,1 … −0,3",
+        "Zeichnung maßgebend",
+        "Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4",
         "Halbzeug: Rund EN 10060 – 55"]
     assert sammelangaben(_lade("stil/spannplatte.yaml"))[:4] == sammelangaben(spec)[:4]
 

@@ -73,14 +73,14 @@ def test_krampe_feld_leer_oder_falsch_ist_mangel_der_regel():
     spec = _spec_bu()
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE,
                              krampe_pdf(spec, ohne=("Allgemeintoleranz", "Härtetiefe"),
-                                        anders={"Bemerkung": "Tolerierung ISO 8015:2011"}))
+                                        anders={"Bemerkung": "ISO 8015:2011"}))
     assert p["ok"] is False
     assert {m["regel"] for m in p["maengel"]} == {"Z-SAM-1", "Z-SAM-4", "Z-SAM-5"}, p["maengel"]
 
 
 def test_krampe_wert_im_falschen_feld_zaehlt_nicht():
     spec = _spec_bu()
-    zeilen = krampe_pdf(spec, ohne=("Allgemeintoleranz",)) + [_zeile_im_feld("Werkstückkanten", "ISO 2768-1:1989 – m")]
+    zeilen = krampe_pdf(spec, ohne=("Allgemeintoleranz",)) + [_zeile_im_feld("Werkstückkanten", "ISO 2768-m:1989")]
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE, zeilen)
     assert "Z-SAM-1" in {m["regel"] for m in p["maengel"]}
 
@@ -90,6 +90,18 @@ def test_krampe_verbotenes_2768_k_im_feld():
     p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE,
                              krampe_pdf(spec, anders={"Allgemeintoleranz": "ISO 2768-mK"}))
     assert {"Z-SAM-1", "Z-SAM-3"} <= {m["regel"] for m in p["maengel"]}
+    p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE,
+                             krampe_pdf(spec, anders={"Allgemeintoleranz": "ISO 2768-mK:1989"}))
+    assert {"Z-SAM-1", "Z-SAM-3"} <= {m["regel"] for m in p["maengel"]}
+
+
+def test_krampe_kurzform_im_feld_kein_z_sam_3():
+    """Die Kurzform „ISO 2768-m:1989“ im Feld (Nutzer 28.11.2026) schlägt Z-SAM-3 nicht an."""
+    spec = _spec_bu()
+    zeilen = krampe_pdf(spec)
+    assert any(t == "ISO 2768-m:1989" for t, _ in zeilen), zeilen
+    p = pruefe_sammelangaben(_ist_bu(), spec, REGELN, KRAMPE, zeilen)
+    assert "Z-SAM-3" not in {m["regel"] for m in p["maengel"]} and p["ok"] is True, p["maengel"]
 
 
 def test_krampe_freies_rauheitssymbol_ist_keine_sammelrauheit():

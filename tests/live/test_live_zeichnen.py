@@ -51,8 +51,9 @@ REST_SPANNPLATTE_Z = {
     "LAUF_NICHT_BESTANDEN",      # der Test zeichnet ohne Prüfer-Urteil
 }
 REST_BUCHSE_Z = {"LAUF_NICHT_BESTANDEN"}
-# Z1.5 (Krampe): Schrift eines Felds verkleinert (Protokoll), A4 gewollt → A3 quer genommen (der Satz hat kein A4)
-REST_KRAMPE = {"SCHRIFTFELD_EINGEPASST", "FORMAT_ERSATZ"}
+# Z1.5 (Krampe): A4 gewollt → A3 quer genommen (der Satz hat kein A4). Kein SCHRIFTFELD_EINGEPASST mehr: mit der
+# Kurzschreibweise (Nutzer 28.11.2026 „Lieber kürzer schreiben“) passt jeder Feldwert der Referenzen ohne Verkleinerung
+REST_KRAMPE = {"FORMAT_ERSATZ"}
 FAELLE_Z = [
     # spec, drehteil, erlaubte Codes, mindestens tolerierte Maße / Maße mit Zusatz / Maße mit Ⓔ (Wiederöffnen),
     # Rückfall auf die SW-Standardformate
@@ -230,7 +231,8 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
             assert z["format"] == "A3quer"
             _pruefe_felder(z, freigegebene_spec(spec_pfad))
             assert not [m for m in z["meldungen"] if m.startswith(("SCHRIFTFELD_WERT", "SCHRIFTFELD_UEBERLAUF",
-                                                                    "SCHRIFTFELD_EIGENSCHAFT"))], z["meldungen"]
+                                                                    "SCHRIFTFELD_EIGENSCHAFT",
+                                                                    "SCHRIFTFELD_EINGEPASST"))], z["meldungen"]
         assert tuple(int(x) for x in z["massstab"].split(":")) in MASSSTAEBE
         rollen = [a["rolle"] for a in z["ansichten"]]
         assert "haupt" in rollen
@@ -255,10 +257,11 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         with pymupdf.open(z["pdf"]) as doc:
             text = doc[0].get_text()
         erwartet = (["5 × M6 – 10 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
-                     "4 × 30,00 (= 120)", "EINZELHEIT"] if not drehteil
+                     "4 × 30,00 (= 120)", "AUSSCHNITT"] if not drehteil
                     else ["4 × Ø6 – durch", "TK Ø40"])
         for zeile in erwartet:
             assert zeile in text, (zeile, text)
+        assert "EINZELHEIT" not in text, "Beschriftung „EINZELHEIT“ (Nutzer 28.11.2026: „AUSSCHNITT“)"
         if drehteil:
             assert text.count("× 45°") >= 2, text
         if not drehteil:
@@ -347,14 +350,16 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
             # Angabe“
             erwartet += sammelangaben(spec_daten)[4:] + list(SAMMEL_RAUHEIT_FELD)
         assert "Oberflächen ohne Angabe" not in text
+        for alt in ("einsatzgehärtet", "Maßgebend ist die Zeichnung", "EINZELHEIT", "2768-1:1989 – m"):
+            assert alt not in text, alt   # Schreibweise bis 28.11.2026
         if drehteil:
             erwartet += ["4 × Ø6 – durch", "TK Ø40", "H7", "k6"]
-            if not felder:
-                erwartet.append("einsatzgehärtet und angelassen (60 ± 2) HRC")
+            if not felder:   # Kurzform auch im Band (Nutzer 28.11.2026)
+                erwartet.append("Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4")
         else:
             # Stiftangabe dreizeilig ohne Strich am Zeilenende (Nachbesserung D), Ⓔ als Hüllsymbol (unten)
             erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C",
-                         "EINZELHEIT Z"]
+                         "AUSSCHNITT Z"]
             # Anmerkungen als ganze Zeilen (sonst erfüllt „±0,02“ schon „0,02“): Rauheit, ▱-Rahmen, //-Rahmen mit Bezug
             zeilen = {" ".join(z.split()) for z in roh.splitlines()}
             fehlt = [z for z in ("Ra 1,6", "0,02", "0,05 A", "2 ×") if z not in zeilen]

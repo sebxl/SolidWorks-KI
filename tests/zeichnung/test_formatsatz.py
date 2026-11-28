@@ -3,8 +3,10 @@ am PDF – ohne SolidWorks."""
 
 import re
 from collections import Counter
+from pathlib import Path
 
 import pytest
+import yaml
 
 from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import zeichenfeld
@@ -39,10 +41,10 @@ def test_feldabbildung_buchse():
     w = schriftfeld_werte(BUCHSE_Z)
     assert w == {
         "Benennung": "Führungsbuchse", "Zeichnungsnummer": "BuchseZ", "Konstrukteur": "swki",
-        "Allgemeintoleranz": "ISO 2768-1:1989 – m", "Oberflächengüte": "Ra 3,2", "Werkstückkanten": "−0,1 … −0,3",
-        "Bemerkung": "Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung",
-        "Wärmebehandlung": "einsatzgehärtet und angelassen", "Härte": "(60 ± 2) HRC",
-        "Härtetiefe": "CHD = (0,8 +0,4/0) mm (550 HV1)",
+        "Allgemeintoleranz": "ISO 2768-m:1989", "Oberflächengüte": "Ra 3,2", "Werkstückkanten": "−0,1 … −0,3",
+        "Bemerkung": "ISO 8015:2011; Zeichnung maßgebend",
+        "Wärmebehandlung": "Einsatzhärten", "Härte": "60 ± 2 HRC",
+        "Härtetiefe": "CHD 0,8 +0,4",
         "Halbzeug": "Rund EN 10060", "Rohmaß": "Ø55",
     }
     assert w["Oberflächengüte"] == SAMMEL_RAUHEIT
@@ -81,7 +83,7 @@ def test_zwei_behandlungen_je_feld_mit_semikolon():
     spec = {"name": "T", "behandlung": [{"art": "haerten_anlassen", "haerte": {"wert": 58, "verfahren": "HRC"}},
                                         {"art": "bruenieren"}]}
     w = schriftfeld_werte(spec)
-    assert w["Wärmebehandlung"] == "gehärtet und angelassen" and w["Oberflächenbehandlung"] == "brüniert"
+    assert w["Wärmebehandlung"] == "Härten + Anlassen" and w["Oberflächenbehandlung"] == "Brünieren"
     assert w["Härte"] == "≥ 58 HRC"
 
 
@@ -101,7 +103,9 @@ def test_soll_deckt_alle_sammelangaben():
     assert all(fs.KRAMPE.feld(e) for _, e, _ in soll), soll
     assert len(sammelangaben(BUCHSE_Z)) == 6   # 4 feste Zeilen, Behandlung, Halbzeug
     texte = [t for _, _, t in soll]
-    assert "Tolerierung ISO 8015:2011" in texte and "Maßgebend ist die Zeichnung" in texte
+    assert "ISO 8015:2011" in texte and "Zeichnung maßgebend" in texte
+    # im Band dieselben Werte, mit Vorsatz (dort fehlt die Feldbeschriftung)
+    assert "Tolerierung ISO 8015:2011" in sammelangaben(BUCHSE_Z) and "Zeichnung maßgebend" in sammelangaben(BUCHSE_Z)
 
 
 def test_einpassen():
@@ -149,3 +153,31 @@ def test_felder_pruefen_ganzer_feldtext():
     assert len(m) == 1 and m[0].startswith("SCHRIFTFELD_WERT_FEHLT: Rohmaß") and "Ø550" in m[0], m
     assert m[0].endswith("(Z-SAM-5)")
     assert fs.felder_pruefen([_zeile("Ø55", 341.5, 46.6, 352, 51)], soll, fs.KRAMPE, ECKE, {"Rohmaß": "Ø55"}) == []
+
+
+# Schrift der Feldnotizen im Krampe-Format (Live-PDF 28.11.2026, Century Gothic): Höhe in mm je Eigenschaft, sonst
+# 2,5 mm; die Notiz beginnt 1,5 mm rechts der Feldkante (`fs.LUFT_MM` Abstand rechts)
+_FELD_HOEHE_MM = {"Allgemeintoleranz": 3.5, "Oberflächengüte": 3.5, "Werkstückkanten": 3.5, "Material": 3.5,
+                  "Rohmaß": 3.5, "Konstrukteur": 3.5, "Zeichnungsnummer": 3.5, "DateCompleted": 3.5, "Benennung": 5.0}
+_GOTHIC = Path(r"C:\Windows\Fonts\Gothic.ttf")
+_REF = Path(__file__).parents[1] / "referenz"
+
+
+@pytest.mark.skipif(not _GOTHIC.exists(), reason="Century Gothic (Schrift des Krampe-Formats) fehlt")
+@pytest.mark.parametrize("ref", ["zeichnung/buchse_z.yaml", "zeichnung/spannplatte_z.yaml", "buchse/buchse.yaml",
+                                 "stil/spannplatte.yaml"])
+def test_kurzform_passt_ohne_verkleinerung(ref):
+    """Nutzer 28.11.2026 „Lieber kürzer schreiben“: bei den Referenzen braucht kein Feld das Einpassen. Breite mit der
+    Schrift des Formats gemessen (pymupdf; am Live-PDF kalibriert: „ISO 2768-1:1989 – m“ 37,2 mm bei 2,95 mm Höhe)."""
+    import pymupdf
+    pt = 25.4 / 72
+    schrift = pymupdf.Font(fontfile=str(_GOTHIC))
+    spec = yaml.safe_load((_REF / ref).read_text(encoding="utf-8"))
+    zu_breit = []
+    for eigenschaft, text in schriftfeld_werte(spec).items():
+        x0, _, x1, _ = fs.KRAMPE.feld(eigenschaft).zelle
+        em_mm = _FELD_HOEHE_MM.get(eigenschaft, 2.5) * 4 / 3   # PDF-Schriftgröße = 4/3 der Höhe (3,5 → 4,67)
+        breite = schrift.text_length(text, fontsize=em_mm / pt) * pt
+        if breite > x1 - x0 - 1.5 - fs.LUFT_MM:
+            zu_breit.append((eigenschaft, text, round(breite, 1), x1 - x0 - 1.5 - fs.LUFT_MM))
+    assert not zu_breit, zu_breit

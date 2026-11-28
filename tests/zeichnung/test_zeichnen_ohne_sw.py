@@ -385,8 +385,9 @@ def test_sammelhoehe_ohne_und_mit_behandlung_halbzeug():
     assert z.sammelhoehe_mm({}) >= 20.0
     spec = lade_spec(Path(__file__).resolve().parents[1] / "referenz" / "zeichnung" / "buchse_z.yaml")
     n = len(spec["behandlung"])
-    # 4 feste Zeilen, Härteangabe (77 Zeichen) umgebrochen auf zwei (Task 5), Halbzeug
-    assert z.sammelhoehe_mm(spec) == (4 + 2 * n + 1) * 5
+    # 4 feste Zeilen, Behandlung, Halbzeug: die Kurzform „Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4“ (Nutzer 28.11.2026)
+    # passt in eine Zeile (bis dahin 77 Zeichen, auf zwei umgebrochen, Task 5)
+    assert z.sammelhoehe_mm(spec) == (4 + n + 1) * 5
 
 
 def test_eigenschaften_mit_dokumentart():
@@ -608,3 +609,9 @@ def test_ausschluss_mit_logo():
     from swki.zeichnung.formatsatz import KRAMPE
     assert (359, 73, 410, 96) in z._ausschluss("A3quer", KRAMPE)
     assert (230, 10, 410, 73) in z._ausschluss("A3quer", KRAMPE)
+
+
+def test_beschriftung_der_einzelheit_ausschnitt():
+    """Nutzer 28.11.2026: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“ – auf dem Blatt
+    „AUSSCHNITT Z“ (darunter „MASSSTAB 1 : 1“); interne Namen (Rolle `einzelheit`, EINZELHEIT_*) bleiben."""
+    assert z.EINZELHEIT_BESCHRIFTUNG == "AUSSCHNITT"

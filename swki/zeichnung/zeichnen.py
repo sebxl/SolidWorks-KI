@@ -86,9 +86,11 @@ ZEICHENBREITE_MM = 2.6                       # geschätzte Breite eines Zeichens
 # zwei Zeilen 10,9 mm hoch, Oberkante 1,4 mm über `IAnnotation.GetPosition`
 HINWEIS_ZEICHEN_MM, HINWEIS_ZEILE_MM, HINWEIS_OBERKANTE_MM = 2.5, 5.5, 1.4
 HINWEIS_ANSATZ_GRAD = 30.0                   # weicht der Ansatz am Kreis mehr ab, wird der Hinweis neu angehängt
-# Beschriftung der Einzelheit „EINZELHEIT B“ statt „DETAIL B“ (Spike Stufe 3): swDetailingDetailViewLabels_PerStandard
-# (Toggle) aus, …_Name (Integer) = swDetailingViewLabelsName_custom, …_CustomName (String)
+# Beschriftung der Einzelheit eigen statt „DETAIL B“ (Spike Stufe 3): swDetailingDetailViewLabels_PerStandard
+# (Toggle) aus, …_Name (Integer) = swDetailingViewLabelsName_custom, …_CustomName (String). Text „AUSSCHNITT Z“
+# (Nutzer 28.11.2026: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“; bis dahin „EINZELHEIT“)
 EINZELHEIT_NORM, EINZELHEIT_NAME, NAME_EIGEN, EINZELHEIT_TEXT = 240, 241, 3, 81
+EINZELHEIT_BESCHRIFTUNG = "AUSSCHNITT"
 EINZELHEIT_OBEN = 337                        # swDetailingDetailViewLabels_AboveView (Live 19.11.: unter der Ansicht lag
 #                                              die Beschriftung auf der Maßreihe darunter)
 # Stufe 4: Rauheitstext so hoch wie Hinweise (swUserPreferenceTextFormat_e: Note = 0, SurfaceFinish = 5; Live 27.11.:
@@ -1090,7 +1092,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             ext.SetUserPreferenceToggle(toggle, 0, False)
         ext.SetUserPreferenceToggle(EINZELHEIT_NORM, 0, False)  # vor dem Anlegen der Einzelheit, in jeder Zeichnung
         ext.SetUserPreferenceInteger(EINZELHEIT_NAME, 0, NAME_EIGEN)
-        ext.SetUserPreferenceString(EINZELHEIT_TEXT, 0, "EINZELHEIT")
+        ext.SetUserPreferenceString(EINZELHEIT_TEXT, 0, EINZELHEIT_BESCHRIFTUNG)
         ext.SetUserPreferenceToggle(EINZELHEIT_OBEN, 0, True)
         rauheit_text = ext.GetUserPreferenceTextFormat(TEXT_RAUHEIT, 0)
         rauheit_text.CharHeight = _ruf(ext.GetUserPreferenceTextFormat(TEXT_HINWEIS, 0), "CharHeight")

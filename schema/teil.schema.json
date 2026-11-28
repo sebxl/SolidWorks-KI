@@ -89,6 +89,8 @@
                                  "plus": {"type": "number", "minimum": 0}, "minus": {"type": "number", "minimum": 0},
                                  "grenzhaerte": {"type": "string", "minLength": 1}}},
         "zustand": {"enum": ["fertigteil", "vor_schleifen"]},
+        "temperatur": {"type": "number", "exclusiveMinimum": 0, "description": "°C, nur wenn bekannt; Feld zeigt „Einsatzhärten (930 °C, 4 h)“ (Nutzer 28.11.2026)"},
+        "dauer": {"type": "number", "exclusiveMinimum": 0, "description": "h, nur wenn bekannt"},
         "schicht": {"type": "object", "required": ["norm", "bezeichnung"], "additionalProperties": false,
                     "properties": {"norm": {"type": "string", "minLength": 1},
                                    "bezeichnung": {"type": "string", "minLength": 1},

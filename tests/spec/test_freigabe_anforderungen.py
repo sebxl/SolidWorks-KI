@@ -82,6 +82,21 @@ def test_top_level_aendert_summe(feld, wert):
     assert pruefsumme({**SPEC, feld: wert}) != pruefsumme(SPEC)
 
 
+BUCHSE_Z_HASH = "18c6969f92bc3bd6416046489eb08d8eba54cea0f9cd46cfe209835ceeb8930b"  # Stand 9d47399 (vor temperatur/dauer)
+
+
+def test_behandlung_temperatur_dauer_nur_wenn_vorhanden():
+    """Nutzer 28.11.2026: `temperatur`/`dauer` sind optional – die Freigabe der BuchseZ (ohne beide) bleibt gültig; wer sie
+    einträgt, gibt neu frei."""
+    from pathlib import Path
+
+    import yaml
+    spec = yaml.safe_load((Path(__file__).parents[1] / "referenz" / "zeichnung" / "buchse_z.yaml").read_text(encoding="utf-8"))
+    assert pruefsumme(spec) == BUCHSE_Z_HASH
+    mit = {**spec, "behandlung": [{**spec["behandlung"][0], "temperatur": 930, "dauer": 4}]}
+    assert pruefsumme(mit) != BUCHSE_Z_HASH
+
+
 def test_bezuege_sind_bauweg():
     assert pruefsumme({**SPEC, "bezuege": {"A": {"feature": "f1", "flaeche": "-y"}}}) == ALTER_HASH
 

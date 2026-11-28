@@ -79,6 +79,6 @@ def test_schriftfeld_eigenschaften_aus_der_spec():
             "halbzeug": {"art": "rund", "norm": "EN 10060", "masse": "55"}}
     w = schriftfeld_eigenschaften(spec, "28.11.2026")
     assert w["DateCompleted"] == "28.11.2026" and w["Konstrukteur"] == "swki"
-    assert w["Allgemeintoleranz"] == "ISO 2768-1:1989 – m" and w["Rohmaß"] == "Ø55"
+    assert w["Allgemeintoleranz"] == "ISO 2768-m:1989" and w["Rohmaß"] == "Ø55"
     assert w["Benennung"] == "Führungsbuchse" and w["Zeichnungsnummer"] == "BuchseZ"
     assert "Material" not in w   # zeigt das Feld Werkstoff aus `eigenschaften_fuer`

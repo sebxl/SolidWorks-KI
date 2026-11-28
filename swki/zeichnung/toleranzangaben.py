@@ -13,12 +13,18 @@ SAMMEL_RAUHEIT = "Ra 3,2"
 SAMMEL_RAUHEIT_HINWEIS_ZEILEN = ("Alle Flächen ohne", "andere Angabe")
 SAMMEL_RAUHEIT_HINWEIS = " ".join(SAMMEL_RAUHEIT_HINWEIS_ZEILEN)
 SAMMEL_RAUHEIT_FELD = (SAMMEL_RAUHEIT,) + SAMMEL_RAUHEIT_HINWEIS_ZEILEN   # Textzeilen des Felds im PDF
-ALLGEMEINTOLERANZ = "ISO 2768-1:1989 – m"     # Feld „Allgemeintoleranz“ (Formatsatz krampe)
+# Kurzschreibweise der Feldwerte (Nutzer 28.11.2026 „Lieber kürzer schreiben“): die Feldbeschriftung steht schon im
+# Schriftfeld, der Wert wiederholt sie nicht; im Band (Rückfall) steht derselbe Wert mit Vorsatz.
+# Allgemeintoleranz mit Jahr (Nutzer 16.11.2026) in der Form „ISO 2768-m“ aus ISO 2768-1 Abschn. 5 plus „:1989“: 36,7 mm
+# bei 3,5 mm Century Gothic im 40-mm-Feld (verfügbar 37,5); „ISO 2768-1:1989-m“ (40,8) und „ISO 2768-m (1989)“ (40,1)
+# bräuchten Verkleinerung. Eindeutig: m ist eine Klasse von Teil 1 (Teil 2: H, K, L; zurückgezogen), beide Teile 1989.
+ALLGEMEINTOLERANZ = "ISO 2768-m:1989"         # Feld „Allgemeintoleranz“ (Formatsatz krampe)
 KANTEN = "−0,1 … −0,3"                       # Feld „Werkstückkanten ISO 13715“
+TOLERIERUNG = "ISO 8015:2011"                # Feld „Bemerkung“, mit Jahr (62,0 mm samt „; Zeichnung maßgebend“ in 67,5)
+MASSGEBEND = "Zeichnung maßgebend"           # Feld „Bemerkung“ (bis 28.11. „Maßgebend ist die Zeichnung“)
 _ALLGEMEINTOLERANZ = f"Allgemeintoleranzen {ALLGEMEINTOLERANZ}"
-_TOLERIERUNG = "Tolerierung ISO 8015:2011"
+_TOLERIERUNG = f"Tolerierung {TOLERIERUNG}"
 _KANTEN = f"Kanten ISO 13715 {KANTEN}"
-_MASSGEBEND = "Maßgebend ist die Zeichnung"
 KONSTRUKTEUR = "swki"                        # Feld „Erstellt durch“ (Teil-Eigenschaft `Konstrukteur`)
 # Arten der Oberflächenbehandlung (Feld „Oberflächenbehandlung“); die übrigen sind Wärmebehandlungen
 _OBERFLAECHE = ("eloxieren", "hartanodisieren", "verzinken", "bruenieren", "beschichten")
@@ -34,12 +40,16 @@ GTOL_SYMBOL = {
     "linienprofil": "<IGTOL-LPROF>", "flaechenprofil": "<IGTOL-SPROF>",
 }
 
+# Verfahren als Substantiv, wie in der Werkstatt üblich (Nutzer 28.11.2026: „Einsatzhärten“, nicht „einsatzgehärtet und
+# angelassen“); die Oberflächenbehandlungen ebenso, damit beide Felder eine Schreibweise haben
 _ART_WORT = {
-    "haerten": "gehärtet", "haerten_anlassen": "gehärtet und angelassen", "vergueten": "vergütet",
-    "einsatzhaerten": "einsatzgehärtet und angelassen", "randschichthaerten": "randschichtgehärtet",
-    "nitrieren": "nitriert", "nitrocarburieren": "nitrocarburiert", "gluehen": "geglüht", "eloxieren": "eloxiert",
-    "hartanodisieren": "hartanodisiert", "verzinken": "verzinkt", "bruenieren": "brüniert", "beschichten": "beschichtet",
+    "haerten": "Härten", "haerten_anlassen": "Härten + Anlassen", "vergueten": "Vergüten",
+    "einsatzhaerten": "Einsatzhärten", "randschichthaerten": "Randschichthärten",
+    "nitrieren": "Nitrieren", "nitrocarburieren": "Nitrocarburieren", "gluehen": "Glühen", "eloxieren": "Eloxieren",
+    "hartanodisieren": "Hartanodisieren", "verzinken": "Verzinken", "bruenieren": "Brünieren", "beschichten": "Beschichten",
 }
+# Grenzhärte im Regelfall (haerteangabe.md, Beleg A: CHD 550 HV1) – steht nicht da; jede andere schon
+_GRENZHAERTE_REGEL = {"CHD": "550HV1"}
 
 
 @dataclass(frozen=True)
@@ -145,41 +155,53 @@ def form_lage_angaben(merkmal: str, eintraege: list[dict]) -> tuple[list[FormLag
 
 
 def _abmass(w: float, plus: float | None, minus: float | None) -> str:
-    """„w +p/−m“ (Nullseite als „0“); „w“ ohne Abmaße."""
-    if plus is None and minus is None:
-        return zahl(w)
+    """Kurz (Nutzer 28.11.2026): „w“ ohne Abmaße, „w ± a“ symmetrisch, „w +p“ (Minus 0), „w 0/−m“ (Plus 0),
+    sonst „w +p/−m“. Ein Abmaß ≠ 0 steht immer da."""
     p, m = plus or 0, minus or 0
-    return f"{zahl(w)} {_vorzeichen(p)}/{'0' if m == 0 else '−' + zahl(m)}"
+    if p == 0 and m == 0:
+        return zahl(w)
+    if p == m:
+        return f"{zahl(w)} ± {zahl(p)}"
+    if m == 0:
+        return f"{zahl(w)} +{zahl(p)}"
+    return f"{zahl(w)} {_vorzeichen(p)}/−{zahl(m)}"
 
 
 def _haerte(h: dict) -> str:
-    v = h["verfahren"]
-    plus, minus = h.get("plus"), h.get("minus")
-    if plus is None and minus is None:
-        return f"≥ {zahl(h['wert'])} {v}"
-    if (plus or 0) == (minus or 0):
-        return f"({zahl(h['wert'])} ± {zahl(plus or 0)}) {v}"
-    return f"({_abmass(h['wert'], plus, minus)}) {v}"
+    """„60 ± 2 HRC“, „58 +4 HRC“; ohne Abmaße Mindestwert „≥ 58 HRC“ (Klammern nach ISO 15787:2016 entfallen,
+    Nutzer 28.11.2026 „kürzer“)."""
+    if h.get("plus") is None and h.get("minus") is None:
+        return f"≥ {zahl(h['wert'])} {h['verfahren']}"
+    return f"{_abmass(h['wert'], h.get('plus'), h.get('minus'))} {h['verfahren']}"
+
+
+def _tiefe(t: dict) -> str:
+    """„CHD 0,8 +0,4“ (mm ist die Einheit der Zeichnung); Grenzhärte in Klammern nur, wenn sie vom Regelfall abweicht."""
+    text = f"{t['art']} {_abmass(t['wert'], t.get('plus'), t.get('minus'))}"
+    g = t.get("grenzhaerte")
+    if g is not None and "".join(g.split()).upper() != _GRENZHAERTE_REGEL.get(t["art"]):
+        text += f" ({g})"
+    return text
+
+
+def _verfahren(b: dict) -> str:
+    """„Einsatzhärten“, mit „(930 °C, 4 h)“ nur aus `temperatur`/`dauer` der Spec, dann Zustand und Schicht."""
+    text = _ART_WORT[b["art"]]
+    klammer = [f"{zahl(b['temperatur'])} °C"] if "temperatur" in b else []
+    klammer += [f"{zahl(b['dauer'])} h"] if "dauer" in b else []
+    if klammer:
+        text += f" ({', '.join(klammer)})"
+    if b.get("zustand") == "vor_schleifen":
+        text += ", vor dem Schleifen"
+    if "schicht" in b:
+        text += f" {b['schicht']['norm']} {b['schicht']['bezeichnung']}"
+    return text
 
 
 def behandlungstext(b: dict) -> str:
-    """Behandlungsangabe nach DIN ISO 15787 (docs/zeichnungsableitung/haerteangabe.md)."""
-    text = _ART_WORT[b["art"]]
-    if "haerte" in b:
-        text += " " + _haerte(b["haerte"])
-    if "kernhaerte" in b:
-        text += ", Kern " + _haerte(b["kernhaerte"])
-    if "tiefe" in b:
-        t = b["tiefe"]
-        mass = zahl(t["wert"]) if "plus" not in t and "minus" not in t else f"({_abmass(t['wert'], t.get('plus'), t.get('minus'))})"
-        text += f", {t['art']} = {mass} mm"
-        if "grenzhaerte" in t:
-            text += f" ({t['grenzhaerte']})"
-    if b.get("zustand") == "vor_schleifen":
-        text += " (vor dem Schleifen)"
-    if "schicht" in b:
-        text += f", {b['schicht']['norm']} {b['schicht']['bezeichnung']}"
-    return text
+    """Behandlung als eine Zeile (Band im Rückfall): die Feldwerte von `behandlung_felder` mit „, “ – eine
+    Schreibweise für Feld und Band (Nutzer 28.11.2026)."""
+    return ", ".join(behandlung_felder(b).values())
 
 
 def halbzeugtext(h: dict) -> str:
@@ -193,7 +215,7 @@ def halbzeugtext(h: dict) -> str:
 def sammelangaben(spec: dict) -> list[str]:
     """Zeilen der Sammelangabe in fester Reihenfolge: Allgemeintoleranz, Tolerierung, Kanten, Maßgebend, Behandlungen,
     Halbzeug."""
-    zeilen = [_ALLGEMEINTOLERANZ, _TOLERIERUNG, _KANTEN, _MASSGEBEND]
+    zeilen = [_ALLGEMEINTOLERANZ, _TOLERIERUNG, _KANTEN, MASSGEBEND]
     zeilen += [behandlungstext(b) for b in spec.get("behandlung", [])]
     if "halbzeug" in spec:
         zeilen.append(halbzeugtext(spec["halbzeug"]))
@@ -205,22 +227,15 @@ def sammelangaben(spec: dict) -> list[str]:
 
 def behandlung_felder(b: dict) -> dict[str, str]:
     """Eine Behandlung auf die Felder Wärmebehandlung bzw. Oberflächenbehandlung (Art, Zustand, Schicht), Härte (samt
-    Kernhärte) und Härtetiefe. Zusammen dieselben Wörter wie `behandlungstext` (Test)."""
-    art = _ART_WORT[b["art"]]
-    if b.get("zustand") == "vor_schleifen":
-        art += " (vor dem Schleifen)"
-    if "schicht" in b:
-        art += f", {b['schicht']['norm']} {b['schicht']['bezeichnung']}"
-    aus = {"Oberflächenbehandlung" if b["art"] in _OBERFLAECHE else "Wärmebehandlung": art}
+    Kernhärte) und Härtetiefe, kurz (Nutzer 28.11.2026). `behandlungstext` setzt sie zu einer Zeile zusammen."""
+    aus = {"Oberflächenbehandlung" if b["art"] in _OBERFLAECHE else "Wärmebehandlung": _verfahren(b)}
     haerte = [_haerte(b["haerte"])] if "haerte" in b else []
     if "kernhaerte" in b:
         haerte.append("Kern " + _haerte(b["kernhaerte"]))
     if haerte:
         aus["Härte"] = ", ".join(haerte)
     if "tiefe" in b:
-        t = b["tiefe"]
-        mass = zahl(t["wert"]) if "plus" not in t and "minus" not in t else f"({_abmass(t['wert'], t.get('plus'), t.get('minus'))})"
-        aus["Härtetiefe"] = f"{t['art']} = {mass} mm" + (f" ({t['grenzhaerte']})" if "grenzhaerte" in t else "")
+        aus["Härtetiefe"] = _tiefe(b["tiefe"])
     return aus
 
 
@@ -242,8 +257,8 @@ def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
     soll = [("Z-SCH-1", "Benennung", eig.get("Benennung", spec.get("name", ""))),
             ("Z-SCH-1", "Zeichnungsnummer", eig.get("Zeichnungsnummer", spec.get("name", ""))),
             ("Z-SCH-1", "Konstrukteur", KONSTRUKTEUR),
-            ("Z-SAM-1", "Allgemeintoleranz", ALLGEMEINTOLERANZ), ("Z-SAM-2", "Bemerkung", _TOLERIERUNG),
-            ("Z-SAM-6", "Werkstückkanten", KANTEN), ("Z-SAM-4", "Bemerkung", _MASSGEBEND),
+            ("Z-SAM-1", "Allgemeintoleranz", ALLGEMEINTOLERANZ), ("Z-SAM-2", "Bemerkung", TOLERIERUNG),
+            ("Z-SAM-6", "Werkstückkanten", KANTEN), ("Z-SAM-4", "Bemerkung", MASSGEBEND),
             ("Z-SAM-7", "Oberflächengüte", SAMMEL_RAUHEIT)]
     for b in spec.get("behandlung", []):
         soll += [("Z-SAM-5", k, v) for k, v in behandlung_felder(b).items()]
