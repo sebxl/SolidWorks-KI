@@ -9,7 +9,7 @@ from swki.cli import SwkiFehler, ganzzahl_ab
 from swki.compiler import sw
 from swki.compiler.ablauf import baue_features
 from swki.compiler.eigenschaften import (
-    eigenschaften_fuer, gleichungen_an, globale_variablen, setze_eigenschaften, setze_material,
+    eigenschaften_fuer, gleichungen_an, globale_variablen, schriftfeld_eigenschaften, setze_eigenschaften, setze_material,
 )
 from swki.compiler.fehler import fehler_dict
 from swki.compiler.kontext import Kontext
@@ -28,14 +28,18 @@ class BauAbbruch(SwkiFehler):
         self.daten = ergebnis
 
 
-def vorbereiten(app, model, spec: dict, auftrag: str, gleichungen: bool) -> None:
+def vorbereiten(app, model, spec: dict, auftrag: str, gleichungen: bool, schriftfeld: bool = False) -> None:
     """Parameter als Gleichungen (nur mit gleichungen), Werkstoff und Eigenschaften setzen (auch von swki.normteile.bau
-    genutzt)."""
+    genutzt). `schriftfeld` (Eigenteile, Z1.5): dazu die Felder des Firmen-Schriftfelds (`schriftfeld_eigenschaften`,
+    Ausgabedatum = Baudatum); Eigenschaften der Spec gehen vor."""
     if gleichungen:
         globale_variablen(model, spec.get("parameter", {}))
     if "material" in spec:
         setze_material(app, model, spec["material"])
-    setze_eigenschaften(model, eigenschaften_fuer(spec, auftrag))
+    werte = eigenschaften_fuer(spec, auftrag)
+    if schriftfeld:
+        werte = {**schriftfeld_eigenschaften(spec, time.strftime("%d.%m.%Y")), **werte}
+    setze_eigenschaften(model, werte)
 
 
 def baue_teil_dokument(app, r, standard: dict, spec: dict, spec_pfad: Path, auftrag: str, protokoll: Protokoll):
@@ -51,7 +55,7 @@ def baue_teil_dokument(app, r, standard: dict, spec: dict, spec_pfad: Path, auft
         fehler = None
         try:
             with protokoll.phase("vorbereiten"):
-                vorbereiten(app, model, spec, auftrag, gleichungen)
+                vorbereiten(app, model, spec, auftrag, gleichungen, True)
         except Exception as e:  # z. B. MATERIAL_UNBEKANNT
             fehler = e
         if fehler is None:

@@ -4,16 +4,16 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 `docs/superpowers/plans/2026-11-16-zeichnungsableitung-z1-spike-spec.md`. Recherche: `recherche.md`, Härte und Halbzeug:
 `haerteangabe.md`.
 
-## Stand 17.11.2026
+## Stand 28.11.2026
 
 | Etappe | Stand |
 |---|---|
 | Z1.0 Spike (API live) | erledigt 17.11. (`spike-z1.md`): alles ohne Dialog außer Bohrungsangaben; Modellmaße nur gefiltert brauchbar |
 | Z1.1 Spec-Erweiterung | umgesetzt (Branch `claude/zeichnungsableitung-recherche`) |
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
-| Z1.3 Zeichnen | Stufe 1 (Blatt, Ansichten) und Stufe 2 (Maße) umgesetzt 17.11.; Stufe 2 wartet auf Durchsicht der PDFs; Stufen 3–5 offen |
-| Z1.4 Prüfen | offen |
-| Z1.5 Firmenvorlage | wartet auf die Vorlage des Nutzers; Fertigungszeichnungen nur auf dem Firmenrechner |
+| Z1.3 Zeichnen | umgesetzt: Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
+| Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
+| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
 ## Z1.1 – was jetzt gilt
 
@@ -194,6 +194,610 @@ Schnittansicht anpassen“)
   Tiefe, Senkung und Fasenwinkel stehen nur im Angabetext bzw. Suffix (kein zweites Maß); eine Lochkreisposition mit zwei
   Komponenten ungleich 0 meldet `ANGABE_UNVOLLSTAENDIG` (Winkellage).
 
+## Z1.3 Stufe 4 – Toleranzen, Rauheit, Form/Lage, Sammelangaben (28.11.2026)
+
+Plan `docs/superpowers/plans/2026-11-27-zeichnungsableitung-z13-stufe4.md`, Spike `spike-z1.md` (Nachträge Stufe 4,
+a–i), Referenzen `tests/referenz/zeichnung/spannplatte_z.yaml` und `buchse_z.yaml`.
+
+Was jetzt gilt:
+- **Toleranz und Passung am Zeichnungsmaß.** An einem eingefügten Modellmaß gingen Toleranz und Textzusatz beim
+  Wiederöffnen der SLDDRW verloren (Spike a). Das betraf auch die Zusätze der Stufe 3: „4 × 30,00 (= 120)“ stand im
+  PDF, fehlte aber in der wieder geöffneten Zeichnung. Jedes Plan-Maß mit Toleranz oder Zusatz wird deshalb über die
+  Bezugspunkte seiner Hilfslinien ein Zeichnungsmaß `RD<n>@<Ansicht>` (`anforderungen_setzen.dauerhaft_machen`). Gelingt
+  das nicht, bleibt das Modellmaß stehen, ohne Zusatz und mit `MASS_NICHT_DAUERHAFT`. Drehteilmaße sind schon
+  Zeichnungsmaße. Abmaße setzt `SetValues`, Passungen `Type = 7` mit `SetFitValues`, Anzeige einzeilig „20,00 H7“.
+- **Ⓔ nur an Passmaßen**, immer als Symbol `<MOD-EP>`, auch in der Bohrungsangabe („2 × Ø8 H7 Ⓔ“). Das Unicode-Zeichen
+  lässt den ganzen Maßtext verschwinden (Spike e/f). pymupdf liest das Symbol als alleinstehendes „E“ mit Ring.
+- **Rauheit** im Feld a unter dem Strich nach ISO 1302:2002 (`ISFSymbol.SetText(8)`). Die Zeichnung wird dafür von
+  ISO 21920-1 (Vorlage) auf ISO 1302:2002 umgestellt (Spike g). Die Hinweislinie setzt an der Kante des Merkmals an.
+- **Form/Lage** als Toleranzrahmen mit Bezug, an mehreren Instanzen mit „n ד über dem Rahmen. Bezugsdreiecke stehen
+  auf der Fläche oder ihrer Verlängerung (ISO 5459). Form/Lage an einer `extrusion`/`schnitt` gilt für deren Endfläche.
+  `form_lage` mit IT-Grad meldet `FORM_LAGE_IT_OHNE_TABELLE` (keine ISO-286-Tabelle).
+- **Sammelangaben** als Hinweis im Band über dem Schriftfeld:
+  - immer: Allgemeintoleranzen ISO 2768-1:1989 – m, Tolerierung ISO 8015:2011, Kanten ISO 13715 −0,1 … −0,3,
+    „Maßgebend ist die Zeichnung“ (seit 28.11. in Kurzform, siehe „Kurzschreibweise, Detail und Ausschnitt“);
+  - dazu Behandlung und Halbzeug aus der Spec;
+  - rechts daneben das Rauheitsfeld (Symbol „Ra 3,2“, „Alle Flächen ohne andere Angabe“; bis 28.11. die Textzeile
+    „Oberflächen ohne Angabe: Ra 3,2“, siehe „Nutzerentscheidungen 28.11.2026“).
+- **Buchstaben:** Schnitte ab A ohne I, O, Q und ohne Bezugsbuchstaben (SpannplatteZ: Schnitt C-C, weil A und B
+  Bezüge sind). Einzelheiten ab Z rückwärts.
+- Anmerkungen (Rauheit, Rahmen, Bezüge) stellen sich der PDF-Prüfung wie die Hinweise. Was keine freie Lage findet,
+  wird gemeldet (`ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`), nie still hingenommen.
+- `swki zeichnen` schreibt die Übergabe `zeichnung/zeichnung.json` für die Zeichnungsprüfung Z1.4. Sie enthält Plan,
+  Gesetztes, SHA-256 der SLDDRW, Meldungen, Ansichten und die umgewandelten Maße.
+
+Live 28.11.2026 (frisches SolidWorks 2025, `tests/live/test_live_zeichnen.py`, 4/4 grün; Stand vor den
+Nutzerentscheidungen, Ra 0,8 an st gibt es seitdem nicht mehr, siehe „Nutzerentscheidungen 28.11.2026“). Jede
+Zeichnung wurde danach schreibgeschützt wieder geöffnet (Rückleser Z1.4). Toleranzen, Zusätze, Ⓔ und Bohrungsangaben waren erhalten,
+Teil- und Zeichnungs-SHA unverändert, danach keine Dokumente offen.
+
+| Zeichnung | Blatt | Ansichten | Restmeldungen |
+|---|---|---|---|
+| SpannplatteZ | A3 quer 1:2 | Haupt, Schnitt C-C, Seite, Einzelheit Z 1:1 | `RAUHEIT_NUR_EINE_INSTANZ` (t1 Ra 1,6; st Ra 0,8), `ANMERKUNG_KREUZT: st rauheit „Ra 0,8“` (Linie, 2 Maßlinien, Kante), `FUNKTION_UNBESTAETIGT: st: passung, rauheit`, `ANSICHT_DICHT` (D9@k1_pfad), `EINZELHEIT: t1`, `EINZELHEIT_NICHT_FUER: k1`, `LAUF_NICHT_BESTANDEN` |
+| BuchseZ | A3 quer 1:1 | Stirnansicht, Schnitt A-A | nur `LAUF_NICHT_BESTANDEN` |
+| Spannplatte (Stufe 3) | A3 quer 1:2 | Haupt, Schnitt A-A, Seite, Einzelheit Z 1:1 | `ANSICHT_DICHT`, `EINZELHEIT: t1`, `EINZELHEIT_NICHT_FUER: k1`, `LAUF_NICHT_BESTANDEN` |
+| Buchse (Stufe 3) | A3 quer 1:1 | Stirnansicht, Schnitt A-A | nur `LAUF_NICHT_BESTANDEN` |
+
+- `LAUF_NICHT_BESTANDEN` kommt nur, weil der Test ohne Prüfer-Urteil zeichnet.
+- Im PDF gefunden:
+  - SpannplatteZ: „2 × Ø8 H7 Ⓔ“ / „15 tief“ / „Fase 0,5 × 45°“ (dreizeilig, ohne Strich am Zeilenende),
+    „150,00 ±0,02“, „Ra 0,8“, „Ra 1,6“, „▱ 0,02“, „2 ×“ über „// 0,05 A“, „SCHNITT C-C“, „EINZELHEIT Z“;
+  - BuchseZ: „Ø32,00 k6 Ⓔ“, „Ø20,00 H7 Ⓔ“, „einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm
+    (550 HV1)“, „Halbzeug: Rund EN 10060 – 55“;
+  - alle vier: die Sammelzeilen.
+- Durchsicht der Blätter (PNG, Ausschnitte):
+  - Rahmen, Bezüge A/B und Ra 1,6 im Schnitt C-C stehen frei. Die Hinweislinien laufen durch die Taschenöffnung, nicht
+    durch die Schraffur. Die Hinweislinie von Ra 1,6 schneidet dabei die Übergangslinie des Eckradius der eigenen
+    Tasche (r1). Gemeldet ist das nicht, vermutlich weil die Öffnung des eigenen Merkmals als frei gilt
+    (Nachbesserung C). Das ist ungeprüft.
+  - Ra 0,8 (Stiftbohrung) steht links neben der Hauptansicht auf der Maßlinie 27,00. Seine Hinweislinie kreuzt die
+    Plattenkante und die Kabelnut, das ist gemeldet.
+  - BuchseZ: Die Ø-Maße mit Passung stehen unter dem Schnitt, ihre Maßlinien sind dafür weit nach unten verlängert.
+    Das ist lesbar, aber ungewohnt. Die Mittellinie im Schnitt A-A fehlte in einem Lauf und war im letzten da; die
+    Ursache ist offen.
+  - Das Schriftfeld zeigt keine Benennung (Zuordnung Z1.5).
+- 20-mm-Reserve für die Sammelangaben: In jedem echten Lauf sind es mindestens vier Pflichtzeilen à 5 mm
+  (`SAMMEL_ZEILE_MM`). Die Ansichten haben dadurch weniger Platz über dem Schriftfeld. Format, Maßstab oder die
+  Einzelheit können kippen; `einzelheit_passt` ist mit Reserve nie günstiger. In den Tests ohne SolidWorks
+  (`tests/zeichnung/test_layout.py`) verdrängen 40 mm Reserve einen Platzbedarf von 100 × 190 mm vom A4 auf A3 quer, und
+  eine Einzelheit, die ohne Reserve passt, gilt mit Reserve nicht mehr als passend. Live hat nur die Spannplatte einen Vorher-Wert: Blatt 1:2 und Einzelheit 1:1
+  wie am 18.11. (damals die Kabelnut, seit 19.11. die Tasche). Für die Buchse gibt es keinen dokumentierten Vorher-Wert.
+- Die Stufe-3-PDFs in `<arbeitsordner>/Z1-STUFE1/` sind mit diesem Lauf neu geschrieben, jetzt mit Sammelangaben und
+  Einzelheit Z. Die Stufe-4-PDFs liegen in `Z1-STUFE4/`, mit `<name>.zeichnung.json` (Meldungen).
+
+Vorschläge – Nutzer entscheidet:
+- **Härtestil** nach ISO 15787:2016 / DIN ISO 15787:2018 („(60 ± 2) HRC“, „CHD = (0,8 +0,4/0) mm“) statt DIN 6773
+  („58+4 HRC“). Der Normtext liegt uns nicht vor (`haerteangabe.md`). Seit 28.11. schreibt die Zeichnung die
+  Kurzform nach Werkstattpraxis („60 ± 2 HRC“, „CHD 0,8 +0,4“); der Stil als Hausregel bleibt offen.
+- **Ⓔ aus `toleranzen`:** Jede Passung aus `toleranzen` gilt als Passmaß und bekommt Ⓔ, reine Abmaße nicht. Das ist
+  eine feste Regel: `toleranzen` kennt nur `passung` bzw. Abmaße, ein Feld `huelle` gibt es nur am Feature.
+  Alternative: `huelle` auch in `toleranzen` zulassen.
+- **IT-Grad für Form/Lage** (`{it: 4}` aus `funktionen.yaml`) bleibt ohne Zahl, bis eine ISO-286-Tabelle mit ≥ 2
+  Quellen vorliegt (`FORM_LAGE_IT_OHNE_TABELLE`).
+- **Symbolnorm Rauheit** – *entschieden 28.11.2026:* ISO 1302:2002 statt ISO 21920-1 der Vorlage. Mit 21920-1
+  zeichnet SolidWorks über jedes Symbol einen losen Strich (Spike g), für den Nutzer unbrauchbar.
+- **Wortlaut** „Oberflächen ohne Angabe: Ra 3,2“ – *entschieden 28.11.2026:* ersetzt durch das Rauheitsfeld (Symbol
+  „Ra 3,2“ und „Alle Flächen ohne andere Angabe“), siehe „Nutzerentscheidungen 28.11.2026“.
+- **Schnittbezeichnung C-C** bei Bezügen A/B, damit Schnitt- und Bezugsbuchstaben verschieden sind.
+- **Rauheit an nur einer von n Instanzen:** SolidWorks setzt bei Mehrfachauswahl nur eine Hinweislinie (Spike h).
+  Optionen: je Instanz ein eigenes Symbol, oder hinnehmen (heute `RAUHEIT_NUR_EINE_INSTANZ`, in Z1.4 ein Mangel).
+- **Ra 0,8 an den Stiftbohrungen** findet keine freie Lage (`ANMERKUNG_KREUZT`) – *entschieden 28.11.2026:*
+  Stiftbohrungen bekommen keine eigene Rauheit, die Sammelrauheit gilt.
+
+Offen:
+- Z1.5: Die ISO-Vorlage druckt „ENTGRATEN UND SCHARFE KANTEN BRECHEN“ und leere Felder „OBERFLÄCHENGÜTE“,
+  „TOLERANZEN: LINEAR / WINKEL“. Das widerspricht den Sammelangaben (Kanten ISO 13715 −0,1 … −0,3, ISO 2768-1 m,
+  Ra 3,2). Mit dem Firmenformat entscheiden, ob die Werte in die Felder kommen oder der Vordruck entfällt. Ebenso fehlt
+  die Benennung im Schriftfeld.
+- Stufe-3-Hinweislagen sind nicht neu bewertet (Review Task 5, I-1/M10 zurückgestellt). Live sind sie unverändert.
+- Kleinere Punkte aus dem Review der Nachbesserung E (M-2 Umhängen leeren, M-4 zwei Schnitte mit gleichem
+  Buchstaben) sind mit der Fix-Welle nach dem Gesamtreview erledigt (siehe unten).
+
+## Nutzerentscheidungen 28.11.2026
+
+- **Stiftbohrung ohne eigene Rauheit.** `funktionen.yaml`: `stiftbohrung` ohne `rauheit` (auch nicht im `beleg`), Quelle
+  „Nutzer 28.11.2026“. Passung H7 bleibt C und unbestätigt (`FUNKTION_UNBESTAETIGT: st: passung`). Bestehende Freigaben
+  mit `stiftbohrung` melden jetzt `FUNKTIONEN_VERALTET` (Tabellenstand ≠ Freigabe), also neu freigeben. Damit entfallen
+  an der SpannplatteZ „Ra 0,8“, `ANMERKUNG_KREUZT` und `RAUHEIT_NUR_EINE_INSTANZ` an st.
+- **Rauheitsfeld statt Textzeile.** Rechts oben im Band über dem Schriftfeld ein Kasten 71 × 14 mm mit dem
+  Rauheitssymbol (Grundsymbol, Feld a „Ra 3,2“, ohne Hinweislinie) und dem Hinweis „Alle Flächen ohne andere Angabe“
+  (zwei Zeilen). Er ersetzt „Oberflächen ohne Angabe: Ra 3,2“. Die Sammelzeilen stehen links daneben, der Kasten
+  beginnt an der ersten Zeile, ab der drei Zeilen höchstens 42 Zeichen haben; das Band wird bei den Referenzen nicht
+  höher (SpannplatteZ 5, BuchseZ 7 Zeilen). Rahmen als Blattskizze mit Farbe Schwarz (Spike: Blattskizzen folgen dem
+  Blattmaßstab und kämen sonst blau ins PDF). Grundsymbol statt „Bearbeitung verlangt“, weil Halbzeugflächen roh
+  bleiben dürfen (Vorschlag, Nutzer entscheidet; siehe unten). Geometrie ohne SolidWorks in
+  `swki/zeichnung/sammelfeld.py`, genutzt von Zeichnen, PDF-Prüfung (`sammel_pruefen`: Texte im Kasten, keine
+  Sammelzeile darüber) und Zeichnungsprüfung. Spike: `spike-z1.md`, Nachtrag Rauheitsfeld.
+  - Prüfung: Ein Rauheitssymbol ohne Kante mit Lage (Spitze) im Band ist die Sammelrauheit (Z-SAM-7: genau ein Symbol
+    mit Feld a „Ra 3,2“ und der Hinweis), keine Merkmalsrauheit. Außerhalb des Bands bleibt es eine Rauheit ohne
+    Merkmal (Z-TOL-4, hart). Die alte Textzeile genügt nicht mehr. Der Rückleser liest die Lage aller Rauheitssymbole
+    und meldet ein freies Symbol auf dem Blatt nicht als `RUECKLESEN_UNVOLLSTAENDIG`. Den Regeltext von Z-SAM-7 („nahe
+    dem Schriftfeld“) braucht es dafür nicht zu ändern.
+- **Symbolnorm ISO 1302:2002** (entschieden). Mit ISO 21920-1 zeigt SolidWorks über jedem Symbol einen losen Strich.
+- **R-Maß in der Einzelheit frei.** „R4,00“ in der Einzelheit Z wurde vom Rahmen der Einzelheit durchbrochen. Ursache:
+  Hindernis der Radiuszahl war nur der Rahmen in der Elternansicht, nicht der eigene Rahmen in der Einzelheit
+  (`zeichnen._radius_rahmen`). Die PDF-Prüfung übersah es, weil SolidWorks diesen Rahmen als Viereck (`qu`) ins PDF
+  schreibt und `pruefe_pdf` nur Linien und Rechtecke las; jetzt zählen Vierecke mit (Test mit den Live-Zahlen). Am
+  alten PDF findet die Prüfung den Befund jetzt (SpannplatteZ und Spannplatte).
+- **Beschriftung „EINZELHEIT Z“ über der Ansicht** bleibt – *abgelöst am selben Tag:* „DETAIL Z“ (vergrößert) bzw.
+  „AUSSCHNITT Z“ (Blattmaßstab), Abschnitt „Kurzschreibweise, Detail und Ausschnitt“. Die Lage über der Ansicht bleibt.
+
+Offen: Ob das Grundsymbol (beliebiges Verfahren) oder „Bearbeitung verlangt“ (wie an den Merkmalsrauheiten) gelten
+soll, entscheidet der Nutzer. Die Lage des Rahmens im PDF ist an den vier Referenzen (Blatt 1:1 und 1:2) nachgemessen,
+nicht in einem Test; Blätter in 2:1 oder 5:1 sind ungeprüft.
+
+Live 28.11.2026 nach den Entscheidungen (je Datei frisches SolidWorks 2025): `tests/live/test_live_zeichnen.py` 4/4,
+`tests/live/test_live_zeichnung_pruefen.py` 6/6 grün, darunter neu `test_rauheitssymbol_ausserhalb_des_felds` (Symbol
+der Kopie links oben aufs Blatt gesetzt: genau Z-SAM-7 „fehlt“ und Z-TOL-4 „überzählig, ohne Merkmal“). Restmeldungen
+der SpannplatteZ jetzt nur `RAUHEIT_NUR_EINE_INSTANZ: t1 Ra 1,6`, `FUNKTION_UNBESTAETIGT: st: passung`,
+`ANSICHT_DICHT`, `EINZELHEIT: t1`, `EINZELHEIT_NICHT_FUER: k1`, `LAUF_NICHT_BESTANDEN`; kein `ANMERKUNG_KREUZT`, kein
+„Ra 0,8“ im PDF. BuchseZ, Buchse, Spannplatte unverändert bis auf das Rauheitsfeld. „R4,00“ steht in beiden
+Spannplatten außerhalb des Rahmens der Einzelheit, nur die Hinweislinie kreuzt ihn. Das Rauheitsfeld steht rechts oben
+im Band, schwarz, ohne Überlappung mit den Sammelzeilen; das Band ist so hoch wie vorher (Format und Maßstab gleich).
+
+## Z1.4 – Zeichnungsprüfung (28.11.2026)
+
+Plan `docs/superpowers/plans/2026-11-27-zeichnungsableitung-z14-pruefen.md`, Design §8 (Prüfen) und §10
+(Negativfälle). Live-Test `tests/live/test_live_zeichnung_pruefen.py`.
+
+Befehle:
+- `swki zeichnung pruefen <spec> [--lauf N]` liest die von `swki zeichnen` gespeicherte SLDDRW schreibgeschützt zurück
+  (`swki/zeichnung/rueckleser.py`, Ist-Modell `ist.py`). Danach prüft er sie gegen die Spec (Arbeitsdatei nach
+  geprüfter Freigabe, wie `swki zeichnen`), den neu gerechneten Maßplan und den Regelkatalog (`pruefen.py`, rein, ohne
+  SolidWorks). Der Bericht steht unter
+  `protokolle/<spec>.lauf-<n>.zeichnung.pruefbericht.json`.
+  - Kopfprüfung: Weicht die SHA-256 der Zeichnung von der Übergabe `zeichnung/zeichnung.json` ab, kommt
+    `ZEICHNUNG_GEAENDERT` (Handänderung). Weicht der Maßplan ab, kommt `ZEICHNUNG_PLAN_VERALTET`; gelten die Werte
+    aus `funktionen.yaml` nicht mehr wie bei der Freigabe, `FUNKTIONEN_VERALTET`. Das heißt nie „bestanden“, und das
+    PDF wird dann verworfen.
+  - Ändert das Rücklesen Teil oder Zeichnung (SHA vorher ≠ nachher), bricht der Befehl ab
+    (`ZEICHNUNG_PRUEFUNG_AENDERT`).
+  - Geschlossen wird nur, was das Öffnen geladen hat. Bleibt etwas offen, kommt `RUECKLESEN_NICHT_GESCHLOSSEN`.
+- `swki durchlauf <spec> --zeichnung` zeichnet den letzten bestandenen Lauf (Teil-Prüfer bestanden), prüft die
+  Zeichnung und gibt den fertigen Auftrag für den Agenten aus (`zeichnungspruefer_auftrag`). Es baut nicht neu.
+- Agent `zeichnungspruefer` (`.claude/agents/zeichnungspruefer.md`, nur Read und Glob). Er bekommt Eingabe,
+  freigegebene Spec, Prüfbericht, PDF/PNG und Regelkatalog, aber keine Bauprotokolle und keinen Maßplan als Maßstab. Sein
+  Urteil liegt in `protokolle/<spec>.lauf-<n>.zeichnungspruefer.json`. Fehlt es, meldet `swki bericht`
+  `ZEICHNUNGSPRUEFER_FEHLT` („Zeichnung ungeprüft“).
+
+Regelkatalog `swki/wissen/zeichnungsregeln.yaml`:
+- 25 Regeln für die neun Prüfungen aus Design §8.1: vollständig 2, überbestimmt 1, Toleranzen 6, Sammelangaben 7,
+  Schriftfeld 3, Ansichten 3, Lesbarkeit 1, Gewinde 1, Drehteil 1.
+- 24 Regeln sind hart. Nur Z-LES-1 (Lesbarkeit) ist ein Hinweis.
+- Belegstärke: 10 × A, 10 × B, 5 × C.
+- Herkunft: 17 × `norm`, 8 × `projekt` (Z-TOL-1, Z-TOL-2, Z-SAM-2, Z-SAM-4, Z-SAM-5, Z-SCH-2, Z-ANS-1, Z-GEW-1).
+- Der Lader erzwingt: Eine harte Regel hat Beleg A/B oder `herkunft: projekt` mit Quelle (Nutzer bzw. Design und Datum).
+  Alle fünf C-Regeln (Z-TOL-1, Z-SAM-4, Z-SAM-5, Z-SCH-2, Z-ANS-1) sind Projektregeln.
+
+Meldungscode → Regel (`MELDUNG_REGEL` in `pruefen.py`):
+- Die Meldungen der Übergabe (`swki zeichnen`) und des Rücklesers werden zu Mängeln der Regel, zu der sie gehören.
+  `test_jeder_meldungscode_hat_regel` sammelt alle Codes aus `swki/zeichnung/*.py` über den Syntaxbaum.
+- Ein unbekannter Code wird Mangel Z-VOLL-1 („unbekannte Zeichnungsmeldung“), nie still.
+
+| Meldungen | Regel |
+|---|---|
+| `MASS_NICHT_DAUERHAFT`, `MASS_NICHT_GEPLANT`, `MASS_NICHT_GESETZT`, `MASS_OHNE_ANSICHT`, `ANGABE_*` (nicht gesetzt, ohne Ansicht/Hinweislinie/Achse, unbekannt, unvollständig), `RUECKLESEN_UNVOLLSTAENDIG` | Z-VOLL-1 |
+| `ANGABE_DOPPELT`, `ANMERKUNG_DOPPELT`, `MASS_NICHT_GELOESCHT` | Z-VOLL-2 |
+| `TOLERANZ_NICHT_GESETZT`, `TOLERANZ_OHNE_MASS`, `TOLERANZ_MEHRDEUTIG`, `FORM_LAGE_IT_OHNE_TABELLE`, `FUNKTION_UNBEKANNT` | Z-TOL-1 |
+| `RAUHEIT_NICHT_GESETZT`, `RAUHEIT_NUR_EINE_INSTANZ` | Z-TOL-4 |
+| `FORM_LAGE_NICHT_GESETZT`, `FORM_LAGE_NUR_EINE_INSTANZ` | Z-TOL-5 |
+| `BEZUG_NICHT_GESETZT` | Z-TOL-6 |
+| `SAMMELANGABE_FEHLT`, `SAMMELANGABEN_NICHT_GESETZT` | Z-SAM-1 (Zeile der Sammelrauheit: Z-SAM-7) |
+| `EINZELHEIT_BUCHSTABE`, `SCHNITT_BUCHSTABE` | Z-ANS-2 |
+| `BEZUG_OHNE_KANTE`, `MITTELLINIE_NICHT_GEZEICHNET` | Z-ANS-1 |
+| `ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`, `ANGABE_ZU_NAH`, `ANSATZ_NICHT_FREI`, `LESBARKEIT`, `LESBARKEIT_UNGEPRUEFT`, `SCHRAFFUR_UNGELESEN`, `ANMERKUNG_NICHT_UMGEHAENGT`, `MASSE_NICHT_ANGEORDNET`, `HILFSLINIE_NICHT_MITTELLINIE`, `SAMMELANGABE_UEBERLAUF` | Z-LES-1 (Hinweis); Überlauf der Sammelrauheit: Z-SAM-7 |
+| `FUNKTION_UNBESTAETIGT`, `LAUF_NICHT_BESTANDEN`, `ANSICHT_DICHT`/`_VOLL`, `EINZELHEIT*` (Ansichtswahl), `ANSICHT_GERATEN`, `ANSICHT_NICHT_GELOESCHT`, `SCHNITT_NICHT_*`, `RUECKLESEN_NICHT_GESCHLOSSEN`, `ZEICHNUNG_GEAENDERT`, `ZEICHNUNG_PLAN_VERALTET`, `PDF_VERWORFEN` | nur Bericht, mit Begründung (`NUR_BERICHT`); Kopfmeldungen setzen bestanden False |
+
+Live 28.11.2026 (frisches SolidWorks 2025): `swki zeichnung pruefen <spec> --lauf 1` auf den Läufen der Stufe 4
+(`<arbeitsordner>/Z1S4-spz`, `Z1S4-bz`, `Z1S4-stil`). Teil- und Zeichnungs-SHA waren vorher und nachher gleich.
+`GetDocuments` war vorher und nachher leer.
+
+| Zeichnung | Ergebnis | Mängel und Hinweise |
+|---|---|---|
+| SpannplatteZ | nicht bestanden | 2 × Z-TOL-4 aus `RAUHEIT_NUR_EINE_INSTANZ` (t1 Ra 1,6; st Ra 0,8), Hinweis Z-LES-1 (`ANMERKUNG_KREUZT` st Ra 0,8) |
+| BuchseZ | bestanden (seit der Fix-Welle: nicht bestanden, Z-SCH-1 Schriftfeld, s. u.) | – |
+| Spannplatte (Stufe 3) | bestanden (seit der Fix-Welle: nicht bestanden, Z-SCH-1 Schriftfeld, s. u.) | – |
+
+- Die Prüfberichte liegen unter `protokolle/<spec>.lauf-1.zeichnung.pruefbericht.json` neben den Arbeits-Specs der
+  drei Läufe. Diese Specs liegen im Scratchpad der Sitzung, nicht im Repo; die Berichte sind also temporär.
+- SpannplatteZ ist nicht bestanden, weil die Regel hart bleibt: Eine Rauheit an nur einer von n Instanzen ist ein
+  Mangel (Vorschlag Stufe 4, Entscheidung des Nutzers offen). Der Rückleser selbst verursacht keinen harten Mangel.
+- Nachweise zur Nachbesserung 4b (Commits c16a541, 3c9676d):
+  - Alle sechs Anforderungen der SpannplatteZ hängen an einer Kante mit Merkmal: Ra 0,8 → st, ▱ 0,02 → f1,
+    „2 ד // 0,05 A → t1, Bezüge A und B → f1, Ra 1,6 → t1. Es gibt kein „ohne Merkmal“ und kein
+    `RUECKLESEN_UNVOLLSTAENDIG`, die Meldungen des Rücklesers sind in allen drei Läufen leer.
+  - BuchseZ: Die vier linearen Ø-Maße im Längsschnitt (Präfix `<MOD-DIAM>`, Ø50, Ø32 k6, Ø20 H7, Ø30) haben lesbare
+    Hilfslinien, `verdeckt` ist bestimmt (False).
+  - Einzelheit Z (Tasche 50 × 30 mit R4) in SpannplatteZ und Spannplatte: 50 und 30 sind nicht verdeckt, die gedachte
+    Ecke wird erkannt. Die Prüfung `ansichten` ist ok, es gibt keinen Z-ANS-1. Das R4-Maß selbst hat `verdeckt` None
+    (Radiusmaß, bekannte Grenze).
+  - Kein lineares Maß hat `verdeckt` None.
+  - Eine Eigenschaft „Blatt“ gibt es nicht. Das Schriftfeld-Feld Blatt ist deshalb „nicht geprüft“ (Prüfung
+    `schriftfeld` ok None, zusammen mit dem Hinweis Eigentümer leer). Vor der Nachbesserung stand „Blatt: 1/1“ im Ist,
+    das hatte der Rückleser selbst gesetzt (M5).
+- `tests/live/test_live_zeichnung_pruefen.py` sichert diese Nachweise für SpannplatteZ und BuchseZ zu (Merkmal je
+  Anforderung, lineare Ø-Maße, `ansichten` und `ueberbestimmt` ok, Blatt „nicht gelesen“). Die Stufe-3-Spannplatte
+  ist nur über die CLI gelaufen, nicht im Test. Ganze Datei über `tests\live_einzeln.py --zeit 1500` auf frischem
+  SolidWorks: 5/5 „OK“. Davon ist der Sammelnotiz-Fall ein xfail (siehe unten); `live_einzeln` zeigt einen xfail als
+  „OK“ an. *(Stand vor dem Gesamtreview; seither echt grün, Abschnitt „Gesamtreview“.)*
+
+Negativfälle live (Kopie der Zeichnung im Laufordner per COM verändert und gespeichert, geprüft über dieselbe Kette
+wie `swki zeichnung pruefen`). Verglichen wird mit dem Bericht des unveränderten Originals. Teil und Original-Zeichnung
+haben vor und nach der Prüfung dieselbe SHA.
+
+| Kopie | Manipulation | neue Mängel (genau diese) |
+|---|---|---|
+| SpannplatteZ | Maß 27 (Kabelnut k1) gelöscht | Z-VOLL-1 k1 „fehlt: 27 (k1)“ |
+| | Bohrungsangabe „2 × Ø8 H7 Ⓔ“ → H8 | Z-VOLL-1 st „fehlt: Angabe 2 × Ø8 H7 Ⓔ – 15 tief“ (seit dem Gesamtreview: Z-TOL-1 st) |
+| | „ <MOD-EP>“ (Ⓔ) an 150 ±0,02 | Z-TOL-2 st „150: Ⓔ an einem Maß ohne Passung“ |
+| | Notiz „ISO 2768-mK“ | Z-SAM-3 „verboten: ISO 2768-mK“ |
+| | Eigenschaft Benennung geleert | Z-SCH-1 „Pflichtfeld Benennung leer (Eigenschaft Benennung)“ |
+| BuchseZ | Ø20: Passung H7 → H8 (`SetFitValues`) | Z-TOL-1 f1 „Ø20: Toleranz H8 statt H7“ |
+| SpannplatteZ | Sammelangaben-Notiz per `SetPosition2` unter das Blatt (y = −50 mm) | **keiner** (Befund, xfail; seit dem Gesamtreview: Z-SAM-1) |
+
+- Abweichungen vom Plan (Task 6, Step 1):
+  - **Passung H7 → H8 an der SpannplatteZ** ergibt Z-VOLL-1, nicht Z-TOL-1. Die Passung der Stiftbohrung steht nur in
+    der Bohrungsangabe (Plan-Quelle `angabe`, kein Maß mit Passung). Angaben werden über den Textanfang abgeglichen
+    (Entscheidung 1). Der Mangel ist hart und dem Merkmal st zugeordnet, der Text nennt das Soll H7.
+  - Für Z-TOL-1 an einem Passmaß deshalb eine zweite Kopie, die BuchseZ (Ø20 H7, Zeichnungsmaß).
+  - Ob eine falsche Passung in einer Bohrungsangabe als Z-TOL-1 gemeldet werden soll: Vorschlag – Nutzer entscheidet.
+- **Befund Sammelangabe außerhalb des Blatts:** Die Prüfung meldet nichts. Der Rückleser liest Text, keine Lage, und
+  `pruefe_sammelangaben` prüft nur den Text. Die Lage auf dem Blatt prüft nur `swki zeichnen` am PDF
+  (`SAMMELANGABE_FEHLT` → Z-SAM-1, `SAMMELANGABE_UEBERLAUF` → Z-LES-1).
+  - Im CLI-Weg hält eine solche Handänderung nur die Kopfprüfung auf (`ZEICHNUNG_GEAENDERT`, SHA ≠ Übergabe), keine
+    Regel.
+  - Der Test `test_sammelnotiz_ausserhalb_des_blatts` endet als xfail, solange kein Mangel entsteht. Er erwartet Z-SAM-1.
+- „Geschlossene Kette“ (Z-UEB-1) und „Maß an verdeckter Kante“ (Z-ANS-1) sind nur Unit-Tests
+  (`tests/zeichnung/test_pruefen_masse.py`).
+  - `swki zeichnen` erzeugt keines von beiden.
+  - Die Regeln sind reine Funktionen über das Ist und dort getestet.
+  - Live gezeigt ist der Anteil des Rücklesers: Bezugspunkte, Richtung und `verdeckt` sind für jedes lineare Maß
+    bestimmt, `ueberbestimmt` und `ansichten` sind auf den drei Referenzen ok.
+  - Ein Live-Negativfall bräuchte ein per COM neu gesetztes Maß an einer Kette bzw. einer verdeckten Kante. Das ist
+    nicht gemacht.
+
+Grenzen:
+- Gelesen wird nur das aktuelle Blatt. Hat eine Zeichnung mehrere Blätter, kommt `RUECKLESEN_UNVOLLSTAENDIG`.
+- Merkmal einer Angabe ist das Feature der angehängten Kante (über die Nachbarflächen), nicht die Fläche. Eine Kante
+  zwischen zwei Merkmalen ergibt „a/b“ und deckt genau einen Plan-Eintrag. Ohne Merkmal ist eine Angabe nie ein Joker,
+  sondern überzählig.
+- Die Instanzzahl der Rauheit kennt die Prüfung nur aus der Übergabe (`RAUHEIT_NUR_EINE_INSTANZ`). Das Rauheitssymbol
+  hat kein „n ד wie der Toleranzrahmen.
+- Z-DRE-1 an Linearmaßen des Längsschnitts: Dort kommt Ø als Präfix `<MOD-DIAM>`, und der Rückleser liest die Maßart
+  aus dem Präfix (`rueckleser.massart`). Fehlt dort das Ø, ist das Maß eine Länge. Laut Code (nicht live) kommt dann
+  Z-VOLL-1 „fehlt: Ø…“ und Z-VOLL-2 „überzählig“, nicht Z-DRE-1. Hart bleibt es trotzdem.
+- `verdeckt` gibt es nur für lineare Maße. Ø-, R- und Winkelmaße haben None und werden nicht als Mangel gezählt; die
+  Darstellung beurteilt der Zeichnungsprüfer.
+- Die Lage von Anmerkungen und Sammelangaben prüft nur das PDF aus `swki zeichnen`, nicht der Rückleser (Befund oben).
+- Überbestimmung gilt je Ansicht und Richtung (Entscheidung 2). Maße verschiedener Ansichten gelten als unabhängig, das
+  steht als Hinweis in der Prüfung `ueberbestimmt`.
+
+Vorschläge – Nutzer entscheidet (Plan „Entscheidungen“):
+1. **Abgleich Ist ↔ Plan** als Multimenge je (Ist-Art, Wert auf 0,01 mm), unabhängig von der Ansicht. Angaben werden je
+   Merkmal der Hinweislinie mit ganzem Text abgeglichen (seit dem Gesamtreview), Zusätze („4 × “, „ (= 120)“) exakt
+   verglichen.
+2. **Überbestimmt** je Ansicht und Richtung als Maßgraph. Hilfsmaße in Klammern schließen eine Kette ohne Mangel.
+3. **Schriftfeld:** acht Pflichtfelder nach ISO 7200, Zuordnung zu den Eigenschaften in `config/standard.yaml`
+   (`zeichnung.schriftfeld`).
+   - Eigentümer leer ist nur ein Hinweis bis Z1.5.
+   - „Freigegeben“ bleibt leer.
+   - Dokumentart „Einzelteilzeichnung“ als Hausregel.
+   - Blatt nicht geprüft, solange keine Eigenschaft da ist.
+4. **Lesbarkeit** (Z-LES-1) ist nur ein Hinweis. Die PDF-Prüfung bekommt die gelegten Toleranzrahmen mit.
+5. **Maßstab aus der Vorzugsreihe** nach ISO 5455 für Blatt und Einzelheit.
+6. **Lesart von `durchlauf --zeichnung`:** zeichnet und prüft den letzten bestandenen Lauf, baut nicht neu. Das
+   Teil-Prüfer-Urteil ist Voraussetzung für `swki zeichnen`, deshalb kann ein Aufruf nicht bauen, prüfen und zeichnen.
+
+### Urteile des Agenten `zeichnungspruefer` (28.11.2026, Lauf 1 der Referenzen, Urteil unverändert abgelegt)
+
+Beide Urteile lauten „maengel“. Der Agent findet, was die Maschine nicht sieht: Die Maschine vergleicht die Zeichnung mit
+dem **Maßplan**, der Agent mit der **Spezifikation**. Fehlt ein Maß schon im Maßplan, bemerkt es nur der Agent.
+
+| Zeichnung | Mängel (Regel) | Herkunft |
+|---|---|---|
+| BuchseZ | Benennung nicht im Schriftfeld, Dokumentart nirgends auf dem Blatt (Z-SCH-1) | Vorlage SW 2025 → Z1.5; seit der Fix-Welle auch maschinell |
+| SpannplatteZ | Radius R20 des Nutbogens und Lage des auslaufenden Schenkels fehlen (Z-VOLL-1, k1) | Maßplan Stufe 2 |
+| | Kernlochtiefe 12 fehlt, nur „M6 – 10 tief“ (Z-GEW-1, g1/m1) | Bohrungsangabe Stufe 3 |
+| | 16 + 4 = 20 über Seitenansicht und Schnitt geschlossen (Z-UEB-1, k1) | Maßplan Stufe 2 (Kette über Ansichten) |
+| | Nutlage doppelt: 27 (Hauptansicht) und 24 + 6/2 (Seitenansicht) (Z-VOLL-2, k1) | Maßplan Stufe 2 |
+| | Rechte Tasche (Spiegelung s1) ohne „2 ד bzw. Symmetriekennzeichen (Z-VOLL-1, s1) | Maßplan Stufe 2/3 |
+| | Benennung/Dokumentart wie bei der Buchse (Z-SCH-1) | Z1.5 |
+
+Hinweise des Agenten u. a.: Fasenmaße der Buchse als senkrechte Maße schwer lesbar (besser Hinweislinie), zwei
+Nachkommastellen überall (Vorschlag: ohne Nachkommanullen), Passflächen ohne eigene Rauheit (Spec verlangt keine).
+Die Maßplan-Lücken sind Folgearbeit (nicht Teil von Stufe 4/Z1.4); die maschinelle Prüfung wird sie erst finden, wenn sie
+auch gegen die Spec statt nur gegen den Maßplan prüft (Vorschlag: Ketten über Ansichten, Kernlochtiefe aus `tiefe` ≠
+`gewindetiefe`, Radien aller Bögen).
+
+## Gesamtreview Z1.3 Stufe 4 + Z1.4 – Fix-Welle (28.11.2026)
+
+Befund `c2cb853..2013662`, eine Fix-Welle:
+- **C1** `funktionen_veraltet` (`swki/spec/freigabe.py`): die aufgelösten Anforderungen in `freigabe.json` gegen die
+  heutige Auflösung der freigegebenen Kopie (Mehrfachmenge ohne Feature-ID; fehlt der Schlüssel: keine). `swki zeichnen`
+  bricht mit `FUNKTIONEN_VERALTET` ab, `swki zeichnung pruefen` setzt es als Kopfmangel.
+- **I1** `zeichnung pruefen` nimmt die Arbeitsdatei und prüft die Freigabe (wie `zeichnen`); eine Bauweg-Umbenennung
+  nach der Freigabe macht den Plan nicht mehr „veraltet“.
+- **I2** `swki bericht`: Zeichnung im letzten Lauf ohne Prüfbericht → `ZEICHNUNG_PRUEFBERICHT_FEHLT`, „Zeichnung ungeprüft“.
+- **I3/M4** Bohrungs- und Gewindeangaben je Merkmal der Hinweislinie, ganzer Text: nur die Toleranz anders → Z-TOL-1
+  („H8 Ⓔ statt H7 Ⓔ“), sonst „weicht ab“ (Z-VOLL-1); eine Angabe an fremder Hinweislinie fehlt am Soll-Merkmal (Z-VOLL-1)
+  und ist dort überzählig (Z-VOLL-2); passender Text ohne angehängte Kante → `RUECKLESEN_UNVOLLSTAENDIG` (Z-VOLL-1).
+- **I4** `swki zeichnen` ohne Extra pdf: `SAMMELANGABE_FEHLT … ungeprüft – pymupdf fehlt` statt ImportError.
+- **(a)** Jeder Schnitt bekommt den nächsten freien Buchstaben; zwei gleiche Schnittbezeichnungen sind Z-ANS-2.
+- **(b)** Umhängen einer Anmerkung leert die gewählte Lage; scheitert es zum Ort der besten Runde, verfällt deren Lage.
+- **(c)** Lage der Sammelangaben: der Rückleser liest `IAnnotation.GetPosition` je Notiz (`IstAngabe.lage`); jede Notiz
+  mit einer Sammelzeile steht mit ihrem Ankerpunkt im Band über dem Schriftfeld (±1 mm), sonst Z-SAM-1 … bzw. Z-SAM-7.
+- **M2** Position und Koaxialität (Ø-Zone, theoretisch exakte Maße fehlen): `FORM_LAGE_NICHT_UNTERSTUETZT` (Z-TOL-5),
+  `validieren` meldet sie als Hinweis art `zeichnung`.
+- **M3** Rückleser: beide Passungswerte gesetzt → „H7/g6“ (an einer Bohrung mit H7 ein Z-TOL-1).
+- **Schriftfeld (Controller)** Ein gesetztes Pflichtfeld muss mit seinem Wert im Schriftfeld des PDFs stehen (ganzes
+  Wort, Mehrfachmenge), sonst Z-SCH-1 „nicht auf dem Blatt“; ohne PDF nicht geprüft. Die SW-2025-Vorlage zeigt
+  BENENNUNG und die Dokumentart nicht: die Referenzen fallen damit durch, bis das Schriftfeld des Nutzers kommt (Z1.5).
+
+Live 28.11. (frisches SolidWorks): `tests/live/test_live_zeichnung_pruefen.py` 5/5 grün, auch
+`test_sammelnotiz_ausserhalb_des_blatts` (vorher xfail; jetzt genau ein neuer Mangel Z-SAM-1); im Negativfall der
+Spannplatte Z ist H7 → H8 im Hinweis jetzt Z-TOL-1 an st. Die Buchse Z liest H7 an Ø20 ohne Wellenwert (M3 ohne
+Fehlalarm). `swki zeichnung pruefen --lauf 1` auf den drei Referenzen: Kopf ok, alle nicht bestanden durch Z-SCH-1
+Benennung und Dokumentart „nicht auf dem Blatt“; die Spannplatte Z hat dazu wie bisher RAUHEIT_NUR_EINE_INSTANZ (t1, st,
+Z-TOL-4). Teil- und Zeichnungs-SHA unverändert.
+
+Kurzreview der Fix-Welle (28.11.), bewusst so gelassen bzw. offen:
+- Eine Freigabe ohne gespeicherten Tabellenstand (vor Z1.1, 17.11.) bei Specs mit `funktion` gilt als
+  `FUNKTIONEN_VERALTET`: Die Tabellenwerte sind dann nie freigegeben worden, also neu freigeben. Praktisch betrifft das
+  keine Spec, weil `funktion` erst mit Z1.1 kam.
+- Schriftfeld am PDF: Werte, die die Vorlage umbricht oder anders formatiert (Datum), würden als „nicht auf dem Blatt“
+  gemeldet; kurze Werte könnten eine fremde Zeile treffen. Mit dem Firmenschriftfeld (Z1.5) nachschärfen.
+- Lage der Sammelangaben: Jede Hinweisnotiz mit „Ra 3,2“ muss im Band stehen (seit 28.11.: der Hinweis des
+  Rauheitsfelds und die Spitze des Symbols). Geprüft wird nur der Ankerpunkt, also links oben; bei anderer
+  Textausrichtung passt das nicht. `_angaben_abgleich` läuft doppelt. Alles Minor.
+
+## Z1.5 vorgezogen – Krampe-Format (28.11.2026)
+
+Nutzerentscheidung 28.11.2026, wörtlich „Ja, in die Felder“: Mit dem Firmenformat stehen die Sammelangaben in den
+Feldern des Krampe-Schriftfelds statt im Band über dem Schriftfeld und im Rauheitsfeld.
+
+**Herkunft des Formats.** `Krampe Blatt1 420x297.slddrt` (A3 quer, SW 2025) wurde aus einer Kopie der Nutzerzeichnung
+`Auspresscheibe.SLDDRW` per `ISheet.SaveFormat` herausgespeichert. Das Original blieb ungeöffnet. Ablage:
+`<arbeitsordner>/vorlagen/krampe_sw2025/`. Am PDF der Vorschau vermessen (Linien und Bild über pymupdf):
+
+- Zeichenfeld wie ISO 5457 (links 20 mm, sonst 10 mm).
+- Schriftfeld 180 × 63 mm rechts unten (SW-Standard: 180 × 55).
+- Logo 50 × 21,9 mm über dem rechten Rand des Schriftfelds (A3 quer: x 359–409, y 73,9–95,8).
+- Feldraster je Zelle, z. B. Allgemeintoleranz 40 × 9 mm, Bemerkung 70 × 9 mm, Härtetiefe 30 × 9 mm.
+
+Alles steht als Code-Konstante mit Quelle in `swki/zeichnung/formatsatz.py`. Die Felder sind `$PRPSHEET`-Verknüpfungen,
+zeigen also **Eigenschaften des Teils**. „Dokumentenart: Einzelteilzeichnung“ und „Krampe Werkzeuge“ sind Aufdruck.
+
+**Konfiguration.** `config/rechner.yaml`: `zeichnung_formatsatz: krampe` und `zeichnung_formatsaetze: {krampe: {A3quer:
+…}}`; `zeichnung` (SW-Standardformate) bleibt der Rückfall ohne Formatsatz. Dokumentiert in
+`config/rechner.beispiel.yaml`. Fehlt im Satz das Format, das die Layoutwahl will (A4, A4 quer), nimmt `swki zeichnen`
+mit gleichem Maßstab das nächstgrößere vorhandene und meldet `FORMAT_ERSATZ: A4 → A3quer` (Hinweis, kein Mangel).
+Das Layout kennt Schriftfeld und Logo als belegte Fläche (Freiflächen: über dem Logo volle Breite, über dem
+Schriftfeld links vom Logo, links vom Schriftfeld). Die Reserve für das Band (`sammelhoehe_mm`) entfällt.
+
+**Feldabbildung** (`toleranzangaben.schriftfeld_soll`/`schriftfeld_werte`, Regel wie im Band):
+
+| Feld (Eigenschaft) | Wert | Regel | BuchseZ | SpannplatteZ |
+|---|---|---|---|---|
+| Titel/ Benennung (`Benennung`) | `eigenschaften.Benennung`, sonst `name` | Z-SCH-1 | Führungsbuchse | Spannplatte |
+| Zeichnungsnummer | `eigenschaften.Zeichnungsnummer`, sonst `name` | Z-SCH-1 | BuchseZ | SpannplatteZ |
+| Erstellt durch (`Konstrukteur`) | „swki“ | Z-SCH-1 | swki | swki |
+| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
+| Werkstoff (`Material`) | `material` (wie bisher) | – | 1.7131 | 1.0503 |
+| Allgemeintoleranz | „ISO 2768-m:1989“ (bis 28.11. „ISO 2768-1:1989 – m“) | Z-SAM-1 | ✓ | ✓ |
+| Oberfläche (allg.) (`Oberflächengüte`) | „Ra 3,2“ | Z-SAM-7 | ✓ | ✓ |
+| Werkstückkanten ISO 13715 | „−0,1 … −0,3“ | Z-SAM-6 | ✓ | ✓ |
+| Bemerkung | „ISO 8015:2011; Zeichnung maßgebend“ (bis 28.11. „Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung“) | Z-SAM-2, Z-SAM-4 | ✓ | ✓ |
+| Wärmebehandlung / Oberflächenbehandlung | Verfahren (+ Temperatur/Dauer, „vor dem Schleifen“, Schicht) | Z-SAM-5 | Einsatzhärten / – | – |
+| Härte | Härte, Kernhärte | Z-SAM-5 | 60 ± 2 HRC | – |
+| Härtetiefe CHD/ NHD | Art, Maß, Grenzhärte außer Regelfall | Z-SAM-5 | CHD 0,8 +0,4 | – |
+| Halbzeug | Art, Norm, Lieferzustand | Z-SAM-5 | Rund EN 10060 | Flach EN 10058 |
+| Rohmaß | Maße (× statt x, Ø beim Rundstab), Toleranz | Z-SAM-5 | Ø55 | 120 × 20 |
+
+Mehrere Behandlungen stehen je Feld mit „; “ getrennt. Ein Test sichert, dass jedes Wort der bisherigen Sammelzeile in
+genau einem Feld landet (Kernhärte, „vor dem Schleifen“, Schicht, Halbzeug-Toleranz und -Zustand).
+Die Halbzeugzeile ist so aufgeteilt: Art, Norm und Zustand beschreiben das Halbzeug, Maße und Toleranz das Rohmaß.
+`EN 10060` bezeichnet den Durchmesser mit der bloßen Zahl, im Feld „Rohmaß“ steht deshalb „Ø55“.
+Tolerierungsgrundsatz und „Maßgebend“ haben kein eigenes Feld und stehen in der Bemerkung.
+Leer bleiben (keine Daten in der Spec, offen beim Nutzer):
+
+- Techn. Ref. (Wz-Nr.) Art. Nr.
+- Dokumentenstatus
+- Kunde/ Projekt
+- Pos., Stück
+- Änd.
+- Masse
+- Genehmigt von – bleibt bis zur Abnahme leer (Z-SCH-2)
+
+**Bauen.** `swki bauen` schreibt die Feldwerte als Teil-Eigenschaften (`compiler.eigenschaften.schriftfeld_eigenschaften`,
+nur Eigenteile über `baue_teil_dokument`, nicht Normteile); Eigenschaften der Spec gehen vor. Die Freigabe-Prüfsumme
+ist nicht berührt (keine neuen Spec-Felder; seit 28.11. gibt es `behandlung[].temperatur`/`dauer`, beide nur in der
+Prüfsumme, wenn vorhanden); die Teil-SHA ändert sich nur durch den Bau selbst. Läufe, die vor der Kurzschreibweise
+gebaut wurden, tragen die alten Feldwerte im Teil: `zeichnen` und Prüfung melden dann `SCHRIFTFELD_WERT_FEHLT`, also
+neu bauen.
+`swki bestand abgleich` zählt die Feldwerte weder als neu noch als fehlend, eine Handänderung bleibt eine Änderung.
+
+**Ausgabedatum = Baudatum (Abweichung).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
+nicht ändern und speichern; das Zeichnungsdatum kann deshalb nicht dort stehen. Weglassen hätte Z-SCH-1 gebrochen
+(Ausgabedatum ist Pflichtfeld). Es steht das Datum des Baus.
+
+**Zeichnen.** `swki zeichnen` liest die Teil-Eigenschaften nur. Fehlt eine, weil der Lauf vor dem 28.11.2026 gebaut
+wurde, meldet es `SCHRIFTFELD_EIGENSCHAFT_FEHLT: <name>` (Z-SCH-1) statt still leer zu lassen. Mit Krampe-Format
+entfallen Band, Sammelnotiz und Rauheitsfeld; mit SW-Standardformat bleibt alles wie bisher.
+
+**Einpassen (seit der Kurzschreibweise nur noch Rückfall).** Mit der Schreibweise bis 28.11. waren mehrere Werte in der
+Schrift des Formats breiter als ihr Feld (Sonde 28.11., `GetExtent`):
+
+| Feld | Text | Feld | Format-Schrift |
+|---|---|---|---|
+| Bemerkung | 90,7 mm | 70 mm | 2,5 mm |
+| Härtetiefe | 52,7 mm | 30 mm | 2,5 mm |
+| Allgemeintoleranz | 44,1 mm | 40 mm | 3,5 mm |
+| Wärmebehandlung | 51,7 mm | 50 mm | 2,5 mm |
+
+Zweizeilige Werte (Zeilenumbruch in der Eigenschaft) rendert SolidWorks, sie laufen aber unten aus der Zelle, weil die
+Notiz an ihrer Oberkante hängt. `swki zeichnen` verkleinert deshalb nur in dieser Zeichnung die Schrift der
+betroffenen Feldnotiz: erst die Höhe bis 1,8 mm (so klein schreibt das Format selbst „Kunde/ Projekt“), dann den
+Breitenfaktor bis 0,7. Die `.slddrt` bleibt unverändert. Jede Änderung meldet `SCHRIFTFELD_EINGEPASST` (nur Bericht).
+Was danach noch übersteht, meldet `SCHRIFTFELD_UEBERLAUF` (Mangel der Feldregel).
+
+Gemessen wird mit `INote.GetExtent` vor der Änderung. Das PDF taugt dafür nicht: Es schneidet Text jenseits der
+Blattkante ab, die Bemerkung maß dort 80 statt 91 mm. Ergebnis live:
+
+| Feld | Schrift | betrifft |
+|---|---|---|
+| Bemerkung | 2,5 → 1,85 mm | alle vier Referenzen |
+| Allgemeintoleranz | 3,5 → 2,95 mm | alle vier Referenzen |
+| Wärmebehandlung | 2,5 → 2,3 mm | BuchseZ |
+| Härtetiefe | 2,5 → 1,8 mm, Breitenfaktor 0,72 | BuchseZ |
+
+Alle Werte stehen danach im eigenen Feld.
+
+**Prüfen (Z1.4).** Die Übergabe `zeichnung.json` nennt den Formatsatz (`formatsatz`). Die Prüfung nimmt ihn von dort,
+nicht aus der aktuellen Konfiguration. Mit Feldern gilt:
+
+- Soll aus der Spec (`schriftfeld_soll`), Ist aus dem PDF-Text der jeweiligen Zelle (`formatsatz.feldzeilen`, ohne die
+  Feldbeschriftung). Nie wird die Teil-Eigenschaft mit sich selbst verglichen.
+- Ein Wert im falschen Feld, ein leeres Feld, Zusatztext im Feld (der ganze Feldtext muss stimmen: „Ø55“ steckt
+  auch in „Ø550“) oder eine Zeile, die aus ihrer Zelle ragt, ist ein Mangel der Feldregel (Z-SAM-1/2/4/5/6/7 bzw.
+  Z-SCH-1). Z-SAM-3 prüft Notizen und Feldtexte.
+- Pflichtfelder: Benennung, Zeichnungsnummer und Ersteller gleich dem Soll; Ausgabedatum ein Datum; Dokumentart und
+  Eigentümer als Aufdruck; Blatt „n/m“; „Genehmigt von“ leer (Z-SCH-2). Der Eigentümer ist damit kein Hinweis mehr.
+- Ein freies Rauheitssymbol ist ohne Band nie die Sammelrauheit (Z-TOL-4).
+- Ohne PDF: Sammelangaben und Schriftfeld nicht geprüft (ok None). `bestanden` bleibt dann wie bei jeder nicht
+  prüfbaren Prüfung True; der Bericht nennt beide unter `nicht_geprueft`.
+- Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt (mit Lage). Ein PDF-unabhängiger Weg
+  für die Feldprüfung (und für Negativfälle an einer Kopie) wäre möglich, ist aber nicht gebaut.
+- Neue Codes: `SCHRIFTFELD_WERT_FEHLT`, `SCHRIFTFELD_UEBERLAUF` (Regel in Klammern am Ende), `SCHRIFTFELD_EIGENSCHAFT_FEHLT`
+  (Z-SCH-1), `FORMAT_ERSATZ` und `SCHRIFTFELD_EINGEPASST` (nur Bericht).
+
+Die Regeltexte in `zeichnungsregeln.yaml` verlangen das Band nicht und bleiben unverändert.
+
+**Live 28.11.2026** (je Datei frisches SolidWorks 2025):
+
+- `tests/live/test_live_zeichnen.py` 5/5: Buchse, Spannplatte, SpannplatteZ, BuchseZ mit Krampe-Format, dazu BuchseZ im
+  SW-Rückfall. Ablage `Z1-STUFE1`, `Z1-STUFE4`, `Z1-STUFE4-SW`.
+- `tests/live/test_live_zeichnung_pruefen.py` 8/8.
+- Endstand (Prüfung des ganzen Feldtexts, Vorbedingung `_krampe_noetig`) in einem Durchgang erneut: 5/5 und 8/8.
+- Im ersten Durchgang scheiterten die zwei Krampe-Fälle an einer zu strengen Testannahme („kein Hinweis mit
+  ISO 2768“): Der Rückleser liest die Feldnotizen des Formats als Hinweise auf dem Blatt. Der Test prüft jetzt nur,
+  dass keine Sammelnotiz des Bands dasteht.
+- **BuchseZ besteht die Zeichnungsprüfung.** Buchse und Spannplatte (Stufe 3) bestehen ebenfalls; `test_zeichnen` ruft
+  jetzt `swki zeichnung pruefen` mit auf.
+- **SpannplatteZ** hat nur noch den harten Mangel Z-TOL-4 (Ra 1,6 an einer von zwei Taschen, offene
+  Nutzerentscheidung).
+- Restmeldungen: `SCHRIFTFELD_EINGEPASST` wie oben, kein `SCHRIFTFELD_UEBERLAUF`, kein `SCHRIFTFELD_WERT_FEHLT`
+  (Stand vor der Kurzschreibweise; seitdem kein `SCHRIFTFELD_EINGEPASST` mehr, siehe „Kurzschreibweise, Detail und
+  Ausschnitt“).
+- `FORMAT_ERSATZ` kam an den Referenzen nicht vor: Alle wollten ohnehin A3 quer.
+- Bildbefund (PDF als PNG, Schriftfeld vergrößert): alle gefüllten Felder lesbar, kein Text über einer Feldlinie.
+  Ansichten liegen weder auf Logo noch auf Schriftfeld. Das Blatt ist sonst wie bisher.
+- Rückfall BuchseZ unverändert: Band, Rauheitsfeld, SW-Schriftfeld.
+
+**Was fehlt.**
+
+- A4 und A4 quer im Krampe-Format: liefert der Nutzer nach. Bis dahin A3 quer mit `FORMAT_ERSATZ` (nur per Unit-Test
+  gezeigt). Blätter in 2:1 oder 5:1 mit Krampe-Format sind live ungeprüft.
+- Die Live-Tests setzen `zeichnung_formatsatz: krampe` in der `config/rechner.yaml` des Rechners voraus und sagen das
+  klar (`_krampe_noetig`); der Hauptordner hat die Schlüssel noch nicht.
+- Die eingepasste Schrift (seit der Kurzschreibweise nur noch Rückfall) ist am PDF belegt. Ob sie nach dem
+  Wiederöffnen der SLDDRW erhalten ist, ist ungeprüft:
+  Sie wird mit der Zeichnung gespeichert; ob SolidWorks das Blattformat beim Öffnen aus der .slddrt neu lädt, ist offen.
+- Werkstoff zeigt die Eigenschaft `Material` (Werkstoffnummer). `$PRPSHEET:"SW-Material"` und `"SW-Mass"` lösen am Teil
+  leer auf (Sonde), deshalb bleibt die Masse leer. Eine verknüpfte Eigenschaft `Gewicht` = `"SW-Mass@<Teil>.SLDPRT"`
+  zeigt die Masse (Sonde: „291.92“, in g ohne Einheit). Die Schreibweise entscheidet der Nutzer.
+- Status, Projekt, Pos., Stück, Änderungsindex, Werkzeugnummer: Quelle offen.
+- Einpassen (Schrift bis 1,8 mm, Breitenfaktor bis 0,7): mit der Kurzschreibweise (Nutzer 28.11.2026) bei den
+  Referenzen nicht mehr nötig; es bleibt als Rückfall mit `SCHRIFTFELD_EINGEPASST` für lange Werte (Kernhärte,
+  „vor dem Schleifen“, abweichende Grenzhärte, Schichtbezeichnungen).
+
+## Kurzschreibweise, Detail und Ausschnitt (Nutzerentscheidungen 28.11.2026)
+
+**Kurzschreibweise der Feldwerte.** Wörtlich: „Lieber kürzer schreiben. Außerdem, Punkte wie Wärmebehandlung, wenn da
+ein Satz gehärtet steht, dann wird das meist einfach angegeben mit Einsatzhärten und in Klammern die Temperatur und
+Dauer, ganz kurz. Dass da jemand ‚einsatzgehärtet und angelassen‘ reinschreibt, ist unüblich.“ Die Feldbezeichnung
+steht schon im Schriftfeld, der Wert wiederholt sie nicht. Im Band des SW-Rückfalls stehen dieselben Werte, mit Vorsatz
+(„Allgemeintoleranzen …“, „Tolerierung …“, „Kanten …“), weil dort die Feldbeschriftung fehlt. Es gibt also eine
+Schreibweise (`toleranzangaben.py`; `behandlungstext` setzt die Feldwerte zusammen).
+
+| Feld | bis 28.11. | jetzt | Breite (Format-Schrift) |
+|---|---|---|---|
+| Allgemeintoleranz (40 mm, 3,5 mm Schrift) | ISO 2768-1:1989 – m | ISO 2768-m:1989 | 44,1 → 36,6 mm (frei 37,5) |
+| Bemerkung (70 mm, 2,5 mm) | Tolerierung ISO 8015:2011; Maßgebend ist die Zeichnung | ISO 8015:2011; Zeichnung maßgebend | 90,7 → 62,1 mm (frei 67,5) |
+| Wärmebehandlung (50 mm) | einsatzgehärtet und angelassen | Einsatzhärten (mit `temperatur`/`dauer`: „Einsatzhärten (930 °C, 4 h)“) | 51,7 → 21,2 mm |
+| Härte (30 mm) | (60 ± 2) HRC | 60 ± 2 HRC | 19,6 → 17,2 mm |
+| Härtetiefe (30 mm) | CHD = (0,8 +0,4/0) mm (550 HV1) | CHD 0,8 +0,4 | 52,7 → 20,6 mm |
+| Band: Behandlung | einsatzgehärtet und angelassen (60 ± 2) HRC, CHD = (0,8 +0,4/0) mm (550 HV1) (zwei Zeilen) | Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4 (eine Zeile) | – |
+| Band: Maßgebend | Maßgebend ist die Zeichnung | Zeichnung maßgebend | – |
+
+- **Entschieden (Nutzer 28.11.2026): „ISO 2768-m“ ohne Jahr** – ersetzt „mit Ausgabejahr“ vom 16.11.; Feld und Band
+  (Rückfall) schreiben „ISO 2768-m“, Regeltext Z-SAM-1 angepasst. Der folgende Vorschlag ist damit überholt.
+- **Allgemeintoleranz „ISO 2768-m:1989“ (Vorschlag, Nutzer entscheidet; Abweichung von den Beispielen).** Die
+  Nutzerentscheidung vom 16.11. (Klasse m mit Ausgabejahr) gilt weiter.
+  - Die beiden Beispielformen passen in der Schrift des Formats nicht ins Feld (frei 37,5 mm): „ISO 2768-1:1989-m“ ist
+    40,8 mm breit, „ISO 2768-m (1989)“ 40,1 mm. Beide bräuchten Verkleinerung.
+  - „ISO 2768-m“ ist der übliche Eintrag (`recherche.md` Kap. 7, B), das Jahr steht dahinter. Das ist keine gängige
+    Normschreibweise.
+  - Lesbar ist die Angabe trotzdem eindeutig: m ist eine Klasse von Teil 1, Teil 2 hat H, K, L und ist seit 2021
+    zurückgezogen, beide Teile sind von 1989 (`recherche.md`). Am Normtext ist das nicht geprüft.
+  - Im Feld fehlt „-1“, der Regeltext Z-SAM-1 sagt „nach ISO 2768-1“.
+  - Gemessen mit der Schrift des Formats (Century Gothic, pymupdf, am Live-PDF auf 0,1 mm kalibriert), live 36,6 mm.
+  - Alternativen: „ISO 2768-1:1989-m“ mit Einpassen (Schrift etwa 3,2 statt 3,5 mm, `SCHRIFTFELD_EINGEPASST`) oder das
+    Jahr weglassen („ISO 2768-1-m“, 29,2 mm; widerspricht der Entscheidung vom 16.11.).
+- **Bemerkung mit Jahr der ISO 8015**, weil es passt. „Tolerierung“ entfällt im Feld, im Band bleibt es als Vorsatz.
+- **Behandlung:** Verfahren als Substantiv, auch für die Oberflächen. Temperatur und Dauer nur aus den neuen optionalen
+  Feldern `behandlung[].temperatur` (°C) und `dauer` (h), nie erfunden; die Referenz-Specs nennen keine. Härte ohne
+  Klammern, CHD ohne „=“, „mm“ und „/0“; die Grenzhärte 550 HV1 entfällt als Regelfall der CHD. Regeln im Einzelnen:
+  `haerteangabe.md`, Abschnitt „Kurzschreibweise“. Der Härtestil als Hausregel (ISO 15787 oder DIN 6773) bleibt offen;
+  die Kurzform folgt der Werkstattpraxis.
+- **Prüfsumme:** `temperatur`/`dauer` stehen nur in der Prüfsumme, wenn vorhanden. Die Freigabe der BuchseZ bleibt
+  gültig (fester Hash im Test).
+- **Prüfung:** Die Soll-Texte (`schriftfeld_soll`, Band) kommen aus denselben Konstanten. Z-SAM-3 schlägt bei
+  „ISO 2768-m:1989“ nicht an, bei „ISO 2768-mK:1989“ schon (Tests für Notiz und Feld). Regeltext Z-SAM-4 jetzt
+  „Zeichnung maßgebend“.
+- **Einpassen** bleibt als Rückfall mit `SCHRIFTFELD_EINGEPASST`, etwa für Kernhärte, „vor dem Schleifen“, eine
+  abweichende Grenzhärte oder Schichtbezeichnungen. Bei den vier Referenzen ist es nicht mehr nötig. Die Live-Tests
+  lassen die Meldung dort nicht mehr zu, ein Unit-Test misst die Breiten ohne SolidWorks.
+- Folge im Rückfall: Das Band der BuchseZ ist eine Zeile niedriger (6 statt 7 Zeilen), weil die Behandlung in eine Zeile
+  passt.
+
+**Detail und Ausschnitt.** Wörtlich zuerst: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“
+Präzisiert: „Sobald wir etwas vergrößern, würde es Detail genannt. Wenn wir den gleichen Maßstab beibehalten, dann ist
+es ein Ausschnitt.“ Die Beschriftung über der Ansicht lautet deshalb „DETAIL Z“, wenn die Einzelheit größer als das Blatt
+gezeichnet ist, sonst „AUSSCHNITT Z“ (darunter weiter „MASSSTAB 1 : 1“). Die Buchstaben laufen weiter ab Z rückwärts;
+interne Namen (Rolle `einzelheit`, Codes `EINZELHEIT_*`) bleiben.
+
+- Reine Funktion `blatt.einzelheit_wort(Blattmaßstab, Ansichtsmaßstab)` mit Test für beide Fälle.
+- `swki zeichnen` legt die Einzelheit mit „DETAIL“ an (2 × Elternansicht). Nach dem Layout setzt es das Wort neu, aus
+  dem endgültigen Blatt- und Ansichtsmaßstab (Dokumentoption `…_CustomName`).
+- Die Zeichnungsprüfung (Z-ANS-3, Regeltext ergänzt) sucht „<Wort> <Buchstabe>“ im PDF-Text. Nicht geprüft wird die
+  Beschriftung, wenn das PDF fehlt oder Buchstabe bzw. Maßstab nicht gelesen sind; beides steht als Hinweis im Bericht.
+  Der Beleg A der Regel gilt nur für den Maßstab, die Bezeichnung ist eine Projektregel.
+- Eine Dokumentoption gilt für alle Einzelheiten eines Blatts. Das reicht, solange es höchstens eine gibt.
+- Die Referenzen vergrößern immer (SpannplatteZ und Spannplatte: Blatt 1:2, Einzelheit 1:1), also „DETAIL Z“.
+  „AUSSCHNITT“ belegt ein eigener Live-Test (Sonde): `einzelheit_wort` liefert dort fest „AUSSCHNITT“, und die
+  Beschriftung folgt dem Wort, das erst nach dem Layout gesetzt wird. Dieselbe Sonde ist der Negativfall der Prüfung:
+  Die Einzelheit 1:1 auf Blatt 1:2 müsste „DETAIL Z“ heißen, `swki zeichnung pruefen` meldet genau einen Mangel
+  Z-ANS-3. Das Sonde-Blatt (`<arbeitsordner>/Z1-AUSSCHNITT-SONDE/`) zeigt also absichtlich die falsche Beschriftung.
+
+**Live 28.11.2026** (je Datei frisches SolidWorks 2025, Stand ef54615):
+
+- `tests/live/test_live_zeichnen.py` 6/6: Buchse, Spannplatte, SpannplatteZ, BuchseZ (Krampe), BuchseZ im SW-Rückfall
+  und neu der Test mit erzwungenem „AUSSCHNITT“.
+- `tests/live/test_live_zeichnung_pruefen.py` 8/8.
+- Bei keiner Referenz `SCHRIFTFELD_EINGEPASST`, `SCHRIFTFELD_UEBERLAUF` oder `SCHRIFTFELD_WERT_FEHLT`. Alle Feldwerte
+  stehen in der Schrift des Formats (Allgemeintoleranz 3,5 mm, die anderen 2,5 mm). „ISO 2768-m:1989“ endet 1,9 mm
+  vor der Feldlinie.
+- Im PDF steht „DETAIL Z“ bei SpannplatteZ und Spannplatte. Die Sonde zeigt „AUSSCHNITT Z“, und zwar nur durch das
+  späte Setzen; ein „EINZELHEIT“ gibt es nirgends.
+- Restmeldungen wie vorher: SpannplatteZ `RAUHEIT_NUR_EINE_INSTANZ: t1`, `FUNKTION_UNBESTAETIGT: st: passung`,
+  `ANSICHT_DICHT`, `EINZELHEIT: t1`, `EINZELHEIT_NICHT_FUER: k1`, `LAUF_NICHT_BESTANDEN`; sonst nur
+  `LAUF_NICHT_BESTANDEN`.
+- Bildbefund (PNG, Schriftfeld vergrößert, `<arbeitsordner>/Z1-KURZFORM-PNG/`): alle Werte lesbar, nichts berührt eine
+  Feldlinie, das Band im Rückfall hat sechs Zeilen. Nach den Läufen sind keine Dokumente offen.
+
+Offen: Ein Blatt, auf dem die Einzelheit im Blattmaßstab bleibt, kommt bei den Referenzen nicht vor. Der Zweig
+„AUSSCHNITT“ ist darum nur über die Sonde und Unit-Tests belegt.
+
 ## Härte und Halbzeug (Nachrecherche `haerteangabe.md`)
 
 - Härteangabe nach DIN ISO 15787:2018-08 (= ISO 15787:2016): Wert mit Grenzabmaßen in Klammern, „(60 ± 2) HRC“;
@@ -206,6 +810,15 @@ Schnittansicht anpassen“)
 
 ## Offen für Z1.3/Z1.4
 
+- **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
+  16 + 4 = 20 über Seitenansicht und Schnitt, Nutlage doppelt (27 und 24 + 6/2), gespiegelte Tasche ohne „2 ד bzw.
+  Symmetrie, Kernlochtiefe der Gewinde (nur „M6 – 10 tief“, Bohrtiefe 12 fehlt). Eigene Folgeaufgabe (Stufe 2/3).
+- **Z-GEW-1 maschinell zu schwach (bekannter Fehlschluss):** `pruefe_gewinde` prüft nur Bezeichnung und „tief“ gegen
+  den Maßplan, nicht die getrennte Bohrtiefe, die der Regeltext verlangt. Die SpannplatteZ besteht Z-GEW-1 deshalb
+  maschinell, obwohl die Kernlochtiefe fehlt; nur der Agent findet es. Mit der Folgeaufgabe oben beheben.
+- **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet; mit Krampe-Format seit 28.11. erledigt, gilt nur noch im SW-Rückfall):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
+  durch, weil die SW-2025-Vorlage Benennung und Dokumentart nicht zeigt (auch an der Prüfstation). Alternative: bis
+  Z1.5 nur als Hinweis führen.
 - Bezugsvorschlag aus `deckungsgleich`-Verknüpfungen der Baugruppe (Design §4.1).
 - Zahlenwert für `form_lage` mit `it` (Rundheit IT4/IT5) aus ISO 286 rechnen.
 - Prüfung der Lage und Anzahl der Funktionsmerkmale am Modell (`ANFORDERUNG_GEAENDERT`, Design §4.2).

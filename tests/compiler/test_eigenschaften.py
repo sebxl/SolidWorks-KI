@@ -69,3 +69,16 @@ def test_gleichungen_an_spec_vor_standard():
 
 def test_gleichungen_an_ohne_schluessel_ist_aus():
     assert gleichungen_an({}, {}) is False
+
+
+def test_schriftfeld_eigenschaften_aus_der_spec():
+    """Z1.5 (Nutzer 28.11.2026): Werte der Felder des Firmen-Schriftfelds als Teil-Eigenschaften; Ausgabedatum =
+    Baudatum (das Feld zeigt eine Eigenschaft des Teils, `swki zeichnen` ändert das Teil nicht)."""
+    from swki.compiler.eigenschaften import schriftfeld_eigenschaften
+    spec = {"name": "BuchseZ", "material": "1.7131", "eigenschaften": {"Benennung": "Führungsbuchse"},
+            "halbzeug": {"art": "rund", "norm": "EN 10060", "masse": "55"}}
+    w = schriftfeld_eigenschaften(spec, "28.11.2026")
+    assert w["DateCompleted"] == "28.11.2026" and w["Konstrukteur"] == "swki"
+    assert w["Allgemeintoleranz"] == "ISO 2768-m" and w["Rohmaß"] == "Ø55"
+    assert w["Benennung"] == "Führungsbuchse" and w["Zeichnungsnummer"] == "BuchseZ"
+    assert "Material" not in w   # zeigt das Feld Werkstoff aus `eigenschaften_fuer`

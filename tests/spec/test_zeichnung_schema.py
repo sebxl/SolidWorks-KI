@@ -59,8 +59,17 @@ def test_behandlung_nach_iso_15787():
     assert schema_befunde(_mit({"behandlung": "zahnflanken"}, behandlung=[eintrag, schicht])) == []
 
 
+def test_behandlung_temperatur_und_dauer_optional():
+    """Nutzer 28.11.2026: Temperatur (°C) und Dauer (h) optional, für „Einsatzhärten (930 °C, 4 h)“."""
+    assert schema_befunde(_mit(behandlung=[{"art": "einsatzhaerten", "temperatur": 930, "dauer": 4}])) == []
+    assert schema_befunde(_mit(behandlung=[{"art": "vergueten", "temperatur": 850}])) == []
+
+
 @pytest.mark.parametrize("eintrag", [
     {"art": "einsatzhaerten", "haerte": "58+4 HRC"},                       # alte Schreibweise als Text
+    {"art": "einsatzhaerten", "temperatur": "930 °C"},                    # Zahl, Einheit fest °C
+    {"art": "einsatzhaerten", "dauer": 0},
+    {"art": "einsatzhaerten", "temperatur": -10},
     {"art": "haerten", "haerte": {"wert": 58, "verfahren": "Shore"}},
     {"art": "einsatzhaerten", "tiefe": {"art": "Eht", "wert": 0.8}},
     {"art": "zaubern"},
