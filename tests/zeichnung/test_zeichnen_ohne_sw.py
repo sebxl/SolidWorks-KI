@@ -611,7 +611,12 @@ def test_ausschluss_mit_logo():
     assert (230, 10, 410, 73) in z._ausschluss("A3quer", KRAMPE)
 
 
-def test_beschriftung_der_einzelheit_ausschnitt():
-    """Nutzer 28.11.2026: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“ – auf dem Blatt
-    „AUSSCHNITT Z“ (darunter „MASSSTAB 1 : 1“); interne Namen (Rolle `einzelheit`, EINZELHEIT_*) bleiben."""
-    assert z.EINZELHEIT_BESCHRIFTUNG == "AUSSCHNITT"
+def test_beschriftung_der_einzelheit_nach_massstab():
+    """Nutzer 28.11.2026: „Sobald wir etwas vergrößern, würde es Detail genannt. Wenn wir den gleichen Maßstab
+    beibehalten, dann ist es ein Ausschnitt.“ – nie „EINZELHEIT“; interne Namen (Rolle `einzelheit`) bleiben."""
+    from swki.zeichnung.blatt import einzelheit_wort
+    assert einzelheit_wort((1, 2), (1, 1)) == "DETAIL"        # SpannplatteZ: Blatt 1:2, Einzelheit 1:1
+    assert einzelheit_wort((1, 1), (2, 1)) == "DETAIL"
+    assert einzelheit_wort((1, 1), (1, 1)) == "AUSSCHNITT"    # gleicher Maßstab
+    assert einzelheit_wort((1, 2), (2, 4)) == "AUSSCHNITT"    # gekürzt gleich
+    assert einzelheit_wort("1:2", "1 : 1") == "DETAIL" and einzelheit_wort("2:1", "2:1") == "AUSSCHNITT"

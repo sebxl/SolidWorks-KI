@@ -6,6 +6,8 @@ neben ihm (volle Höhe) liegt. Der Formatsatz (`formatsatz`, Z1.5) bestimmt die 
 belegte Flächen (Firmenlogo); ohne Angabe gilt der SW-Standard.
 """
 
+from fractions import Fraction
+
 from swki.zeichnung.formatsatz import SW_STANDARD, Formatsatz, absolut
 
 FORMATE: dict[str, tuple[float, float]] = {"A4": (210, 297), "A3quer": (420, 297)}  # Reihenfolge = Vorrang
@@ -14,6 +16,20 @@ SCHRIFTFELD_MM = SW_STANDARD.schriftfeld_mm  # Breite nach ISO 7200; Höhe im SW
 FLAECHE: dict[str, float] = {"A4": 210 * 297, "A4quer": 297 * 210, "A3quer": 420 * 297}
 RAND_LINKS_MM, RAND_MM = 20, 10
 SAMMEL_ZEILE_MM = 5.0  # Zeilenhöhe der Sammelangaben über dem Schriftfeld (Hausregel bis Z1.5)
+
+
+def _bruch(m: tuple[int, int] | str) -> Fraction:
+    if isinstance(m, str):
+        z, n = (float(x.strip().replace(",", ".")) for x in m.split(":"))
+        return Fraction(z).limit_denominator(1000) / Fraction(n).limit_denominator(1000)
+    return Fraction(m[0], m[1])
+
+
+def einzelheit_wort(blatt: tuple[int, int] | str, ansicht: tuple[int, int] | str) -> str:
+    """Beschriftung einer Einzelheit (Detailansicht) nach ihrem Maßstab (Nutzer 28.11.2026: „Sobald wir etwas
+    vergrößern, würde es Detail genannt. Wenn wir den gleichen Maßstab beibehalten, dann ist es ein Ausschnitt.“):
+    größer als das Blatt → „DETAIL“, sonst „AUSSCHNITT“. Maßstäbe als (Zähler, Nenner) oder Text „1:2“."""
+    return "DETAIL" if _bruch(ansicht) > _bruch(blatt) else "AUSSCHNITT"
 
 
 def zeichenfeld(format_: str) -> tuple[float, float, float, float]:

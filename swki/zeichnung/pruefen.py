@@ -10,7 +10,7 @@ from pathlib import Path
 
 from swki.zeichnung.angaben import _enthalten, zahl
 from swki.zeichnung import formatsatz as fs
-from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, schriftfeld, zeichenfeld
+from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, schriftfeld, zeichenfeld
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
 from swki.zeichnung.massplan import Mass
@@ -325,10 +325,13 @@ def pruefe_ueberbestimmt(ist: Ist, regeln: list[Regel]) -> dict:
                              "verschiedener Merkmale (0–20, 20–50, 0–50) bleiben ein möglicher Fehlalarm")
 
 
-def pruefe_ansichten(ist: Ist, regeln: list[Regel]) -> dict:
+def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, tuple]] | None = None) -> dict:
     """Z-ANS-1 (Maß an verdeckter Kante), Z-ANS-2 (Schnitt ohne oder mit doppelter Bezeichnung), Z-ANS-3 (Einzelheit: Maßstab fehlt oder
-    nicht aus der Vorzugsreihe). Lineare Maße mit `verdeckt None` sind nicht prüfbar."""
-    maengel, unbekannt = [], 0
+    nicht aus der Vorzugsreihe; Beschriftung im PDF „DETAIL Z“, wenn vergrößert, sonst „AUSSCHNITT Z“, Nutzer
+    28.11.2026, `blatt.einzelheit_wort`). Lineare Maße mit `verdeckt None` sind nicht prüfbar; ohne PDF ist die
+    Beschriftung nicht geprüft (Hinweis)."""
+    maengel, unbekannt, ohne_pdf = [], 0, False
+    pdf_text = normtext(" ".join(t for t, _ in pdf_texte)) if pdf_texte is not None else None
     for m in ist.masse:
         if m.verdeckt is True:
             maengel.append(_mangel(regeln, "Z-ANS-1", m.name,
@@ -350,8 +353,18 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel]) -> dict:
             elif massstab not in VORZUGSMASSSTAEBE:
                 maengel.append(_mangel(regeln, "Z-ANS-3", a.name,
                                        f"Einzelheit {a.name}: Maßstab {massstab} nicht aus der Vorzugsreihe"))
+            if massstab and _norm(a.beschriftung) and re.sub(r"\s+", "", ist.massstab or ""):
+                soll = f"{einzelheit_wort(ist.massstab, massstab)} {_norm(a.beschriftung)}"
+                if pdf_text is None:
+                    ohne_pdf = True
+                elif normtext(soll) not in pdf_text:
+                    maengel.append(_mangel(regeln, "Z-ANS-3", a.name,
+                                           f"Einzelheit {a.name} ({massstab} auf Blatt {ist.massstab}): Beschriftung "
+                                           f"„{soll}“ fehlt im PDF"))
     unpruefbar = f"{unbekannt} lineare Maße: Sichtbarkeit nicht ermittelt (verdeckt unbekannt)" if unbekannt else None
-    return _pruefung("ansichten", regeln, ("Z-ANS-1", "Z-ANS-2", "Z-ANS-3"), maengel, unpruefbar=unpruefbar)
+    hinweis = "Beschriftung der Einzelheit (DETAIL/AUSSCHNITT) nicht geprüft – kein PDF" if ohne_pdf else None
+    return _pruefung("ansichten", regeln, ("Z-ANS-1", "Z-ANS-2", "Z-ANS-3"), maengel, unpruefbar=unpruefbar,
+                     hinweis=hinweis)
 
 
 def pruefe_drehteil(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
@@ -1093,7 +1106,7 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
     pruefungen = {p["id"]: p for p in (
         pruefe_vollstaendig(ist, plan, regeln), pruefe_ueberbestimmt(ist, regeln),
         pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
-        pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec), pruefe_ansichten(ist, regeln),
+        pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec), pruefe_ansichten(ist, regeln, pdf_texte),
         pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))

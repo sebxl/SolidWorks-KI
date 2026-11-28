@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from swki.zeichnung.ist import IstAngabe, IstAnsicht, IstMass, IstToleranz
 from swki.zeichnung.massplan import Mass
 from swki.zeichnung.pruefen import (IST_ART, VORZUGSMASSSTAEBE, pruefe_ansichten, pruefe_drehteil, pruefe_gewinde,
@@ -263,6 +265,24 @@ def test_einzelheit_vorzugsreihe_ok():
     ist = _ist_mit(ansichten=[IstAnsicht("Einzelheit", None, "einzelheit", "2 : 1", "B"),
                               IstAnsicht("Schnitt", None, "schnitt", "1:1", "A-A")])
     assert pruefe_ansichten(ist, REGELN)["ok"] is True
+
+
+def _pdf(*zeilen):
+    return [(t, (100.0, 100.0 - 5 * i, 150.0, 104.0 - 5 * i)) for i, t in enumerate(zeilen)]
+
+
+@pytest.mark.parametrize(("blatt", "einzelheit", "richtig", "falsch"), [
+    ("1:2", "1:1", "DETAIL", "AUSSCHNITT"), ("1:1", "1:1", "AUSSCHNITT", "DETAIL")])
+def test_einzelheit_heisst_detail_oder_ausschnitt(blatt, einzelheit, richtig, falsch):
+    """Nutzer 28.11.2026: vergrößert „DETAIL Z“, im Blattmaßstab „AUSSCHNITT Z“ (PDF-Text, Regel Z-ANS-3)."""
+    from swki.zeichnung.ist import Ist
+    ist = Ist("A3quer", blatt, (IstAnsicht("Zeichenansicht4", "einzelheit", "einzelheit", einzelheit, "Z"),), (), ())
+    assert pruefe_ansichten(ist, REGELN, _pdf(f"{richtig} Z", f"MASSSTAB {einzelheit.replace(':', ' : ')}"))["ok"] is True
+    for text in (f"{falsch} Z", "EINZELHEIT Z"):
+        p = pruefe_ansichten(ist, REGELN, _pdf(text))
+        assert p["ok"] is False and _regeln_der(p) == {"Z-ANS-3"} and f"{richtig} Z" in p["maengel"][0]["text"], p
+    p = pruefe_ansichten(ist, REGELN)   # ohne PDF: nicht still – Hinweis, Ergebnis wie bisher
+    assert p["ok"] is True and "Beschriftung" in p["hinweis"]
 
 
 def test_verdeckt_unbekannt_ist_nicht_ok():

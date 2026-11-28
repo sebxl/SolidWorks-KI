@@ -50,7 +50,7 @@ from swki.zeichnung.ansichten import (Ansicht, achsvektor, blickachsen, hinweise
                                      waehle_ansichten, weitere_rollen)
 from swki.zeichnung.bemassen import EINZELHEIT_MIN, MASSABSTAND_M, bemasse, kurzname, ordne_masse_an, setze_neu
 from swki.zeichnung import formatsatz as fs
-from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, zeichenfeld
+from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
 from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
@@ -87,10 +87,10 @@ ZEICHENBREITE_MM = 2.6                       # geschätzte Breite eines Zeichens
 HINWEIS_ZEICHEN_MM, HINWEIS_ZEILE_MM, HINWEIS_OBERKANTE_MM = 2.5, 5.5, 1.4
 HINWEIS_ANSATZ_GRAD = 30.0                   # weicht der Ansatz am Kreis mehr ab, wird der Hinweis neu angehängt
 # Beschriftung der Einzelheit eigen statt „DETAIL B“ (Spike Stufe 3): swDetailingDetailViewLabels_PerStandard
-# (Toggle) aus, …_Name (Integer) = swDetailingViewLabelsName_custom, …_CustomName (String). Text „AUSSCHNITT Z“
-# (Nutzer 28.11.2026: „Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“; bis dahin „EINZELHEIT“)
+# (Toggle) aus, …_Name (Integer) = swDetailingViewLabelsName_custom, …_CustomName (String). Text nach dem Maßstab
+# (`blatt.einzelheit_wort`, Nutzer 28.11.2026): vergrößert „DETAIL Z“, im Blattmaßstab „AUSSCHNITT Z“; bis dahin
+# „EINZELHEIT“ („Hier wählt man normalerweise Ausschnitt oder so, aber nicht Einzelheit.“)
 EINZELHEIT_NORM, EINZELHEIT_NAME, NAME_EIGEN, EINZELHEIT_TEXT = 240, 241, 3, 81
-EINZELHEIT_BESCHRIFTUNG = "AUSSCHNITT"
 EINZELHEIT_OBEN = 337                        # swDetailingDetailViewLabels_AboveView (Live 19.11.: unter der Ansicht lag
 #                                              die Beschriftung auf der Maßreihe darunter)
 # Stufe 4: Rauheitstext so hoch wie Hinweise (swUserPreferenceTextFormat_e: Note = 0, SurfaceFinish = 5; Live 27.11.:
@@ -1092,7 +1092,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             ext.SetUserPreferenceToggle(toggle, 0, False)
         ext.SetUserPreferenceToggle(EINZELHEIT_NORM, 0, False)  # vor dem Anlegen der Einzelheit, in jeder Zeichnung
         ext.SetUserPreferenceInteger(EINZELHEIT_NAME, 0, NAME_EIGEN)
-        ext.SetUserPreferenceString(EINZELHEIT_TEXT, 0, EINZELHEIT_BESCHRIFTUNG)
+        ext.SetUserPreferenceString(EINZELHEIT_TEXT, 0, "DETAIL")  # angelegt 2:1 zur Elternansicht; nach dem Layout neu
         ext.SetUserPreferenceToggle(EINZELHEIT_OBEN, 0, True)
         rauheit_text = ext.GetUserPreferenceTextFormat(TEXT_RAUHEIT, 0)
         rauheit_text.CharHeight = _ruf(ext.GetUserPreferenceTextFormat(TEXT_HINWEIS, 0), "CharHeight")
@@ -1142,6 +1142,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         for rolle, v in views.items():  # Ansichten folgen sonst ihrem automatischen Maßstab (Live Z1.3: Platte zu groß)
             m = eigen.get(rolle, massstab)
             v.ScaleDecimal = m[0] / m[1]
+        if "einzelheit" in views:  # Beschriftung nach dem endgültigen Maßstab (Nutzer 28.11.2026: DETAIL/AUSSCHNITT)
+            ext.SetUserPreferenceString(EINZELHEIT_TEXT, 0, einzelheit_wort(massstab, eigen.get("einzelheit", massstab)))
         fest = {}  # Umriss der Einzelheit selbst gerechnet (GetOutline folgt dem Maßstab nicht, spikes/z1_diag_einzelheit_lage.py)
         for p in sorted(plaetze, key=lambda p: p.rolle != basis):  # Elternansicht zuerst, Kinder sind ausgerichtet
             if p.rolle == "einzelheit":

@@ -257,11 +257,12 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         with pymupdf.open(z["pdf"]) as doc:
             text = doc[0].get_text()
         erwartet = (["5 × M6 – 10 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
-                     "4 × 30,00 (= 120)", "AUSSCHNITT"] if not drehteil
+                     "4 × 30,00 (= 120)", "DETAIL Z"] if not drehteil
                     else ["4 × Ø6 – durch", "TK Ø40"])
         for zeile in erwartet:
             assert zeile in text, (zeile, text)
-        assert "EINZELHEIT" not in text, "Beschriftung „EINZELHEIT“ (Nutzer 28.11.2026: „AUSSCHNITT“)"
+        # Nutzer 28.11.2026: vergrößert „DETAIL“, im Blattmaßstab „AUSSCHNITT“, nie „EINZELHEIT“ (Einzelheit hier 2 × Blatt)
+        assert "EINZELHEIT" not in text and "AUSSCHNITT" not in text, text
         if drehteil:
             assert text.count("× 45°") >= 2, text
         if not drehteil:
@@ -350,7 +351,7 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
             # Angabe“
             erwartet += sammelangaben(spec_daten)[4:] + list(SAMMEL_RAUHEIT_FELD)
         assert "Oberflächen ohne Angabe" not in text
-        for alt in ("einsatzgehärtet", "Maßgebend ist die Zeichnung", "EINZELHEIT", "2768-1:1989 – m"):
+        for alt in ("einsatzgehärtet", "Maßgebend ist die Zeichnung", "EINZELHEIT", "AUSSCHNITT", "2768-1:1989 – m"):
             assert alt not in text, alt   # Schreibweise bis 28.11.2026
         if drehteil:
             erwartet += ["4 × Ø6 – durch", "TK Ø40", "H7", "k6"]
@@ -359,7 +360,7 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
         else:
             # Stiftangabe dreizeilig ohne Strich am Zeilenende (Nachbesserung D), Ⓔ als Hüllsymbol (unten)
             erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C",
-                         "AUSSCHNITT Z"]
+                         "DETAIL Z"]
             # Anmerkungen als ganze Zeilen (sonst erfüllt „±0,02“ schon „0,02“): Rauheit, ▱-Rahmen, //-Rahmen mit Bezug
             zeilen = {" ".join(z.split()) for z in roh.splitlines()}
             fehlt = [z for z in ("Ra 1,6", "0,02", "0,05 A", "2 ×") if z not in zeilen]
@@ -382,5 +383,27 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
         assert zahl["toleranz"] >= min_tol and zahl["zusatz"] >= min_zusatz and zahl["huelle"] >= min_huelle, zahl
         assert _sha(teil) == sha
         assert _offen() == offen, "nach dem Zeichnen sind andere Dokumente offen als vorher"
+    finally:
+        shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
+
+
+def test_einzelheit_beschriftung_folgt_dem_massstab_nach_dem_layout(capsys, tmp_path, monkeypatch):
+    """Nutzer 28.11.2026: vergrößert „DETAIL Z“, im Blattmaßstab „AUSSCHNITT Z“. Die Referenzen vergrößern immer;
+    damit der zweite Zweig live belegt ist, liefert `einzelheit_wort` hier „AUSSCHNITT“: die Beschriftung muss dem
+    Wort folgen, das `swki zeichnen` erst nach dem Layout setzt (angelegt wird die Einzelheit mit „DETAIL“)."""
+    from swki.zeichnung import zeichnen as zmod
+    _krampe_noetig()
+    monkeypatch.setattr(zmod, "einzelheit_wort", lambda blatt, ansicht: "AUSSCHNITT")
+    auftrag = tmp_path / "SWKI-LIVE-ZEICHNEN-AUSSCHNITT"
+    auftrag.mkdir()
+    spec_pfad = auftrag / "spannplatte_z.yaml"
+    shutil.copy2(REFERENZ / "zeichnung" / "spannplatte_z.yaml", spec_pfad)
+    offen = _offen()
+    try:
+        _, _, _, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-AUSSCHNITT-SONDE")
+        assert "einzelheit" in [a["rolle"] for a in z["ansichten"]], z["ansichten"]
+        text = " ".join(_pdf_text(z["pdf"]).split())
+        assert "AUSSCHNITT Z" in text and "DETAIL Z" not in text and "EINZELHEIT" not in text, text
+        assert _offen() == offen
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
