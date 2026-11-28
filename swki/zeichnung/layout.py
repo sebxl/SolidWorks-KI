@@ -8,7 +8,8 @@ Maßstab: der erste Kandidat aus `blatt.kandidaten`, bei dem der Block in eine F
 
 from dataclasses import dataclass
 
-from swki.zeichnung.blatt import MASSSTAEBE, freiflaechen, kandidaten
+from swki.zeichnung.blatt import MASSSTAEBE, ersatz, freiflaechen, kandidaten
+from swki.zeichnung.formatsatz import SW_STANDARD, Formatsatz
 
 MASSRAND_MM = 25
 
@@ -36,26 +37,49 @@ def _einzelheit_massstaebe(massstab: tuple[int, int]) -> list[tuple[int, int]]:
 
 
 def einzelheit_passt(groessen_1zu1: dict[str, tuple[float, float]], einzelheit: tuple[float, float],
-                     sammel_mm: float = 0.0) -> bool:
+                     sammel_mm: float = 0.0, satz: Formatsatz = SW_STANDARD) -> bool:
     """Lohnt die Einzelheit? Nur wenn sie vergrößert aufs Blatt passt, ohne Format oder Blattmaßstab zu ändern."""
     try:
-        ohne = anordnen(groessen_1zu1, sammel_mm)[:2]
-        format_, massstab, plaetze = anordnen({**groessen_1zu1, "einzelheit": einzelheit}, sammel_mm)
+        ohne = anordnen(groessen_1zu1, sammel_mm, satz)[:2]
+        format_, massstab, plaetze = anordnen({**groessen_1zu1, "einzelheit": einzelheit}, sammel_mm, satz)
     except ValueError:
         return False
     detail = next((p for p in plaetze if p.rolle == "einzelheit"), None)
     return (format_, massstab) == ohne and detail is not None and detail.massstab != massstab
 
 
-def anordnen(groessen_1zu1: dict[str, tuple[float, float]],
-             sammel_mm: float = 0.0) -> tuple[str, tuple[int, int], list[Platz]]:
+def gewolltes_format(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float = 0.0,
+                     satz: Formatsatz = SW_STANDARD) -> tuple[str, tuple[int, int]]:
+    """Format und Maßstab, die die Layoutwahl ohne Rücksicht auf die vorhandenen Blattformate des Satzes nähme."""
+    return _anordnen(groessen_1zu1, sammel_mm, satz, kandidaten())[:2]
+
+
+def anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float = 0.0,
+             satz: Formatsatz = SW_STANDARD) -> tuple[str, tuple[int, int], list[Platz]]:
+    """`_anordnen` über alle Kandidaten; fehlt das gewollte Format im Satz (`satz.formate`, Z1.5: Krampe ohne A4), mit
+    gleichem Maßstab auf dem nächstgrößeren vorhandenen (`blatt.ersatz`; `swki zeichnen` meldet FORMAT_ERSATZ)."""
+    gewollt = _anordnen(groessen_1zu1, sammel_mm, satz, kandidaten())
+    ziel = ersatz(gewollt[0], satz.formate)
+    if ziel == gewollt[0]:
+        return gewollt
+    if ziel is None:
+        raise ValueError(f"kein Blattformat im Satz {satz.name} für {gewollt[0]} (vorhanden: {satz.formate})")
+    try:
+        return _anordnen(groessen_1zu1, sammel_mm, satz, [(ziel, gewollt[1])])
+    except ValueError:
+        return _anordnen(groessen_1zu1, sammel_mm, satz,
+                         [(z, m) for f, m in kandidaten() if (z := ersatz(f, satz.formate))])
+
+
+def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, satz: Formatsatz,
+              kandidaten_) -> tuple[str, tuple[int, int], list[Platz]]:
     """groessen_1zu1: Umriss je Rolle (haupt, seite, drauf, seite_rechts, unter, einzelheit) in mm bei 1:1. Liefert
     Format, Maßstab und Plätze. Die Einzelheit (Nutzer 18.11.2026) bekommt einen eigenen, vergrößerten Maßstab und
     liegt in der Ecke unter der Seitenansicht oder rechts neben ihr; sie verbreitert dort Spalte und Reihe, ohne die
     Projektionen aus der Flucht zu bringen. Ob sie das Blatt verkleinern würde, prüft `einzelheit_passt` vorher.
     `sammel_mm`: Höhe der Sammelangaben über dem Schriftfeld, die keine Ansicht belegen darf."""
     detail = groessen_1zu1.get("einzelheit")
-    for format_, massstab in kandidaten():
+    for format_, massstab in kandidaten_:
         f = massstab[0] / massstab[1]
         z = {r: _zelle(groessen_1zu1.get(r), f) for r in ("haupt", "seite", "drauf", "seite_rechts", "unter")}
         lagen = [(md, ort) for md in _einzelheit_massstaebe(massstab) for ort in ("ecke", "rechts")] if detail else [(None, "")]
@@ -67,7 +91,7 @@ def anordnen(groessen_1zu1: dict[str, tuple[float, float]],
             rechts, unten = max(z["seite"][0], ecke[0]), max(z["drauf"][1], ecke[1])
             breite = z["seite_rechts"][0] + spalte + rechts + daneben[0]
             hoehe = z["unter"][1] + reihe + unten
-            for x0, y0, x1, y1 in freiflaechen(format_, sammel_mm):
+            for x0, y0, x1, y1 in freiflaechen(format_, sammel_mm, satz):
                 if breite > x1 - x0 or hoehe > y1 - y0:
                     continue
                 links = x0 + (x1 - x0 - breite) / 2

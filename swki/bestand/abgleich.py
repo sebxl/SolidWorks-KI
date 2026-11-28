@@ -15,7 +15,7 @@ from swki.aenderungen import mass_differenz
 from swki.baugruppe.aufloesen import GRENZEN
 from swki.baugruppe.sw_baugruppe import AUSRICHTUNG, MATE_KOPPLUNG, MATE_TYP
 from swki.bestand.sw_bestand import ist_ordner
-from swki.compiler.eigenschaften import eigenschaften_fuer, material_passt
+from swki.compiler.eigenschaften import eigenschaften_fuer, material_passt, schriftfeld_eigenschaften
 from swki.spec.laden import COMPILER_ENDUNGEN, RESERVIERT
 
 # Spec-Typ eines Features → zulässige IFeature.GetTypeName2. NUR BELEGTE NAMEN (Spikes docs/stufe0/ergebnisse: s9a_b6 Extrusion,
@@ -189,10 +189,15 @@ def _eigenschaften(spec_teil: dict, auftrag: str | None, ist: dict) -> dict[str,
     soll = {n: str(w) for n, w in eigenschaften_fuer(spec_teil, auftrag or "").items()}
     if auftrag is None:
         del soll["Auftrag"]
+    # Z1.5: Felder des Firmen-Schriftfelds setzt `swki bauen` seit 28.11.2026 – ältere Läufe haben sie nicht (fehlen
+    # nicht), das Ausgabedatum ist das Baudatum (nie beurteilt)
+    schriftfeld = {n: str(w) for n, w in schriftfeld_eigenschaften(spec_teil, "").items() if n not in soll}
     datei = ist.get("datei") or {}
-    geaendert = [{"name": n, "soll": w, "ist": datei[n]} for n, w in soll.items() if n in datei and str(datei[n]) != w]
+    geaendert = [{"name": n, "soll": w, "ist": datei[n]} for n, w in {**schriftfeld, **soll}.items()
+                 if n in datei and str(datei[n]) != w and n != "DateCompleted"]
     fehlen = [{"name": n, "soll": w} for n, w in soll.items() if n not in datei]
-    neu = [{"name": n, "ist": w, "konfiguration": None} for n, w in datei.items() if n not in soll and n != "Auftrag"]
+    neu = [{"name": n, "ist": w, "konfiguration": None} for n, w in datei.items()
+           if n not in soll and n not in schriftfeld and n != "Auftrag"]
     for konfiguration, eigenschaften in (ist.get("konfiguration") or {}).items():
         neu += [{"name": n, "ist": w, "konfiguration": konfiguration} for n, w in (eigenschaften or {}).items()]
     return {"geaendert": geaendert, "fehlen": fehlen, "neu": neu}

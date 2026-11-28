@@ -98,3 +98,22 @@ def test_zeichnung_blattformate(tmp_path):
     assert r.zeichnung == {"A4": Path("C:/x/a4.slddrt")}
     schreibe_rechner(r, pfad)
     assert lade_rechner(pfad) == r
+
+
+def test_zeichnung_formatsatz(tmp_path):
+    """Z1.5 vorgezogen (Nutzer 28.11.2026): Firmen-Formatsatz neben den SW-Standardformaten (Rückfall)."""
+    pfad = tmp_path / "rechner.yaml"
+    grund = ("sw_jahr: 2025\ninstallationsordner: C:/SW\nvorlage_teil: C:/t.prtdot\narbeitsordner: C:/arbeit\n"
+             "zeichnung:\n  A4: C:/x/a4.slddrt\n")
+    pfad.write_text(grund, encoding="utf-8")
+    r = lade_rechner(pfad)
+    assert r.zeichnung_formatsatz is None and r.zeichnung_formatsaetze == {}
+    pfad.write_text(grund + "zeichnung_formatsatz: krampe\nzeichnung_formatsaetze:\n  krampe:\n"
+                    "    A3quer: C:/k/Krampe Blatt1 420x297.slddrt\n", encoding="utf-8")
+    r = lade_rechner(pfad)
+    assert r.zeichnung_formatsatz == "krampe"
+    assert r.zeichnung_formatsaetze == {"krampe": {"A3quer": Path("C:/k/Krampe Blatt1 420x297.slddrt")}}
+    schreibe_rechner(r, pfad)
+    assert lade_rechner(pfad) == r
+    assert "zeichnung_formatsaetze" not in rechner_als_dict(_rechner(tmp_path)) or \
+        rechner_als_dict(_rechner(tmp_path))["zeichnung_formatsaetze"] == {}

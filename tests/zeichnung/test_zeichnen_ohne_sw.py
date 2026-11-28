@@ -2,6 +2,7 @@
 (Review I1, I5)."""
 
 import math
+from pathlib import Path
 
 import pytest
 
@@ -406,7 +407,8 @@ def test_zeichnen_loescht_alten_zeichnungspruefbericht(monkeypatch, tmp_path):
     (ordner / "teil.sldprt").write_bytes(b"x")
     bericht = tmp_path / "s.lauf-1.zeichnung.pruefbericht.json"
     bericht.write_text("{}", encoding="utf-8")
-    rechner = type("R", (), {"zeichnung": {"A3quer": "v"}, "sw_jahr": 2025})()
+    rechner = type("R", (), {"zeichnung": {"A3quer": "v"}, "sw_jahr": 2025, "zeichnung_formatsatz": None,
+                             "zeichnung_formatsaetze": {}})()
     monkeypatch.setattr(z, "lade_spec", lambda p: {"name": "s", "features": []})
     monkeypatch.setattr(z, "pruefe_freigabe", lambda p, s: None)
     monkeypatch.setattr(z, "funktionen_veraltet", lambda p: None)
@@ -553,3 +555,56 @@ def test_radiuszahl_meidet_den_rahmen_der_einzelheit():
     d = ((x - mitte[0]) / math.dist((x, y), mitte), (y - mitte[1]) / math.dist((x, y), mitte))
     anfang = (x - d[0] * laenge / 2, y - d[1] * laenge / 2)
     assert anfang[0] > 360.86 + 1.0, (x, y)                    # die ganze Zahl außerhalb des Rahmens
+
+
+# --- Z1.5 vorgezogen: Formatsatz Krampe ---------------------------------------------------------------------------------
+
+def _r(**kw):
+    from dataclasses import replace
+
+    from swki.konfig import Rechner
+    r = Rechner(sw_jahr=2025, installationsordner=Path("C:/SW"), vorlage_teil=Path("C:/t.prtdot"),
+                vorlage_baugruppe=None, materialdatenbank=None, arbeitsordner=Path("C:/arbeit"),
+                zeichnung={"A4": Path("a4.slddrt"), "A3quer": Path("a3.slddrt")})
+    return replace(r, **kw)
+
+
+def test_formatsatz_waehlen_rueckfall_und_krampe():
+    satz, dateien = z.formatsatz_waehlen(_r())
+    assert satz.name == "sw" and satz.formate == ("A4", "A3quer") and dateien["A4"] == Path("a4.slddrt")
+    k = {"krampe": {"A3quer": Path("k.slddrt")}}
+    satz, dateien = z.formatsatz_waehlen(_r(zeichnung_formatsatz="krampe", zeichnung_formatsaetze=k))
+    assert satz.name == "krampe" and satz.formate == ("A3quer",) and dateien == {"A3quer": Path("k.slddrt")}
+    assert satz.schriftfeld_mm == (180, 63)
+    with pytest.raises(z.ZeichnungFehler) as e:
+        z.formatsatz_waehlen(_r(zeichnung_formatsatz="firma_x"))
+    assert e.value.daten["code"] == "ZEICHNUNG_FORMATSATZ_UNBEKANNT"
+    with pytest.raises(z.ZeichnungFehler) as e:
+        z.formatsatz_waehlen(_r(zeichnung_formatsatz="krampe"))
+    assert e.value.daten["code"] == "ZEICHNUNG_VORLAGE_FEHLT"
+    with pytest.raises(z.ZeichnungFehler):
+        z.formatsatz_waehlen(_r(zeichnung={}))
+
+
+def test_schriftfeld_eigenschaft_fehlt_nie_still():
+    from swki.compiler.eigenschaften import schriftfeld_eigenschaften
+    spec = {"name": "BuchseZ", "eigenschaften": {"Benennung": "Führungsbuchse"},
+            "halbzeug": {"art": "rund", "norm": "EN 10060", "masse": "55"}}
+    voll = schriftfeld_eigenschaften(spec, "28.11.2026")
+    assert z.schriftfeld_eigenschaften_fehlen(voll, spec) == []
+    alt = {"Benennung": "Führungsbuchse", "Material": "1.7131", "Rohmaß": " "}   # Lauf vor Z1.5
+    m = z.schriftfeld_eigenschaften_fehlen(alt, spec)
+    namen = {x.split(":")[1].split(" – ")[0].strip() for x in m}
+    assert all(x.startswith("SCHRIFTFELD_EIGENSCHAFT_FEHLT: ") for x in m)
+    assert {"Allgemeintoleranz", "Bemerkung", "DateCompleted", "Rohmaß", "Halbzeug"} <= namen and "Benennung" not in namen
+
+
+def test_uebergabe_nennt_formatsatz():
+    assert z.uebergabe([], {}, "x", [], "A3quer", (1, 1), 1, formatsatz="krampe")["formatsatz"] == "krampe"
+    assert "formatsatz" not in z.uebergabe([], {}, "x", [])
+
+
+def test_ausschluss_mit_logo():
+    from swki.zeichnung.formatsatz import KRAMPE
+    assert (359, 73, 410, 96) in z._ausschluss("A3quer", KRAMPE)
+    assert (230, 10, 410, 73) in z._ausschluss("A3quer", KRAMPE)

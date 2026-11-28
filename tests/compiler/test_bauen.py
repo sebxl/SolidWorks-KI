@@ -210,3 +210,26 @@ def test_vorbereiten_mit_gleichungen_legt_globale_variablen_an(monkeypatch):
     aufrufe = _vorbereiten_zaehler(monkeypatch)
     bauen_modul.vorbereiten(None, None, {"parameter": {"L": 100}}, "A", True)
     assert aufrufe == [{"L": 100}]
+
+
+def test_vorbereiten_schriftfeld_nur_auf_wunsch_und_spec_gewinnt(monkeypatch):
+    werte = []
+    monkeypatch.setattr(bauen_modul, "setze_eigenschaften", lambda model, w: werte.append(w))
+    spec = {"name": "T", "eigenschaften": {"Benennung": "Platte", "Bemerkung": "eigene"}}
+    bauen_modul.vorbereiten(None, None, spec, "A", False)
+    assert "Allgemeintoleranz" not in werte[-1]   # Normteile: ohne Schriftfeld
+    bauen_modul.vorbereiten(None, None, spec, "A", False, True)
+    w = werte[-1]
+    assert w["Allgemeintoleranz"] == "ISO 2768-1:1989 – m" and w["DateCompleted"]
+    assert w["Bemerkung"] == "eigene" and w["Benennung"] == "Platte" and w["Auftrag"] == "A"
+
+
+def test_baue_teil_dokument_schreibt_schriftfeld(monkeypatch):
+    model, geschlossen, r = _teil_bau_attrappen(monkeypatch)
+    monkeypatch.setattr(bauen_modul, "Kontext", lambda *args, **kw: object())
+    aufrufe = []
+    monkeypatch.setattr(bauen_modul, "vorbereiten", lambda *args: aufrufe.append(args))
+    monkeypatch.setattr(bauen_modul, "baue_features", lambda *args: None)
+    bauen_modul.baue_teil_dokument(None, r, {"toleranzen": {"anker_mm": 0.01}}, {"name": "x"}, Path("x.yaml"), "A",
+                                   Protokoll("A", "x.yaml", 1, 2025))
+    assert aufrufe and aufrufe[0][5] is True

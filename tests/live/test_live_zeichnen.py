@@ -5,12 +5,17 @@ Sammelangaben (Plan 2026-11-27 Task 6). SolidWorks muss laufen, frisch gestartet
 In jedem Fall wird die gespeicherte SLDDRW danach über den Rückleser der Zeichnungsprüfung wieder geöffnet (Stufe-4-
 Befund 27.11.2026: Toleranz und Zusätze am Modellmaß gingen beim Wiederöffnen verloren); Toleranzen und Zusätze müssen
 am Zeichnungsmaß erhalten sein. Die Prüfung der Zeichnung selbst (`swki zeichnung pruefen`) testet
-`test_live_zeichnung_pruefen.py`."""
+`test_live_zeichnung_pruefen.py`.
+
+Z1.5 vorgezogen (Nutzer 28.11.2026 „Ja, in die Felder“): gezeichnet wird mit dem Formatsatz aus config/rechner.yaml
+(Krampe): Sammelangaben in den Feldern des Schriftfelds, kein Band, kein Rauheitsfeld. Der Rückfall auf die
+SW-Standardformate (`sw_rueckfall`, Rechner-Override nur für `swki zeichnen`) bleibt mit der BuchseZ geprüft."""
 
 import hashlib
 import json
 import re
 import shutil
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
@@ -20,11 +25,12 @@ from swki.auftrag import lauf_datei
 from swki.cli import main
 from swki.konfig import lade_rechner, lade_standard
 from swki.spec.freigabe import freigegebene_spec
-from swki.zeichnung.blatt import MASSSTAEBE, SCHRIFTFELD_MM, zeichenfeld
+from swki.zeichnung import formatsatz as fs
+from swki.zeichnung.blatt import MASSSTAEBE, belegt, zeichenfeld
 from swki.zeichnung.massplan import massplan
 from swki.zeichnung.pruefen import (_huelle_plan, _toleranz_ok, _traegt_huelle, _zusatz_ok, angabentext,
                                     masse_umbenennen, meldungscode, normtext, zuordnen)
-from swki.zeichnung.toleranzangaben import sammelangaben
+from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte
 from swki.zeichnung.zuordnung import max_je_ansicht
 from tests.live.test_live_zeichnung_pruefen import _offen
 
@@ -45,11 +51,24 @@ REST_SPANNPLATTE_Z = {
     "LAUF_NICHT_BESTANDEN",      # der Test zeichnet ohne Prüfer-Urteil
 }
 REST_BUCHSE_Z = {"LAUF_NICHT_BESTANDEN"}
+# Z1.5 (Krampe): Schrift eines Felds verkleinert (Protokoll), A4 gewollt → A3 quer genommen (der Satz hat kein A4)
+REST_KRAMPE = {"SCHRIFTFELD_EINGEPASST", "FORMAT_ERSATZ"}
 FAELLE_Z = [
-    # spec, drehteil, erlaubte Codes, mindestens tolerierte Maße / Maße mit Zusatz / Maße mit Ⓔ (Wiederöffnen)
-    pytest.param("spannplatte_z.yaml", False, REST_SPANNPLATTE_Z, 1, 1, 0, id="spannplatte_z"),
-    pytest.param("buchse_z.yaml", True, REST_BUCHSE_Z, 2, 2, 2, id="buchse_z"),
+    # spec, drehteil, erlaubte Codes, mindestens tolerierte Maße / Maße mit Zusatz / Maße mit Ⓔ (Wiederöffnen),
+    # Rückfall auf die SW-Standardformate
+    pytest.param("spannplatte_z.yaml", False, REST_SPANNPLATTE_Z | REST_KRAMPE, 1, 1, 0, False, id="spannplatte_z"),
+    pytest.param("buchse_z.yaml", True, REST_BUCHSE_Z | REST_KRAMPE, 2, 2, 2, False, id="buchse_z"),
+    pytest.param("buchse_z.yaml", True, REST_BUCHSE_Z, 2, 2, 2, True, id="buchse_z_sw_rueckfall"),
 ]
+
+
+@pytest.fixture
+def sw_rueckfall(monkeypatch):
+    """Rechner-Override nur für `swki zeichnen`: ohne Formatsatz, also die SW-Standardformate (Rückfall)."""
+    from swki.zeichnung import zeichnen as zmod
+    r = replace(lade_rechner(), zeichnung_formatsatz=None)
+    monkeypatch.setattr(zmod, "lade_rechner", lambda: r)
+    return r
 
 
 def _lauf(capsys, *argv):
@@ -88,13 +107,13 @@ def _bauen_und_zeichnen(capsys, spec_pfad: Path, ablage: str):
 
 
 def _pruefe_blatt(z) -> None:
-    """Ansichten im Zeichenfeld, nicht im Schriftfeld, nicht übereinander."""
+    """Ansichten im Zeichenfeld, nicht im Schriftfeld oder auf dem Logo (Formatsatz), nicht übereinander."""
     x0, y0, x1, y1 = zeichenfeld(z["format"])
-    schrift = (x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1])
     umrisse = [a["umriss_mm"] for a in z["ansichten"]]
     for u in umrisse:
         assert x0 <= u[0] and u[2] <= x1 and y0 <= u[1] and u[3] <= y1, u
-        assert not _ueberlappt(u, schrift), u
+        for b in belegt(z["format"], fs.satz(z["formatsatz"])):
+            assert not _ueberlappt(u, b), (u, b)
     for a, b in combinations(umrisse, 2):
         assert not _ueberlappt(a, b), (a, b)
 
@@ -149,6 +168,24 @@ def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path) -> 
     return zahl
 
 
+def _pruefe_felder(z, spec_daten) -> None:
+    """Z1.5: jeder Feldwert (`schriftfeld_werte`) steht im PDF im eigenen Feld, nichts ragt aus seinem Feld; kein Band
+    über dem Schriftfeld, kein Rauheitsfeld."""
+    from swki.zeichnung.lesbarkeit import texte
+    zeilen = texte(Path(z["pdf"]))
+    _, y0, x1, _ = zeichenfeld(z["format"])
+    satz = fs.satz(z["formatsatz"])
+    werte = schriftfeld_werte(spec_daten)
+    meldungen = fs.felder_pruefen(zeilen, [("Z-SAM-5", k, v) for k, v in werte.items()], satz, (x1, y0))
+    assert meldungen == [], meldungen
+    je_feld = fs.feldzeilen(zeilen, satz, (x1, y0))
+    assert fs.feldtext(je_feld[satz.feld("DateCompleted")]), "Ausgabedatum leer"
+    assert fs.feldtext(je_feld[satz.feld("Material")]) == spec_daten["material"]
+    text = " ".join(t for t, _ in zeilen)
+    for weg in ("Allgemeintoleranzen ISO 2768", "Alle Flächen ohne", "Kanten ISO 13715 −0,1", "Halbzeug: "):
+        assert weg not in text, weg
+
+
 def _pdf_text(pdf: str) -> str:
     import pymupdf
     with pymupdf.open(pdf) as doc:
@@ -187,7 +224,12 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
     spec_pfad = auftrag / spec
     try:
         bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-STUFE1")  # Stufe-3-Stand für die Durchsicht
-        assert z["format"] in ("A4", "A3quer")
+        assert z["format"] in ("A4", "A3quer") and z["formatsatz"] == lade_rechner().zeichnung_formatsatz
+        if z["formatsatz"] == "krampe":
+            assert z["format"] == "A3quer"
+            _pruefe_felder(z, freigegebene_spec(spec_pfad))
+            assert not [m for m in z["meldungen"] if m.startswith(("SCHRIFTFELD_WERT", "SCHRIFTFELD_UEBERLAUF",
+                                                                    "SCHRIFTFELD_EIGENSCHAFT"))], z["meldungen"]
         assert tuple(int(x) for x in z["massstab"].split(":")) in MASSSTAEBE
         rollen = [a["rolle"] for a in z["ansichten"]]
         assert "haupt" in rollen
@@ -246,22 +288,34 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         # Stufe 4: auch die Zusätze der Stufe 3 („4 × 30,00 (= 120)“, „× 45°“) überleben das Wiederöffnen
         assert _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)["zusatz"] >= 1
         assert _sha(teil) == sha
+        # Z1.5: mit dem Krampe-Schriftfeld besteht das Stufe-3-Teil die Zeichnungsprüfung (Benennung steht im Feld)
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        p = {x["id"]: x for x in b["pruefungen"]}
+        assert p["schriftfeld"]["ok"] is True and p["sammelangaben"]["ok"] is True, b["maengel"]
+        assert b["bestanden"] is True, b["maengel"]
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
 
 
-@pytest.mark.parametrize(("spec", "drehteil", "erlaubt", "min_tol", "min_zusatz", "min_huelle"), FAELLE_Z)
-def test_zeichnen_stufe4(capsys, tmp_path, spec, drehteil, erlaubt, min_tol, min_zusatz, min_huelle):
+@pytest.mark.parametrize(("spec", "drehteil", "erlaubt", "min_tol", "min_zusatz", "min_huelle", "rueckfall"),
+                         FAELLE_Z)
+def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min_tol, min_zusatz, min_huelle,
+                         rueckfall):
     """Stufe 4 (Plan 2026-11-27 Task 6): Anforderungen und Sammelangaben im PDF, erhalten nach dem Wiederöffnen,
-    nur die erlaubten Restmeldungen. Ablage `Z1-STUFE4` (die Stufe-3-PDFs bleiben in `Z1-STUFE1`)."""
+    nur die erlaubten Restmeldungen. Ablage `Z1-STUFE4` (die Stufe-3-PDFs bleiben in `Z1-STUFE1`), der Rückfall auf
+    die SW-Standardformate in `Z1-STUFE4-SW`. Mit Formatsatz (Krampe): Sammelangaben in den Feldern (Z1.5)."""
+    if rueckfall:
+        request.getfixturevalue("sw_rueckfall")
     auftrag = tmp_path / f"SWKI-LIVE-ZEICHNEN-{Path(spec).stem}"  # nie „Z1-STUFE4“: das finally löscht den Auftrag
     auftrag.mkdir()
     spec_pfad = auftrag / spec
     shutil.copy2(REFERENZ / "zeichnung" / spec, spec_pfad)
     offen = _offen()
     try:
-        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-STUFE4")
-        assert z["format"] in ("A4", "A3quer")
+        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-STUFE4-SW" if rueckfall else "Z1-STUFE4")
+        felder = z["formatsatz"] == "krampe"
+        assert z["format"] in ("A4", "A3quer") and (z["formatsatz"] == "sw") is rueckfall
         assert tuple(int(x) for x in z["massstab"].split(":")) in MASSSTAEBE
         meldungen = z["meldungen"]
         fremd = [m for m in meldungen if meldungscode(m) not in erlaubt]
@@ -280,13 +334,20 @@ def test_zeichnen_stufe4(capsys, tmp_path, spec, drehteil, erlaubt, min_tol, min
         text = " ".join(roh.split())
         spec_daten = freigegebene_spec(spec_pfad)
         from swki.zeichnung.toleranzangaben import SAMMEL_RAUHEIT_FELD
-        erwartet = list(sammelangaben({})[:4])  # die vier immer geltenden Sammelzeilen
-        assert erwartet == sammelangaben(spec_daten)[:4]
-        # Behandlung, Halbzeug; Rauheitsfeld (Nutzer 28.11.2026): „Ra 3,2“ im Symbol, „Alle Flächen ohne“ / „andere Angabe“
-        erwartet += sammelangaben(spec_daten)[4:] + list(SAMMEL_RAUHEIT_FELD)
+        if felder:  # Z1.5: Werte in den Feldern des Schriftfelds, kein Band, kein Rauheitsfeld
+            _pruefe_felder(z, spec_daten)
+            erwartet = []
+        else:
+            erwartet = list(sammelangaben({})[:4])  # die vier immer geltenden Sammelzeilen
+            assert erwartet == sammelangaben(spec_daten)[:4]
+            # Behandlung, Halbzeug; Rauheitsfeld (Nutzer 28.11.2026): „Ra 3,2“ im Symbol, „Alle Flächen ohne“ / „andere
+            # Angabe“
+            erwartet += sammelangaben(spec_daten)[4:] + list(SAMMEL_RAUHEIT_FELD)
         assert "Oberflächen ohne Angabe" not in text
         if drehteil:
-            erwartet += ["4 × Ø6 – durch", "TK Ø40", "H7", "k6", "einsatzgehärtet und angelassen (60 ± 2) HRC"]
+            erwartet += ["4 × Ø6 – durch", "TK Ø40", "H7", "k6"]
+            if not felder:
+                erwartet.append("einsatzgehärtet und angelassen (60 ± 2) HRC")
         else:
             # Stiftangabe dreizeilig ohne Strich am Zeilenende (Nachbesserung D), Ⓔ als Hüllsymbol (unten)
             erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C",

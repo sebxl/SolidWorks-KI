@@ -9,14 +9,15 @@ from dataclasses import replace
 from pathlib import Path
 
 from swki.zeichnung.angaben import _enthalten, zahl
-from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, SCHRIFTFELD_MM, zeichenfeld
+from swki.zeichnung import formatsatz as fs
+from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, schriftfeld, zeichenfeld
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
 from swki.zeichnung.massplan import Mass
 from swki.zeichnung.regeln import Regel, regel
 from swki.zeichnung.sammelfeld import sammel_zeilenzahl, sammelband
-from swki.zeichnung.toleranzangaben import (SAMMEL_RAUHEIT, SAMMEL_RAUHEIT_FELD, SAMMEL_RAUHEIT_HINWEIS, Toleranz,
-                                            sammelangaben, toleranztext)
+from swki.zeichnung.toleranzangaben import (KONSTRUKTEUR, SAMMEL_RAUHEIT, SAMMEL_RAUHEIT_FELD, SAMMEL_RAUHEIT_HINWEIS,
+                                            Toleranz, sammelangaben, schriftfeld_soll, toleranztext)
 
 # ISO 5455 (Entscheidung 5): Vorzugsreihe für das Blatt und jede Einzelheit.
 VORZUGSMASSSTAEBE: tuple[str, ...] = ("1:1", "1:2", "1:5", "1:10", "1:20", "1:50", "1:100",
@@ -570,20 +571,21 @@ def _im_band(lage: tuple[float, float], band: tuple[float, float, float, float])
             and band[1] - _LAGE_TOL_MM <= y <= band[3] + _LAGE_TOL_MM)
 
 
-def sammelrauheit_symbole(ist: Ist, spec: dict) -> list[IstAngabe]:
+def sammelrauheit_symbole(ist: Ist, spec: dict, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[IstAngabe]:
     """Rauheitssymbole des Rauheitsfelds (Nutzer 28.11.2026): ohne angehängte Kante, ohne Merkmal, Lage (Spitze) im
     Band über dem Schriftfeld. Sie sind die Sammelrauheit (Z-SAM-7), keine Merkmalsrauheit; ein freies Symbol außerhalb
-    des Bands oder ohne Lage bleibt eine Rauheit ohne Merkmal (Z-TOL-4)."""
+    des Bands oder ohne Lage bleibt eine Rauheit ohne Merkmal (Z-TOL-4). Formatsatz mit Feldern (krampe): kein Band,
+    die Sammelrauheit steht im Feld „Oberfläche (allg.)“ – jedes freie Symbol ist eine Rauheit ohne Merkmal."""
     band = sammelband_der_spec(ist.format_, spec)
-    if band is None:
+    if band is None or satz.sammel_in_feldern:
         return []
     return [a for a in ist.angaben if a.art == "rauheit" and not a.features and a.merkmal is None
             and a.lage is not None and _im_band(a.lage, band)]
 
 
-def ohne_sammelrauheit(ist: Ist, spec: dict) -> Ist:
+def ohne_sammelrauheit(ist: Ist, spec: dict, satz: fs.Formatsatz = fs.SW_STANDARD) -> Ist:
     """Ist ohne die Symbole des Rauheitsfelds (`sammelrauheit_symbole`): Eingabe der Merkmalsprüfung Z-TOL-4."""
-    sammel = {id(a) for a in sammelrauheit_symbole(ist, spec)}
+    sammel = {id(a) for a in sammelrauheit_symbole(ist, spec, satz)}
     return replace(ist, angaben=tuple(a for a in ist.angaben if id(a) not in sammel))
 
 
@@ -638,14 +640,63 @@ def _sammelrauheit(ist: Ist, spec: dict, alle: str, regeln: list[Regel]) -> list
     return maengel
 
 
-def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel]) -> dict:
+def _ecke(format_: str) -> tuple[float, float] | None:
+    """Rechte untere Ecke des Zeichenfelds (Bezug der Felder eines Formatsatzes); None bei unbekanntem Format."""
+    if format_ not in FORMATE:
+        return None
+    _, y0, x1, _ = zeichenfeld(format_)
+    return (x1, y0)
+
+
+_REGEL_AM_ENDE = re.compile(r"\((Z-[A-Z]+-\d+)\)\s*$")
+
+
+def _feld_maengel(meldungen: list[str], regeln: list[Regel]) -> list[dict]:
+    """Meldungen von `formatsatz.felder_pruefen` als Mängel ihrer Regel (in Klammern am Ende), Merkmal = Feld."""
+    aus = []
+    for m in meldungen:
+        rest = m.partition(": ")[2]
+        aus.append(_mangel(regeln, _REGEL_AM_ENDE.search(m).group(1), rest.split(" – ")[0], rest))
+    return aus
+
+
+def _sammel_in_feldern(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Formatsatz,
+                       pdf_texte: list[tuple[str, tuple]] | None) -> dict:
+    """Formatsatz mit Feldern (krampe, Nutzer 28.11.2026 „Ja, in die Felder“): jede Sammelangabe steht im PDF im Feld
+    ihrer Eigenschaft (`toleranzangaben.schriftfeld_soll`, Regel wie im Band), keine Zeile ragt aus ihrem Feld
+    (`formatsatz.felder_pruefen`). Soll aus der Spec, Ist aus dem PDF – nie die Eigenschaft des Teils gegen sich selbst.
+    Z-SAM-3 je Notiz und je Feld. Ohne PDF oder mit unbekanntem Format: nicht geprüft."""
+    ids = tuple(f"Z-SAM-{i}" for i in range(1, 8))
+    maengel = []
+    for a in ist.angaben:
+        n = normtext(a.text) if a.art == "hinweis" else ""
+        if n and (_ISO_2768_K.search(n) or "DIN 7167" in n):
+            maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten: {n}"))
+    ecke = _ecke(ist.format_)
+    if pdf_texte is None or ecke is None:
+        grund = "kein PDF" if pdf_texte is None else f"Format {ist.format_} unbekannt"
+        return _pruefung("sammelangaben", regeln, ids, maengel,
+                         unpruefbar=f"Felder des Schriftfelds ({satz.name}) nicht geprüft – {grund}")
+    soll = [x for x in schriftfeld_soll(spec) if x[0].startswith("Z-SAM")]
+    maengel += _feld_maengel(fs.felder_pruefen(pdf_texte, soll, satz, ecke), regeln)
+    for f, zeilen in fs.feldzeilen(pdf_texte, satz, ecke).items():
+        text = fs.feldtext(zeilen)
+        if text and (_ISO_2768_K.search(text) or "DIN 7167" in text):
+            maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten im Feld {f.beschriftung}: {text}"))
+    return _pruefung("sammelangaben", regeln, ids, maengel)
+
+
+def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Formatsatz = fs.SW_STANDARD,
+                         pdf_texte: list[tuple[str, tuple]] | None = None) -> dict:
     """Jede Zeile von `sammelangaben(spec)` steht (normalisiert) im Text aller Notizen, dazu die Sammelrauheit als
     Rauheitsfeld (Z-SAM-7, `_sammelrauheit`).
     Verboten (Z-SAM-3, je Notiz geprüft, damit „… 2768-1 m“ und eine Folgenotiz „K…“ kein „mK“ ergeben): „2768-…K“ und
     „DIN 7167“. Das Muster erlaubt Leerraum, verschiedene Striche, Jahr und Groß-/Kleinschreibung. Die Lage prüft
     `_sammel_lage` (Gesamtreview c: Ankerpunkt im Band; vorher erfüllte eine Notiz unter dem Blatt die Regeln); die
     Ausdehnung der Zeilen im PDF prüft `swki zeichnen` (SAMMELANGABE_FEHLT, SAMMELANGABE_UEBERLAUF; Mängel über
-    `MELDUNG_REGEL`, Review 4b I3)."""
+    `MELDUNG_REGEL`, Review 4b I3). Formatsatz mit Feldern: `_sammel_in_feldern` (PDF-Text je Feld)."""
+    if satz.sammel_in_feldern:
+        return _sammel_in_feldern(ist, spec, regeln, satz, pdf_texte)
     notizen = [normtext(a.text) for a in ist.angaben if a.art == "hinweis"]
     alle = " ".join(notizen)
     maengel = []
@@ -665,11 +716,60 @@ _PFLICHT = (("sachnummer", "Sachnummer"), ("titel", "Benennung"), ("ersteller", 
             ("ausgabedatum", "Ausgabedatum"), ("dokumentart", "Dokumentart"), ("blatt", "Blatt"))
 
 
-def _schriftfeld_rechteck(format_: str) -> tuple[float, float, float, float] | None:
+def _schriftfeld_rechteck(format_: str, satz: fs.Formatsatz = fs.SW_STANDARD) -> tuple[float, float, float, float] | None:
     if format_ not in FORMATE:
         return None
-    _, y0, x1, _ = zeichenfeld(format_)
-    return (x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1])
+    return schriftfeld(format_, satz)
+
+
+_DATUM = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
+_BLATT = re.compile(r"^\d+\s*/\s*\d+$")
+
+
+def _schriftfeld_felder(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, tuple]] | None,
+                        satz: fs.Formatsatz, spec: dict | None) -> dict:
+    """Pflichtfelder im Firmen-Schriftfeld (krampe): Wert je Feld im PDF (Zelle, ganzer Feldtext). Soll aus der Spec
+    (`schriftfeld_soll`: Benennung, Zeichnungsnummer, Konstrukteur), Ausgabedatum als Datum (Baudatum, Eigenschaft
+    des Teils), Dokumentart und Eigentümer als Aufdruck, Blatt als Zähler „n/m“. „Genehmigt von“ (Eigenschaft
+    `Geprüft von`) bleibt leer (Z-SCH-2). Maßstab wie im Rückfall (Z-SCH-3)."""
+    ids = ("Z-SCH-1", "Z-SCH-2", "Z-SCH-3")
+    maengel, ungeprueft = [], []
+    ecke = _ecke(ist.format_)
+    if pdf_texte is None or ecke is None:
+        ungeprueft.append("kein PDF: Pflichtfelder nicht geprüft" if pdf_texte is None
+                          else f"Format {ist.format_} unbekannt: Pflichtfelder nicht geprüft")
+    else:
+        zeilen = fs.feldzeilen(pdf_texte, satz, ecke)
+
+        def im_feld(bedingung, feld: fs.Feld, bezeichnung: str, soll: str) -> None:
+            ist_text = fs.feldtext(zeilen[feld])
+            if not bedingung(ist_text):
+                wo = f"im Feld steht „{ist_text}“" if ist_text else "das Feld ist leer"
+                maengel.append(_mangel(regeln, "Z-SCH-1", bezeichnung,
+                                       f"Pflichtfeld {bezeichnung} nicht auf dem Blatt: {soll} im Feld "
+                                       f"„{feld.beschriftung}“ erwartet, {wo}"))
+
+        soll = {e: t for r, e, t in schriftfeld_soll(spec or {}) if r == "Z-SCH-1"}
+        for eigenschaft, bezeichnung in (("Zeichnungsnummer", "Sachnummer"), ("Benennung", "Benennung"),
+                                         ("Konstrukteur", "Ersteller")):
+            w = normtext(soll.get(eigenschaft) or (KONSTRUKTEUR if eigenschaft == "Konstrukteur" else ""))
+            im_feld(lambda t, w=w: bool(w) and t == w, satz.feld(eigenschaft), bezeichnung, f"„{w}“")
+        im_feld(lambda t: bool(_DATUM.match(t)), satz.feld("DateCompleted"), "Ausgabedatum", "ein Datum")
+        for f in satz.felder:
+            if f.fest in ("Einzelteilzeichnung", "Krampe Werkzeuge"):
+                bez = "Dokumentart" if f.fest == "Einzelteilzeichnung" else "Eigentümer"
+                im_feld(lambda t, w=f.fest: t == w, f, bez, f"„{f.fest}“")
+        blatt = next(f for f in satz.felder if f.beschriftung == "Blatt")
+        im_feld(lambda t: bool(_BLATT.match(t)), blatt, "Blatt", "der Blattzähler")
+        genehmigt = fs.feldtext(zeilen[satz.feld(fs.KRAMPE_PFLICHT["freigegeben"])])
+        if genehmigt:
+            maengel.append(_mangel(regeln, "Z-SCH-2", "Freigegeben", f"Feld Genehmigt von ist gefüllt: {genehmigt}"))
+    massstab = re.sub(r"\s+", "", ist.massstab or "")
+    if not massstab:
+        maengel.append(_mangel(regeln, "Z-SCH-3", "Maßstab", "Maßstab des Blatts fehlt"))
+    elif massstab not in VORZUGSMASSSTAEBE:
+        maengel.append(_mangel(regeln, "Z-SCH-3", "Maßstab", f"Maßstab {massstab} nicht aus der Vorzugsreihe"))
+    return _pruefung("schriftfeld", regeln, ids, maengel, unpruefbar="; ".join(ungeprueft) or None)
 
 
 def _auf_dem_blatt(werte: list[tuple[str, str, str]], pdf_texte: list[tuple[str, tuple]],
@@ -691,7 +791,8 @@ def _auf_dem_blatt(werte: list[tuple[str, str, str]], pdf_texte: list[tuple[str,
 
 
 def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
-                       pdf_texte: list[tuple[str, tuple]] | None = None) -> dict:
+                       pdf_texte: list[tuple[str, tuple]] | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
+                       spec: dict | None = None) -> dict:
     """Pflichtfelder (Z-SCH-1), „Freigegeben“ leer (Z-SCH-2), Blattmaßstab aus der Vorzugsreihe (Z-SCH-3). Die Werte
     stehen in `ist.eigenschaften` unter den Namen aus `standard["zeichnung"]["schriftfeld"]`. Eigentümer leer ist nur
     ein Hinweis (`ok` None) bis Z1.5. Blatt (Review 4b, M5): den Blattzähler füllt SolidWorks aus dem Blatt selbst
@@ -699,7 +800,10 @@ def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
     sie in den Eigenschaften, ist das Feld nicht geprüft (bis Z1.5, Schriftfeld des Nutzers); ist sie da, aber leer,
     ein Mangel. Gesamtreview (Controller „Z“): eine gesetzte Eigenschaft ist erst ein Pflichtfeld, wenn ihr Wert im
     Schriftfeld des Blatts steht (`pdf_texte`: Zeilen von `lesbarkeit.texte`, `_auf_dem_blatt`; die Vorlage verknüpft
-    nicht jedes Feld) – sonst Z-SCH-1 „nicht auf dem Blatt“; ohne PDF nicht geprüft (Grund)."""
+    nicht jedes Feld) – sonst Z-SCH-1 „nicht auf dem Blatt“; ohne PDF nicht geprüft (Grund). Formatsatz mit Feldern
+    (krampe): `_schriftfeld_felder`."""
+    if satz.sammel_in_feldern:
+        return _schriftfeld_felder(ist, regeln, pdf_texte, satz, spec)
     sf = (standard.get("zeichnung") or {}).get("schriftfeld") or {}
 
     def wert(feld: str) -> str:
@@ -740,12 +844,11 @@ def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
                      unpruefbar="; ".join(ungeprueft) or None)
 
 
-def _ausschluss(format_: str) -> list[tuple]:
-    """Rand, Rahmen und Schriftfeld gehören nicht zur Lesbarkeitsprüfung (wie `zeichnen._ausschluss`)."""
+def _ausschluss(format_: str, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[tuple]:
+    """Rand, Rahmen, Schriftfeld und Logo gehören nicht zur Lesbarkeitsprüfung (wie `zeichnen._ausschluss`)."""
     b, h = FORMATE[format_]
     x0, y0, x1, y1 = zeichenfeld(format_)
-    return [(0, 0, b, y0), (0, y1, b, h), (0, 0, x0, h), (x1, 0, b, h),
-            (x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1])]
+    return [(0, 0, b, y0), (0, y1, b, h), (0, 0, x0, h), (x1, 0, b, h)] + belegt(format_, satz)
 
 
 def rahmen_texte(ist: Ist) -> tuple[str, ...]:
@@ -759,7 +862,8 @@ def rahmen_texte(ist: Ist) -> tuple[str, ...]:
     return tuple(aus)
 
 
-def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = ()) -> dict:
+def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
+                      satz: fs.Formatsatz = fs.SW_STANDARD) -> dict:
     """Z-LES-1 (Hinweis): Befunde der PDF-Prüfung stehen in `maengel`, `ok` ist dann None. Ohne PDF, mit unbekanntem
     Format oder ohne pymupdf ist die Lesbarkeit nicht geprüft (`ok` None, mit Grund). `rahmen_texte` (Task 4b): Texte
     der Toleranzrahmen; ihre Zeilen im PDF gehen als gelegte Rahmen an `pruefe_pdf` (`rahmen=`), sonst gälte jede
@@ -771,7 +875,7 @@ def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahme
         return _pruefung("lesbarkeit", regeln, ids, [], unpruefbar=f"Format {format_} unbekannt: Lesbarkeit nicht geprüft")
     try:
         rahmen = tuple((t, r) for t, r in texte(pdf) if t in set(rahmen_texte)) if rahmen_texte else ()
-        befunde = pruefe_pdf(pdf, _ausschluss(format_), rahmen=rahmen)
+        befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen)
     except ImportError:
         return _pruefung("lesbarkeit", regeln, ids, [], unpruefbar="pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft")
     maengel = []
@@ -808,6 +912,10 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     "FORM_LAGE_NICHT_GESETZT": ("toleranzen", "Z-TOL-5"), "FORM_LAGE_NICHT_UNTERSTUETZT": ("toleranzen", "Z-TOL-5"), "FORM_LAGE_NUR_EINE_INSTANZ": ("toleranzen", "Z-TOL-5"),
     "BEZUG_NICHT_GESETZT": ("toleranzen", "Z-TOL-6"),   # Plan nennt Z-TOL-3; Bezüge sind im Katalog Z-TOL-6
     "SAMMELANGABEN_NICHT_GESETZT": ("sammelangaben", "Z-SAM-1"),
+    # Formatsatz mit Feldern (Z1.5): Wert fehlt im Feld bzw. ragt hinaus – Regel steht am Ende der Meldung
+    # (`_regel_der_meldung`); fehlt eine Eigenschaft im Teil (Lauf vor dem 28.11.2026 gebaut), Z-SCH-1 (Auftrag)
+    "SCHRIFTFELD_WERT_FEHLT": ("sammelangaben", "Z-SAM-1"), "SCHRIFTFELD_UEBERLAUF": ("sammelangaben", "Z-SAM-1"),
+    "SCHRIFTFELD_EIGENSCHAFT_FEHLT": ("schriftfeld", "Z-SCH-1"),
     # Vollständigkeit: Maß bzw. Angabe fehlt oder steht doppelt
     "MASS_NICHT_DAUERHAFT": _VOLL, "MASS_NICHT_GEPLANT": _VOLL, "MASS_NICHT_GESETZT": _VOLL, "MASS_OHNE_ANSICHT": _VOLL,
     "ANGABE_NICHT_GESETZT": _VOLL, "ANGABE_OHNE_ANSICHT": _VOLL, "ANGABE_OHNE_HINWEISLINIE": _VOLL,
@@ -840,6 +948,9 @@ NUR_BERICHT: dict[str, str] = {
     "FUNKTIONEN_VERALTET": "Kopfprüfung (Gesamtreview C1): Tabellenstand von funktionen.yaml ≠ Freigabe; "
                            "`zeichnung_pruefen` setzt bestanden False, `swki zeichnen` bricht ab",
     "PDF_VERWORFEN": "Folge der Kopfprüfung; Lesbarkeit dann nicht geprüft (ok None)",
+    "FORMAT_ERSATZ": "Z1.5: der Formatsatz hat das gewollte Blattformat nicht, das nächstgrößere ist genommen (Hinweis)",
+    "SCHRIFTFELD_EINGEPASST": "Z1.5: Schrift eines Felds verkleinert, damit der Wert ins Feld passt (Protokoll); ob er "
+                              "passt, prüft SCHRIFTFELD_UEBERLAUF",
 }
 _CODE = re.compile(r"^([A-Z][A-Z_]+):")
 _SAMMEL_RAUHEIT_REGEL = ("sammelangaben", "Z-SAM-7")
@@ -851,6 +962,8 @@ def _regel_der_meldung(code: str, meldung: str) -> tuple[str, str]:
     if code in ("SAMMELANGABE_FEHLT", "SAMMELANGABE_UEBERLAUF") and any(
             meldung.partition(": ")[2].startswith("„" + z + "“") for z in SAMMEL_RAUHEIT_FELD):
         return _SAMMEL_RAUHEIT_REGEL
+    if code in ("SCHRIFTFELD_WERT_FEHLT", "SCHRIFTFELD_UEBERLAUF") and (t := _REGEL_AM_ENDE.search(meldung)):
+        return ("schriftfeld" if t.group(1).startswith("Z-SCH") else "sammelangaben"), t.group(1)
     return MELDUNG_REGEL[code]
 
 
@@ -955,16 +1068,19 @@ def _nachtragen(p: dict, regeln: list[Regel], neu: list[dict]) -> None:
 
 
 def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list[Regel], pdf: Path | None = None,
-            meldungen=(), meldungen_soll=()) -> dict:
+            meldungen=(), meldungen_soll=(), formatsatz: str | None = None) -> dict:
     """Alle neun Prüfungen und das Gesamturteil. `bestanden`: keine harte Prüfung mit `ok is False`; Hinweise und
     „nicht prüfbar“ (`ok` None) stehen im Bericht, machen aber nie `ok False`. `meldungen_soll` (aus
     `massplan_meldungen(spec, protokoll)`), `meldungen` (Übergabe von `swki zeichnen`, Kopfprüfung) und die Meldungen
     des Rücklesers (`ist.meldungen`) werden über `MELDUNG_REGEL` Mängel (`soll_luecken`), alle bleiben in `meldungen`.
-    Die Instanzzahl über dem Rahmen kommt aus `anforderungen_setzen.instanzen(spec, merkmal)`."""
+    Die Instanzzahl über dem Rahmen kommt aus `anforderungen_setzen.instanzen(spec, merkmal)`. `formatsatz`: aus der
+    Übergabe von `swki zeichnen` (Z1.5; fehlt er: SW-Standard) – mit Feldern stehen Sammelangaben und Pflichtfelder im
+    Schriftfeld des PDFs."""
     from swki.zeichnung.anforderungen_setzen import instanzen  # spät: das Modul zieht pywin32 nach
 
     anzahl = {m.merkmal: instanzen(spec, m.merkmal) for m in plan if m.quelle == "form_lage"}
-    ohne_sammel = ohne_sammelrauheit(ist, spec)  # Rauheitsfeld: Z-SAM-7, keine Merkmalsrauheit (Nutzer 28.11.2026)
+    satz = fs.satz(formatsatz)
+    ohne_sammel = ohne_sammelrauheit(ist, spec, satz)  # Rauheitsfeld: Z-SAM-7, keine Merkmalsrauheit (Nutzer 28.11.2026)
     pdf_texte = None
     if pdf is not None:
         try:
@@ -973,9 +1089,9 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
             pdf_texte = None
     pruefungen = {p["id"]: p for p in (
         pruefe_vollstaendig(ist, plan, regeln), pruefe_ueberbestimmt(ist, regeln),
-        pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln),
-        pruefe_schriftfeld(ist, standard, regeln, pdf_texte), pruefe_ansichten(ist, regeln),
-        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist)), pruefe_gewinde(ist, plan, regeln),
+        pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
+        pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec), pruefe_ansichten(ist, regeln),
+        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))
     for luecke in soll_luecken(alle):

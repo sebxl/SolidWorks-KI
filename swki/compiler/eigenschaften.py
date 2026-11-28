@@ -65,6 +65,16 @@ def eigenschaften_fuer(spec: dict, auftrag: str) -> dict[str, str]:
     return werte
 
 
+def schriftfeld_eigenschaften(spec: dict, datum: str) -> dict[str, str]:
+    """Felder des Firmen-Schriftfelds (Z1.5, Nutzer 28.11.2026 „Ja, in die Felder“) als Teil-Eigenschaften: Das
+    Krampe-Format verknüpft seine Felder mit `$PRPSHEET`, zeigt also Eigenschaften des Teils in der Ansicht
+    (`swki.zeichnung.toleranzangaben.schriftfeld_werte`). `DateCompleted` (Feld Ausgabedatum) = `datum` des Baus:
+    `swki zeichnen` darf das Teil nicht ändern."""
+    from swki.zeichnung.toleranzangaben import schriftfeld_werte  # ohne pywin32
+
+    return {**schriftfeld_werte(spec), "DateCompleted": datum}
+
+
 def setze_eigenschaften(model, werte: dict[str, str]) -> None:
     verwalter = model.Extension.CustomPropertyManager("")
     for name, wert in werte.items():

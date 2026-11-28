@@ -156,3 +156,49 @@ def test_freiflaechen_mit_sammel_mm():
     from swki.zeichnung.blatt import freiflaechen
     ohne, mit = freiflaechen("A3quer"), freiflaechen("A3quer", sammel_mm=25.0)
     assert mit[0][1] == ohne[0][1] + 25.0 and mit[1] == ohne[1]
+
+
+# --- Z1.5 vorgezogen: Formatsatz Krampe (Schriftfeld 180 × 63, Logo darüber, nur A3 quer) -----------------------------
+
+def _belegt_krampe(format_):
+    from swki.zeichnung.blatt import belegt
+    from swki.zeichnung.formatsatz import KRAMPE
+    return belegt(format_, KRAMPE)
+
+
+def test_krampe_belegt_schriftfeld_und_logo():
+    assert _belegt_krampe("A3quer") == [(230, 10, 410, 73), (359, 73, 410, 96)]
+
+
+def test_krampe_ansichten_nie_auf_schriftfeld_oder_logo():
+    from swki.zeichnung.formatsatz import KRAMPE, satz
+    k = satz("krampe", ("A3quer",))
+    for groessen in ({"haupt": (100, 60), "seite": (60, 60), "drauf": (100, 40)}, {"haupt": (300, 100)},
+                     {"haupt": (170, 200)}, {"haupt": (20, 8), "drauf": (20, 8)},
+                     {"haupt": (224, 144), "seite": (44, 144), "drauf": (224, 44), "einzelheit": (40, 30)}):
+        format_, massstab, plaetze = anordnen(groessen, satz=k)
+        assert format_ == "A3quer"
+        for p in plaetze:
+            for b in _belegt_krampe(format_):
+                assert not _ueberlappt(_rechteck(p), b), (p, b, groessen)
+        _pruefe(format_, plaetze)
+    assert KRAMPE.formate is None
+
+
+def test_krampe_ersatz_nimmt_naechstgroesseres_format_mit_gleichem_massstab():
+    from swki.zeichnung.layout import gewolltes_format
+    from swki.zeichnung.formatsatz import satz
+    g = {"haupt": (20, 8), "drauf": (20, 8)}   # klein: A4 mit Vergrößerung gewollt
+    k = satz("krampe", ("A3quer",))
+    gewollt, m_gewollt = gewolltes_format(g, satz=k)
+    format_, massstab, _ = anordnen(g, satz=k)
+    assert gewollt == "A4" and format_ == "A3quer" and massstab == m_gewollt and massstab[0] > massstab[1]
+    # vollständiger Satz: kein Ersatz
+    assert anordnen(g)[:2] == (gewollt, m_gewollt)
+
+
+def test_ersatz_ohne_passendes_format_bricht_ab():
+    import pytest
+    from swki.zeichnung.formatsatz import satz
+    with pytest.raises(ValueError):
+        anordnen({"haupt": (100, 60)}, satz=satz("krampe", ()))

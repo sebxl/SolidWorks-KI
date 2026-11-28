@@ -218,6 +218,9 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   ungeprüften, mit Meldung) – Blatt, Ansichten nach Maßbedarf, Maße aus dem Maßplan (SLDDRW, PDF, PNG im Laufordner unter
   `zeichnung/`). Die Maße kommen aus der Spec: `bezug` an Lagen entscheidet, von wo bemaßt wird. `meldungen` lesen;
   Bohrungsangaben, Toleranzen, Rauheit, Form/Lage und Sammelangaben setzt es mit (Stufen 3–4). Fertigungszeichnungen nur auf der SolidWorks-Vollversion (Firmenrechner).
+  Firmenformat (Z1.5, `zeichnung_formatsatz: krampe` in config/rechner.yaml): die Sammelangaben stehen in den Feldern
+  des Schriftfelds; die Felder zeigen Eigenschaften des Teils, die `swki bauen` schreibt. Ältere Läufe melden
+  `SCHRIFTFELD_EIGENSCHAFT_FEHLT` – neu bauen, nie das Teil von Hand ändern.
   Prüfen (Z1.4): `swki zeichnung pruefen <spec>` liest die Zeichnung zurück und prüft sie maschinell (`kopf`, `nicht_geprueft`
   lesen); danach ist der Agent `zeichnungspruefer` Pflicht (Prompt: `zeichnungspruefer_auftrag` aus `swki durchlauf --zeichnung`),
   Urteil unverändert nach `protokolle/<spec>.lauf-<n>.zeichnungspruefer.json` (Feld `sha256_slddrw` muss zur Zeichnung passen).

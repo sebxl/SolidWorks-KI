@@ -367,3 +367,16 @@ def test_funktionen_veraltet_ist_kopfmangel(auftrag, monkeypatch):
     assert bericht["bestanden"] is False and bericht["kopf"]["ok"] is False
     assert any(m.startswith("FUNKTIONEN_VERALTET:") for m in bericht["kopf"]["meldungen"])
     assert not any("unbekannte Zeichnungsmeldung" in m["text"] for m in bericht["maengel"])
+
+
+def test_formatsatz_aus_der_uebergabe(auftrag):
+    """Z1.5: die Prüfung nimmt den Formatsatz, mit dem gezeichnet wurde (Übergabe), nicht die aktuelle Konfiguration.
+    Krampe ohne PDF: Felder nicht geprüft – nie still „bestanden“ über ein fehlendes Band."""
+    pfad = auftrag.ordner / "zeichnung" / "zeichnung.json"
+    daten = json.loads(pfad.read_text(encoding="utf-8"))
+    daten["formatsatz"] = "krampe"
+    schreibe_uebergabe(pfad, daten)
+    bericht = zp.zeichnung_pruefen(auftrag.spec_pfad, leser=_ideal_leser(auftrag))
+    p = {x["id"]: x for x in bericht["pruefungen"]}
+    assert p["sammelangaben"]["ok"] is None and "krampe" in p["sammelangaben"]["hinweis"]
+    assert p["schriftfeld"]["ok"] is None

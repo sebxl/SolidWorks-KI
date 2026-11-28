@@ -28,6 +28,10 @@ class Rechner:
     blender: Path | None = None  # blender.exe für Blender-Skripte in Aufträgen (optional)
     dateien: dict[str, Path] = field(default_factory=dict)  # benannte Eingabedateien für Auftragsskripte (optional)
     zeichnung: dict[str, Path] = field(default_factory=dict)  # Blattformate (.slddrt) je Format: A4, A4quer, A3quer
+    # Z1.5 (vorgezogen, Nutzer 28.11.2026): Firmen-Formatsatz (Name aus `swki.zeichnung.formatsatz.SAETZE`) und seine
+    # Blattformate je Format; ohne Angabe gelten die SW-Standardformate aus `zeichnung` (Rückfall)
+    zeichnung_formatsatz: str | None = None
+    zeichnung_formatsaetze: dict[str, dict[str, Path]] = field(default_factory=dict)
 
 
 _PFADFELDER = ("installationsordner", "vorlage_teil", "vorlage_baugruppe", "materialdatenbank", "arbeitsordner",
@@ -54,6 +58,7 @@ def rechner_als_dict(r: Rechner) -> dict:
         d[feld] = str(d[feld]) if d[feld] is not None else None
     d["dateien"] = {k: str(v) for k, v in d["dateien"].items()}
     d["zeichnung"] = {k: str(v) for k, v in d["zeichnung"].items()}
+    d["zeichnung_formatsaetze"] = {s: {k: str(v) for k, v in f.items()} for s, f in d["zeichnung_formatsaetze"].items()}
     return d
 
 
@@ -63,7 +68,7 @@ def schreibe_rechner(r: Rechner, pfad: Path | None = None) -> None:
     with open(pfad, "w", encoding="utf-8") as f:
         f.write("# Rechnerspezifisch – nicht ins Git. Erzeugt von: swki rechner init\n")
         d = rechner_als_dict(r)
-        for leer in ("dateien", "zeichnung"):
+        for leer in ("dateien", "zeichnung", "zeichnung_formatsatz", "zeichnung_formatsaetze"):
             if not d[leer]:
                 del d[leer]
         yaml.safe_dump(d, f, allow_unicode=True, sort_keys=False)
@@ -79,4 +84,6 @@ def lade_rechner(pfad: Path | None = None) -> Rechner:
         d[feld] = Path(d[feld]) if d.get(feld) else None
     d["dateien"] = {k: Path(v) for k, v in (d.get("dateien") or {}).items()}
     d["zeichnung"] = {k: Path(v) for k, v in (d.get("zeichnung") or {}).items()}
+    d["zeichnung_formatsaetze"] = {s: {k: Path(v) for k, v in (f or {}).items()}
+                                   for s, f in (d.get("zeichnung_formatsaetze") or {}).items()}
     return Rechner(**d)

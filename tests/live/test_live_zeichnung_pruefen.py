@@ -25,12 +25,20 @@ API (swki api methode, SW 2025): ISldWorks.OpenDoc6 (6; swOpenDocOptions_Silent 
 (3; swSaveAsOptions_Silent = 1), IAnnotation.Select2 (2) + IModelDocExtension.DeleteSelection2 (1; 0), INote.SetText
 (1), IDisplayDimension.SetText (2; swDimensionTextSuffix = 2), IDimensionTolerance.SetFitValues (2, 2006),
 IDrawingDoc.EditSheet (0), IModelDoc2.ClearSelection2 (1), IModelDoc2.InsertNote (1), IAnnotation.SetPosition2 (3,
-2014), IAnnotation.GetPosition (0), ICustomPropertyManager.Set2 (2, 2014; swCustomInfoSetResult_OK = 0)."""
+2014), IAnnotation.GetPosition (0), ICustomPropertyManager.Set2 (2, 2014; swCustomInfoSetResult_OK = 0).
+
+Z1.5 vorgezogen (Nutzer 28.11.2026 „Ja, in die Felder“): gezeichnet wird mit dem Formatsatz aus config/rechner.yaml
+(Krampe). Die Felder zeigen Eigenschaften des Teils; Benennung und Dokumentart stehen im Schriftfeld, die Lücke
+`Z1_5_SCHRIFTFELD` gilt nur noch im Rückfall auf die SW-Standardformate (`sw_rueckfall`). Damit besteht die Buchse Z,
+die Spannplatte Z hat nur noch Z-TOL-4 (Rauheit an einer von zwei Taschen). Die Fälle mit Band und Rauheitsfeld
+(Sammelnotiz, Rauheitssymbol außerhalb) laufen im Rückfall; das Feld prüft die Zeichnungsprüfung am PDF (Unit-Tests
+`tests/zeichnung/test_pruefen_krampe.py`), die Kopie einer Zeichnung hat kein eigenes PDF."""
 
 import hashlib
 import json
 import shutil
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -45,13 +53,24 @@ from swki.zeichnung.zeichnung_pruefen import zeichnung_pruefen
 
 pytestmark = pytest.mark.sw
 REFERENZ = Path(__file__).parents[1] / "referenz" / "zeichnung"
-FAELLE = [("spannplatte_z.yaml", False), ("buchse_z.yaml", False)]   # Buchse: nur Z1_5_SCHRIFTFELD
+# spec, bestanden, Rückfall auf die SW-Standardformate (dort fehlt der Buchse nur Z1_5_SCHRIFTFELD)
+FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True)]
 # Gesamtreview „Z“: die Vorlage verknüpft BENENNUNG nicht mit der Eigenschaft und zeigt keine Dokumentart (Z1.5)
 Z1_5_SCHRIFTFELD = {("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Dokumentart")}
 OEFFNEN_SCHREIBEN = 1     # swOpenDocOptions_Silent (ohne ReadOnly: die Kopie wird verändert)
 SPEICHERN_STILL = 1       # swSaveAsOptions_Silent
 SUFFIX = 2                # swDimensionTextParts_e.swDimensionTextSuffix
 ANFORDERUNGEN = ("rauheit", "form_lage", "bezug")
+
+
+@pytest.fixture
+def sw_rueckfall(monkeypatch):
+    """Rechner-Override nur für `swki zeichnen`: ohne Formatsatz, also die SW-Standardformate (Rückfall). Die Prüfung
+    nimmt den Formatsatz aus der Übergabe."""
+    from swki.zeichnung import zeichnen as zmod
+    r = replace(lade_rechner(), zeichnung_formatsatz=None)
+    monkeypatch.setattr(zmod, "lade_rechner", lambda: r)
+    return r
 
 
 def _lauf(capsys, *argv):
@@ -82,12 +101,16 @@ def _gezeichnet(capsys, auftrag: Path, spec: str):
     return spec_pfad, lauf, teil, drw, z
 
 
-@pytest.mark.parametrize(("spec", "bestanden"), FAELLE)
-def test_zeichnung_pruefen(capsys, tmp_path, spec, bestanden):
+@pytest.mark.parametrize(("spec", "bestanden", "rueckfall"), FAELLE)
+def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall):
+    if rueckfall:
+        request.getfixturevalue("sw_rueckfall")
     auftrag = tmp_path / f"Z1-STUFE4-{Path(spec).stem}"
     auftrag.mkdir()
     try:
         spec_pfad, lauf, teil, drw, z = _gezeichnet(capsys, auftrag, spec)
+        felder = z["formatsatz"] == "krampe"
+        assert felder is not rueckfall, z["formatsatz"]
         vorher, offen = (_sha(teil), _sha(drw)), _offen()
         code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", lauf)
         assert code == 0, b
@@ -105,9 +128,13 @@ def test_zeichnung_pruefen(capsys, tmp_path, spec, bestanden):
         # Ø an Linearmaßen des Längsschnitts (Präfix <MOD-DIAM>): Hilfslinien lesbar, `verdeckt` bestimmt (Review 4b, M3)
         oe_linear = [m for m in ist["masse"] if m["art"] == "durchmesser" and "<MOD-DIAM>" in m["praefix"]]
         assert all(m["verdeckt"] is False for m in oe_linear), [(m["name"], m["verdeckt"]) for m in oe_linear]
-        # Rauheitsfeld (Nutzer 28.11.2026): genau ein Rauheitssymbol ohne Kante auf dem Blatt, „Ra 3,2“, mit Lage
+        # Rauheitsfeld (Nutzer 28.11.2026): genau ein Rauheitssymbol ohne Kante auf dem Blatt, „Ra 3,2“, mit Lage;
+        # mit Feldern (Z1.5) keins – „Ra 3,2“ steht im Feld „Oberfläche (allg.)“
         sammel = [a for a in ist["angaben"] if a["art"] == "rauheit" and not a["features"]]
-        assert [(a["text"], a["merkmal"], a["lage"] is not None) for a in sammel] == [("Ra 3,2", None, True)], sammel
+        assert [(a["text"], a["merkmal"], a["lage"] is not None) for a in sammel] == (
+            [] if felder else [("Ra 3,2", None, True)]), sammel
+        if felder:  # kein Band: keine Sammelnotiz auf dem Blatt
+            assert not [a for a in ist["angaben"] if a["art"] == "hinweis" and "ISO 2768" in a["text"]], ist["angaben"]
         assert next(p for p in b["pruefungen"] if p["id"] == "sammelangaben")["ok"] is True, b["maengel"]
         # jede andere Rauheit, Form/Lage und jeder Bezug hängt an einer Kante mit Merkmal (Review 4b, I1/I2)
         anf = [a for a in ist["angaben"] if a["art"] in ANFORDERUNGEN and a not in sammel]
@@ -120,25 +147,31 @@ def test_zeichnung_pruefen(capsys, tmp_path, spec, bestanden):
         assert next(p for p in b["pruefungen"] if p["id"] == "ansichten")["ok"] is True
         assert next(p for p in b["pruefungen"] if p["id"] == "ueberbestimmt")["ok"] is True
         # Blatt (Review 4b, M5): der Rückleser erfindet keine Eigenschaft; fehlt sie, ist das Feld nicht geprüft
-        if "Blatt" not in ist["eigenschaften"]:
+        if "Blatt" not in ist["eigenschaften"] and not felder:
             sf = next(p for p in b["pruefungen"] if p["id"] == "schriftfeld")
             assert "Blatt nicht gelesen" in (sf.get("hinweis") or ""), sf
         assert len(ist["masse"]) == z["masse"]["gesetzt"], (len(ist["masse"]), z["masse"])
         uebergabe = set(z["meldungen"])
+        luecke = set() if felder else Z1_5_SCHRIFTFELD
         aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe
                          and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False
-                         and (m["pruefung"], m["regel"], m["merkmal"]) not in Z1_5_SCHRIFTFELD]
+                         and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke]
         assert aus_dem_lesen == [], aus_dem_lesen
         schriftfeld = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"] if m["pruefung"] == "schriftfeld"}
-        assert schriftfeld == Z1_5_SCHRIFTFELD, b["maengel"]
+        assert schriftfeld == luecke, b["maengel"]
         assert all("nicht auf dem Blatt" in m["text"] for m in b["maengel"] if m["pruefung"] == "schriftfeld")
+        if felder:  # Z1.5: Pflichtfelder und Sammelangaben im Feld, am PDF geprüft
+            p = {x["id"]: x for x in b["pruefungen"]}
+            assert p["schriftfeld"]["ok"] is True and p["sammelangaben"]["ok"] is True, b["maengel"]
         if spec == "buchse_z.yaml":
             assert oe_linear, "Längsschnitt der Buchse ohne lineare Ø-Maße"
         assert b["bestanden"] is bestanden, b["maengel"]
-        if spec == "buchse_z.yaml":   # ohne die Lücke des Schriftfelds bestünde die Buchse Z
-            hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
-                    if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
-            assert hart == Z1_5_SCHRIFTFELD, b["maengel"]
+        hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
+                if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
+        if spec == "buchse_z.yaml":   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
+            assert hart == luecke, b["maengel"]
+        else:   # Spannplatte Z: nur die Rauheit an einer von zwei Taschen (offene Nutzerentscheidung)
+            assert {r for _, r, _ in hart} == {"Z-TOL-4"}, b["maengel"]
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
 
@@ -212,12 +245,16 @@ def _neue_maengel(capsys, spec_pfad: Path, lauf: str, kopie: Path, ersetzt=froze
     return sorted((_mangelmenge(bericht) - _mangelmenge(basis)).elements()), bericht
 
 
-def test_negativ_spannplatte_z(capsys, tmp_path):
+@pytest.mark.parametrize("rueckfall", [False, True], ids=["krampe", "sw_rueckfall"])
+def test_negativ_spannplatte_z(capsys, tmp_path, request, rueckfall):
     """Maß löschen (27, k1), Passung H7 → H8 im Bohrungshinweis (st), „ Ⓔ“ an 150 ± 0,02 (st), Notiz „ISO 2768-mK“,
     Benennung leeren. Die Passung der Spannplatte steht nur im Hinweis „2 × Ø8 H7 Ⓔ – 15 tief“ (Plan-Quelle angabe,
     kein Maß mit Passung): seit dem Gesamtreview (I3, bekannt d) ist eine falsche Passung dort Z-TOL-1 an st (Abgleich
     je Merkmal der Hinweislinie); Z-TOL-1 an einem Passmaß belegt `test_negativ_passung_buchse_z`. Die geleerte
-    Benennung ersetzt „nicht auf dem Blatt“ (Original) durch „leer“."""
+    Benennung ersetzt „nicht auf dem Blatt“ (Original) durch „leer“. Mit Krampe-Format (Z1.5) zeigt das Feld die
+    Eigenschaft des Teils: dort entfällt der Teilfall Benennung (die Kopie teilt sich das PDF mit dem Original)."""
+    if rueckfall:
+        request.getfixturevalue("sw_rueckfall")
     auftrag = tmp_path / "Z1-Z14NEG-spannplatte_z"
     auftrag.mkdir()
     try:
@@ -240,23 +277,26 @@ def test_negativ_spannplatte_z(capsys, tmp_path):
             note = doc.InsertNote("ISO 2768-mK")
             assert note is not None, "InsertNote abgelehnt"
             _ruf(note, "GetAnnotation").SetPosition2(0.03, 0.27, 0)
-            cpm = _ruf(doc, "Extension").CustomPropertyManager("")
-            assert cpm.Set2("Benennung", "") == 0, "Benennung nicht geleert"
+            if rueckfall:
+                cpm = _ruf(doc, "Extension").CustomPropertyManager("")
+                assert cpm.Set2("Benennung", "") == 0, "Benennung nicht geleert"
 
         kopie = _veraendere(drw, "negativ", aendern)
-        neu, bericht = _neue_maengel(capsys, spec_pfad, lauf, kopie, {("schriftfeld", "Z-SCH-1", "Benennung")})
+        neu, bericht = _neue_maengel(capsys, spec_pfad, lauf, kopie,
+                                     {("schriftfeld", "Z-SCH-1", "Benennung")} if rueckfall else frozenset())
         assert (_sha(teil), _sha(drw)) == vorher, "das Original (Teil oder Zeichnung) wurde verändert"
         assert bericht["bestanden"] is False
         regeln = Counter((p, r, m) for p, r, m, _ in neu)
         assert regeln == Counter({("vollstaendig", "Z-VOLL-1", "k1"): 1, ("toleranzen", "Z-TOL-1", "st"): 1,
                                   ("toleranzen", "Z-TOL-2", "st"): 1, ("sammelangaben", "Z-SAM-3", "sammelangabe"): 1,
-                                  ("schriftfeld", "Z-SCH-1", "Benennung"): 1}), neu
+                                  **({("schriftfeld", "Z-SCH-1", "Benennung"): 1} if rueckfall else {})}), neu
         text = {(r, m): t for _, r, m, t in neu}
         assert "27" in text[("Z-VOLL-1", "k1")]
         assert "H8" in text[("Z-TOL-1", "st")] and "H7" in text[("Z-TOL-1", "st")]
         assert "150" in text[("Z-TOL-2", "st")]
         assert "2768-mK" in text[("Z-SAM-3", "sammelangabe")]
-        assert "Benennung" in text[("Z-SCH-1", "Benennung")] and "leer" in text[("Z-SCH-1", "Benennung")]
+        if rueckfall:
+            assert "Benennung" in text[("Z-SCH-1", "Benennung")] and "leer" in text[("Z-SCH-1", "Benennung")]
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
 
@@ -289,11 +329,11 @@ def test_negativ_passung_buchse_z(capsys, tmp_path):
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
 
 
-def test_sammelnotiz_ausserhalb_des_blatts(capsys, tmp_path):
+def test_sammelnotiz_ausserhalb_des_blatts(capsys, tmp_path, sw_rueckfall):
     """Fix-Runde 4b, I3 / Gesamtreview (c): Sammelangaben-Notiz der Kopie per `SetPosition2` unter das Blatt. Der
     Rückleser liest die Lage (`IAnnotation.GetPosition`), `pruefe_sammelangaben` prüft den Ankerpunkt gegen das Band
     über dem Schriftfeld: genau ein neuer Mangel Z-SAM-1 (die Notiz beginnt mit der Allgemeintoleranz). Vorher: xfail,
-    nur `swki zeichnen` prüfte die Lage am PDF."""
+    nur `swki zeichnen` prüfte die Lage am PDF. Nur im Rückfall: mit Krampe-Format gibt es kein Band (Z1.5)."""
     auftrag = tmp_path / "Z1-Z14NEG-sammel"
     auftrag.mkdir()
     try:
@@ -318,10 +358,11 @@ def test_sammelnotiz_ausserhalb_des_blatts(capsys, tmp_path):
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
 
 
-def test_rauheitssymbol_ausserhalb_des_felds(capsys, tmp_path):
+def test_rauheitssymbol_ausserhalb_des_felds(capsys, tmp_path, sw_rueckfall):
     """Nutzer 28.11.2026: Das Rauheitssymbol des Rauheitsfelds ist die Sammelrauheit nur im Feld über dem Schriftfeld.
     In der Kopie per `SetPosition2` links oben aufs Blatt gesetzt: genau zwei neue Mängel – die Sammelrauheit fehlt
-    (Z-SAM-7), und das freie Symbol ist eine Rauheit ohne Merkmal (Z-TOL-4)."""
+    (Z-SAM-7), und das freie Symbol ist eine Rauheit ohne Merkmal (Z-TOL-4). Nur im Rückfall: mit Krampe-Format
+    steht die Sammelrauheit im Feld (Z1.5)."""
     auftrag = tmp_path / "Z1-Z14NEG-rauheitsfeld"
     auftrag.mkdir()
     try:

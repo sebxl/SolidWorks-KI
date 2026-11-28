@@ -15,6 +15,9 @@ GetSelectedObjectType3 (2), GetSelectedObject6 (2, 2006), IModelDoc2.InsertNote 
 IAnnotation.GetLeaderCount, GetPosition, SetPosition2 (3, 2014); IDisplayDimension.SetText (2;
 swDimensionTextPrefix = 1, swDimensionTextSuffix = 2); IModelDocExtension.SetUserPreferenceInteger/String (3, 2009).
 Runde E: IView.GetSection (0, 2000) → IDrSection.GetLabel (0, 2000) – Schnittbuchstabe nach Wirkung.
+Z1.5 (Formatsatz mit Feldern, `formatsatz`): IDrawingDoc.EditTemplate (0), EditSheet (0); IView.GetFirstNote (0),
+INote.GetNext (0), PropertyLinkedText (get), GetTextFormat (0), GetExtent (0), GetAnnotation; ITextFormat.CharHeight,
+WidthFactor (get/put); IAnnotation.SetTextFormat (3, 2000); ICustomPropertyManager.Get6 (Teil, nur lesen).
 """
 
 import hashlib
@@ -32,6 +35,7 @@ import win32com.client.dynamic
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.cli import SwkiFehler
 from swki.compiler import sw
+from swki.compiler.eigenschaften import lies_eigenschaften, schriftfeld_eigenschaften
 from swki.compiler.sw import mathutil
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung.messen import oeffne
@@ -45,12 +49,13 @@ from swki.zeichnung.angaben import (HINWEIS_ABSTAENDE_MM, HINWEIS_ABSTAND_QUER_M
 from swki.zeichnung.ansichten import (Ansicht, achsvektor, blickachsen, hinweise, vorzugsansichten,
                                      waehle_ansichten, weitere_rollen)
 from swki.zeichnung.bemassen import EINZELHEIT_MIN, MASSABSTAND_M, bemasse, kurzname, ordne_masse_an, setze_neu
-from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, SCHRIFTFELD_MM, zeichenfeld
+from swki.zeichnung import formatsatz as fs
+from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
-from swki.zeichnung.layout import anordnen, einzelheit_passt
+from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
-from swki.zeichnung.toleranzangaben import sammelangaben
+from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_soll
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
 from swki.zeichnung.zuordnung import max_je_ansicht
 
@@ -302,7 +307,7 @@ def _bezuege(dd) -> tuple[str, list[tuple[float, float]]] | None:
 
 def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[str]]], genutzt: list[str],
                 gruppe: dict[str, str], mitten: set[str], buchstabe: str | None, bereich: dict, meldungen: list[str],
-                sammel_mm: float = 0.0):
+                sammel_mm: float = 0.0, satz: fs.Formatsatz = fs.SW_STANDARD):
     """Einzelheit (Nutzer 18.11.2026: dichte Hauptansicht; „Details werden in der Regel vergrößert“). Je angebotenem
     Merkmal (meiste Maße zuerst): Rechteck um seine sichtbaren Kanten (`_kanten`, auch Unter-Features `<id>_…` und
     Merkmale, die zu ihm zählen, z. B. seine Verrundung); hinein dürfen nur Maße, deren beide Bezüge im Rechteck liegen
@@ -352,7 +357,7 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
         if len(hinein) < EINZELHEIT_MIN:
             meldungen.append(f"EINZELHEIT_NICHT_FUER: {merkmal} – nur {len(hinein)} Maße mit beiden Bezügen im Rahmen")
             continue
-        if not einzelheit_passt({r: _groesse_1zu1(views[r]) for r in genutzt}, groesse, sammel_mm):
+        if not einzelheit_passt({r: _groesse_1zu1(views[r]) for r in genutzt}, groesse, sammel_mm, satz):
             meldungen.append(f"EINZELHEIT_ZU_GROSS: {merkmal} ({groesse[0]:.0f} × {groesse[1]:.0f} mm) passt "
                              "vergrößert nicht aufs Blatt")
             continue
@@ -793,11 +798,11 @@ def _hinweis_einfuegen(drw, view, kante, text: str, kreis: tuple | None = None, 
 
 
 def _hindernisse_fest(mu, views: dict, fest: dict, mittel: dict, format_: str,
-                      band: tuple | None = None) -> list[tuple]:
+                      band: tuple | None = None, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[tuple]:
     """Was sich in der Lesbarkeitsschleife nicht bewegt (Blatt-mm): Kanten aller Ansichten (die Einzelheit als ihr
     Rahmen), Mittellinien, Rahmen der Einzelheit in der Elternansicht, Zeichenfeld, Schriftfeld und das Band der
     Sammelangaben."""
-    kanten, linien = _kanten_und_linien(mu, views, fest, mittel, format_, band)
+    kanten, linien = _kanten_und_linien(mu, views, fest, mittel, format_, band, satz)
     return kanten + linien
 
 
@@ -813,7 +818,8 @@ def _einmal(strecken: list[tuple]) -> list[tuple]:
 
 
 def _kanten_und_linien(mu, views: dict, fest: dict, mittel: dict, format_: str,
-                       band: tuple | None = None) -> tuple[list[tuple], list[tuple]]:
+                       band: tuple | None = None,
+                       satz: fs.Formatsatz = fs.SW_STANDARD) -> tuple[list[tuple], list[tuple]]:
     """(sichtbare Kanten aller Ansichten, je einmal; übrige feste Linien: Rahmen der Einzelheit und in der
     Elternansicht, Mittellinien, Zeichenfeld, Schriftfeld, Band). Für die Anmerkungen sind nur die Kanten „Kante“
     (Runde D, M3); die übrigen Linien sind Hindernis für das Rechteck."""
@@ -829,7 +835,8 @@ def _kanten_und_linien(mu, views: dict, fest: dict, mittel: dict, format_: str,
         linien += _rechteck_strecken(fest["rahmen"])
     x0, y0, x1, y1 = zeichenfeld(format_)
     linien += _rechteck_strecken((x0, y0, x1, y1))
-    linien += _rechteck_strecken((x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1]))
+    for r in belegt(format_, satz):  # Schriftfeld, Logo (Formatsatz krampe)
+        linien += _rechteck_strecken(r)
     if band:
         linien += _rechteck_strecken(band)
     return _einmal(kanten), linien
@@ -1057,8 +1064,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     if veraltet := funktionen_veraltet(spec_pfad):  # Gesamtreview C1: nie mit geänderten Tabellenwerten zeichnen
         raise ZeichnungFehler("FUNKTIONEN_VERALTET", veraltet)
     r, standard = lade_rechner(), lade_standard()
-    if not r.zeichnung:
-        raise ZeichnungFehler("ZEICHNUNG_VORLAGE_FEHLT", "config/rechner.yaml: zeichnung: {A4: …, A3quer: …} fehlt")
+    satz, blattformate = formatsatz_waehlen(r)
     auftrag = auftrag_name(spec_pfad)
     lauf, meldungen = waehle_lauf(spec_pfad, lauf)
     meldungen += hinweise(spec)
@@ -1090,14 +1096,15 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         rauheit_text.CharHeight = _ruf(ext.GetUserPreferenceTextFormat(TEXT_HINWEIS, 0), "CharHeight")
         ext.SetUserPreferenceTextFormat(TEXT_RAUHEIT, 0, rauheit_text)
         ext.SetUserPreferenceInteger(SF_NORM, 0, SF_NORM_1302_2002)  # Spike g: ohne losen Strich, Text im Feld a
-        _blatt(drw, "A3quer", (1, 1), r.zeichnung.get("A3quer") or next(iter(r.zeichnung.values())))
+        _blatt(drw, "A3quer", (1, 1), blattformate.get("A3quer") or next(iter(blattformate.values())))
         mu = mathutil(app)
         bezugsbuchstaben = set(spec.get("bezuege") or {})  # Runde E: der Schnitt heißt nicht wie ein Bezug
         views, schnitt, nicht_erzeugt, schnittbuchstaben = _erzeuge(drw, mu, teil, ansichten, bezugsbuchstaben)
         meldungen += nicht_erzeugt
         protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))
         plan = massplan(spec, protokoll)
-        sammel = sammelhoehe_mm(spec)  # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie)
+        # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) keiner
+        sammel = 0.0 if satz.sammel_in_feldern else sammelhoehe_mm(spec)
         basis = next(a.rolle for a in ansichten if a.modellansicht)
         # Runde D/E: Einzelheit ab Z rückwärts, Schnitt ab A; Bezugsbuchstaben und der Schnittbuchstabe sind vergeben
         buchstabe = einzelheit_buchstabe(0, {m.text for m in plan if m.quelle == "bezug"} | bezugsbuchstaben
@@ -1109,7 +1116,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                       weitere_rollen(spec), lambda rolle: _projektion(drw, views["haupt"], rolle),
                       vorzugsansichten(spec, plan), blickachsen(ansichten, weitere_rollen(spec)),
                       lambda rolle, angebot, genutzt: _einzelheit(drw, mu, views, rolle, angebot, genutzt, gruppe,
-                                                                  mitten, buchstabe, bereich, meldungen, sammel),
+                                                                  mitten, buchstabe, bereich, meldungen, sammel,
+                                                                  satz),
                       {spec["features"][0]["id"]} if spec.get("features") else set(), gruppe)
         meldungen += bem.meldungen
         meldungen += massplan_meldungen(spec, protokoll)
@@ -1119,10 +1127,14 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         groessen = {rolle: _groesse_1zu1(v) for rolle, v in views.items()}
         if "einzelheit" in views:
             groessen["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand ~12 mm, später veraltet
-        format_, massstab, plaetze = anordnen(groessen, sammel)
-        blattformat = r.zeichnung.get(format_)
+        format_, massstab, plaetze = anordnen(groessen, sammel, satz)
+        gewollt = gewolltes_format(groessen, sammel, satz)[0]
+        if gewollt != format_:  # Z1.5: nie still (Krampe-Satz noch ohne A4)
+            meldungen.append(f"FORMAT_ERSATZ: {gewollt} → {format_} (Formatsatz {satz.name} hat kein {gewollt})")
+        blattformat = blattformate.get(format_)
         if blattformat is None:
-            raise ZeichnungFehler("ZEICHNUNG_VORLAGE_FEHLT", f"config/rechner.yaml: zeichnung.{format_} fehlt")
+            raise ZeichnungFehler("ZEICHNUNG_VORLAGE_FEHLT", f"config/rechner.yaml: Blattformat {format_} fehlt "
+                                                             f"(Formatsatz {satz.name})")
         _blatt(drw, format_, massstab, blattformat)
         eigen = {p.rolle: p.massstab for p in plaetze if p.massstab}
         for rolle, v in views.items():  # Ansichten folgen sonst ihrem automatischen Maßstab (Live Z1.3: Platte zu groß)
@@ -1164,15 +1176,20 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                             {h.merkmal: [h.kreis[0]] for h in notizen},
                                             {m.merkmal: anf.instanzen(spec, m.merkmal) for m in plan})
         zeilen_sammel = sammelangaben(spec)
-        band = anf.sammelband(format_, sammel)
-        s_meld = anf.sammelangaben_setzen(drw, zeilen_sammel, format_, sammel)
-        meldungen += s_meld
+        if satz.sammel_in_feldern:  # Z1.5: die Felder zeigen Eigenschaften des Teils – nur lesen, nie schreiben
+            band = None
+            meldungen += schriftfeld_eigenschaften_fehlen(lies_eigenschaften(model), spec)
+        else:
+            band = anf.sammelband(format_, sammel)
+            meldungen += anf.sammelangaben_setzen(drw, zeilen_sammel, format_, sammel)
         eigenschaften = _eigenschaften(drw, spec, format_, massstab)
         _ruf(drw, "EditRebuild3")
         zeichnung, pdf = ausgabe / f"{zeichnungsname(spec)}.slddrw", ausgabe / f"{zeichnungsname(spec)}.pdf"
         _speichern(ext, zeichnung)  # zuerst: das Schriftfeld zeigt den Dateinamen (sonst „Zeichn1“ im PDF)
+        if satz.sammel_in_feldern:
+            meldungen += _schriftfeld_einpassen(drw, format_, satz)
         rahmen = _radius_rahmen(fest, bereich.get("eltern"))
-        anm_kanten, anm_linien = _kanten_und_linien(mu, views, fest, mittel, format_, band)
+        anm_kanten, anm_linien = _kanten_und_linien(mu, views, fest, mittel, format_, band, satz)
         statisch, angaben_meld = anm_kanten + anm_linien, []
 
         fremde: list[tuple] = []  # Textrechtecke des letzten PDFs außer Hinweisen und Anmerkungen (Live 28.11.: Rahmen
@@ -1197,8 +1214,9 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         meldungen += _lesbar_anlegen(drw, ext, views, pdf, format_, fest, nach_reihen,
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
-                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde)
-        meldungen += angaben_meld + _sammel_im_pdf(pdf, zeilen_sammel, band)
+                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz)
+        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz) if satz.sammel_in_feldern
+                                     else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
         if anmerkungen:  # Nachbesserung C: was nach der letzten Runde noch kreuzt, steht in den Meldungen
             meldungen += _anmerkungen_kreuzen(views, notizen, anmerkungen, anm_kanten, pdf, anm_linien)
@@ -1217,9 +1235,9 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     uebergabe_pfad = schreibe_uebergabe(  # Eingabe für Z1.4 (Design §8.1)
         ausgabe / "zeichnung.json",
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
-                  namen))
+                  namen, satz.name))
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
-    return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_,
+    return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,
             "eigenschaften": eigenschaften, "meldungen": meldungen,
             "masse": masse, "uebergabe": str(uebergabe_pfad),
@@ -1238,6 +1256,92 @@ def _sammel_im_pdf(pdf: Path, zeilen: list[str], band: tuple) -> list[str]:
     return anf.sammel_pruefen(pdf_texte, zeilen, band)
 
 
+def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:
+    """Formatsatz und Blattformate aus config/rechner.yaml: `zeichnung_formatsatz` (Z1.5, z. B. krampe) mit
+    `zeichnung_formatsaetze.<name>`, sonst die SW-Standardformate `zeichnung` (Rückfall)."""
+    name = r.zeichnung_formatsatz
+    if name:
+        if name not in fs.SAETZE:
+            raise ZeichnungFehler("ZEICHNUNG_FORMATSATZ_UNBEKANNT",
+                                  f"config/rechner.yaml: zeichnung_formatsatz {name} – bekannt: {sorted(fs.SAETZE)}")
+        dateien = r.zeichnung_formatsaetze.get(name) or {}
+        if not dateien:
+            raise ZeichnungFehler("ZEICHNUNG_VORLAGE_FEHLT", f"config/rechner.yaml: zeichnung_formatsaetze.{name} fehlt")
+    else:
+        dateien = r.zeichnung
+        if not dateien:
+            raise ZeichnungFehler("ZEICHNUNG_VORLAGE_FEHLT", "config/rechner.yaml: zeichnung: {A4: …, A3quer: …} fehlt")
+    return fs.satz(name, tuple(dateien)), dict(dateien)
+
+
+def schriftfeld_eigenschaften_fehlen(teil: dict[str, str], spec: dict) -> list[str]:
+    """Z1.5: die Felder des Firmen-Schriftfelds zeigen Eigenschaften des Teils (`swki bauen` schreibt sie). Fehlt eine
+    (Lauf vor dem 28.11.2026 gebaut) oder ist sie leer: Meldung SCHRIFTFELD_EIGENSCHAFT_FEHLT (Z-SCH-1), nie still leer.
+    `swki zeichnen` ändert das Teil nicht."""
+    return [f"SCHRIFTFELD_EIGENSCHAFT_FEHLT: {name} – nicht im Teil (Lauf vor Z1.5 gebaut? neu bauen)"
+            for name in schriftfeld_eigenschaften(spec, "") if not str(teil.get(name) or "").strip()]
+
+
+def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> list[str]:
+    """`formatsatz.felder_pruefen` am PDF: Pflicht- und Sammelwerte (`schriftfeld_soll`) je in ihrem Feld, nichts ragt
+    hinaus. Ohne pymupdf: SCHRIFTFELD_WERT_FEHLT „ungeprüft“."""
+    try:
+        pdf_texte = texte(pdf)
+    except ImportError:
+        return ["SCHRIFTFELD_WERT_FEHLT: Felder im PDF ungeprüft – pymupdf fehlt (Extra pdf) (Z-SAM-1)"]
+    _, y0, x1, _ = zeichenfeld(format_)
+    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec), satz, (x1, y0))
+
+
+def _feldnotizen(drw, satz: fs.Formatsatz) -> list[tuple[fs.Feld, object]]:
+    """Notizen des Blattformats (`EditTemplate`), die ein Feld des Satzes zeigen: Feld über die Eigenschaft in
+    `PropertyLinkedText` („$PRPSHEET:"Härtetiefe"“). Vorher und danach `EditSheet`-Zustand beachten."""
+    aus = []
+    v = _ruf(drw, "GetFirstView")
+    note = _ruf(v, "GetFirstNote") if v is not None else None
+    while note is not None:
+        link = str(note.PropertyLinkedText or "")
+        f = next((f for f in satz.felder if f.eigenschaft and f'"{f.eigenschaft}"' in link), None)
+        if f is not None:
+            aus.append((f, note))
+        note = _ruf(note, "GetNext")
+    return aus
+
+
+def _schriftfeld_einpassen(drw, format_: str, satz: fs.Formatsatz) -> list[str]:
+    """Feldwerte, die breiter als ihr Feld sind (Live 28.11.: Bemerkung 91 mm im 70-mm-Feld, Härtetiefe 53 mm im
+    30-mm-Feld), bekommen in dieser Zeichnung eine kleinere Schrift (`formatsatz.einpassen`: Höhe bis 1,8 mm, dann
+    Breitenfaktor bis 0,7); die .slddrt bleibt unverändert. Breite aus `INote.GetExtent` vor der Änderung (Sonde 28.11.:
+    stimmt mit dem PDF überein; danach hinkt sie nach – das PDF schneidet dagegen Text jenseits der Blattkante ab, die
+    Bemerkung maß dort 80 statt 91 mm). Meldet SCHRIFTFELD_EINGEPASST je Feld; was danach noch übersteht, meldet
+    `_felder_im_pdf` (SCHRIFTFELD_UEBERLAUF)."""
+    _, y0, x1, _ = zeichenfeld(format_)
+    meldungen = []
+    _ruf(drw, "EditTemplate")
+    try:
+        for f, note in _feldnotizen(drw, satz):
+            ausdehnung = [v * 1000 for v in list(_ruf(note, "GetExtent") or ())]
+            if len(ausdehnung) < 6 or ausdehnung[3] - ausdehnung[0] <= 0.1:
+                continue
+            links, breite = ausdehnung[0], ausdehnung[3] - ausdehnung[0]
+            verfuegbar = fs.absolut(f.zelle, (x1, y0))[2] - fs.LUFT_MM - links
+            tf = _ruf(note, "GetTextFormat")
+            h, wf = tf.CharHeight * 1000, tf.WidthFactor
+            h_neu, wf_neu, _ = fs.einpassen(breite, h, wf, verfuegbar)
+            if (round(h_neu, 2), round(wf_neu, 2)) == (round(h, 2), round(wf, 2)):
+                continue
+            tf.CharHeight, tf.WidthFactor = h_neu / 1000, wf_neu
+            _ruf(note, "GetAnnotation").SetTextFormat(0, False, tf)
+            meldungen.append(f"SCHRIFTFELD_EINGEPASST: {f.eigenschaft} – Schrift {zahl_mm(round(h, 2))} → "
+                             f"{zahl_mm(round(h_neu, 2))} mm" + (f", Breite {zahl_mm(round(wf_neu, 2))}" if wf_neu != wf
+                                                                  else "") + f" ({zahl_mm(round(breite, 1))} mm Text, "
+                             f"{zahl_mm(round(verfuegbar, 1))} mm Feld)")
+    finally:
+        _ruf(drw, "EditSheet")
+    _ruf(drw, "EditRebuild3")
+    return meldungen
+
+
 def sammelhoehe_mm(spec: dict) -> float:
     """Höhe der Sammelangaben über dem Schriftfeld: eine Zeile je Zeile des Sammelhinweises (umgebrochen, mit dem
     Rauheitsfeld daneben, `sammelfeld.sammel_zeilenzahl`)."""
@@ -1254,10 +1358,13 @@ def schreibe_uebergabe(pfad: Path, daten: dict) -> Path:
 
 def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: list[str], format_: str | None = None,
               massstab: tuple[int, int] | None = None, lauf: int | None = None,
-              ansichten: dict[str, str] | None = None, namen: dict[str, str] | None = None) -> dict:
+              ansichten: dict[str, str] | None = None, namen: dict[str, str] | None = None,
+              formatsatz: str | None = None) -> dict:
     """Übergabe an die Zeichnungsprüfung Z1.4 (Design §8.1), reine Funktion: Maßplan (Toleranz und FormLage als dict),
     was gesetzt wurde, SHA-256 der .slddrw und die Meldungen. `namen` (Stufe 4): Modellmaß → Zeichnungsmaß, das es
-    ersetzt (`anforderungen_setzen.dauerhaft_machen`). Das JSON schreibt `zeichnen` als `zeichnung/zeichnung.json`."""
+    ersetzt (`anforderungen_setzen.dauerhaft_machen`). `formatsatz` (Z1.5): Name des Formatsatzes, mit dem gezeichnet
+    wurde – die Prüfung liest ihn hier, nicht aus der aktuellen config/rechner.yaml. Das JSON schreibt `zeichnen` als
+    `zeichnung/zeichnung.json`."""
     daten = {"schema": 1, "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}" if massstab else None,
              "lauf": lauf, "plan": [asdict(m) for m in plan], "gesetzt": gesetzt, "sha256_slddrw": sha_zeichnung,
              "meldungen": list(meldungen)}
@@ -1265,6 +1372,8 @@ def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: li
         daten["ansichten"] = dict(ansichten)
     if namen is not None:
         daten["zeichnungsmasse"] = dict(namen)
+    if formatsatz is not None:
+        daten["formatsatz"] = formatsatz
     return daten
 
 
@@ -1274,12 +1383,11 @@ def _speichern(ext, ziel: Path) -> None:
         raise ZeichnungFehler("ZEICHNUNG_SPEICHERN", f"SaveAs {ziel.name}: Fehler {f.value}")
 
 
-def _ausschluss(format_: str) -> list[tuple]:
-    """Rand, Rahmen und Schriftfeld gehören nicht zur Lesbarkeitsprüfung der Ansichten."""
+def _ausschluss(format_: str, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[tuple]:
+    """Rand, Rahmen, Schriftfeld und Logo gehören nicht zur Lesbarkeitsprüfung der Ansichten."""
     b, h = FORMATE[format_]
     x0, y0, x1, y1 = zeichenfeld(format_)
-    return [(0, 0, b, y0), (0, y1, b, h), (0, 0, x0, h), (x1, 0, b, h),
-            (x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1])]
+    return [(0, 0, b, y0), (0, y1, b, h), (0, 0, x0, h), (x1, 0, b, h)] + belegt(format_, satz)
 
 
 LINEAR = (2, 11, 12)  # swDimensionType_e: swLinearDimension, swHorLinearDimension, swVertLinearDimension
@@ -1337,7 +1445,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
                     nach_reihen: Callable[[], None] | None = None,
                     kennbuchstabe: tuple[str, Callable[[], bool]] | None = None, runden: int = 3,
                     hinweise: list | None = None, band: tuple | None = None,
-                    fremde_texte: list | None = None) -> list[str]:
+                    fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[str]:
     """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
@@ -1357,7 +1465,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         pruefen = True
     vorlauf: dict[tuple, float] = {}
     x0, y0, x1, _ = zeichenfeld(format_)
-    sperren = [(x1 - SCHRIFTFELD_MM[0], y0, x1, y0 + SCHRIFTFELD_MM[1])] + ([band] if band else [])
+    sperren = belegt(format_, satz) + ([band] if band else [])
 
     def anlegen_und_pruefen():
         platz = _reihen_anlegen(views, vorlauf, fest)
@@ -1369,7 +1477,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
             return platz, None
         rahmen = tuple((h.zeilen[0], h.rechteck()) for h in hinweise or []
                        if getattr(h, "art", "") == "form_lage" and h.rechteck())
-        befunde = pruefe_pdf(pdf, _ausschluss(format_), rahmen=rahmen) + ausserhalb(
+        befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen) + ausserhalb(
             [(f"{s[0]}/{s[1]}{s[2]}", x, y, laenge, s[1]) for s, (x, y), laenge in platz], zeichenfeld(format_),
             sperren)
         for h in hinweise or []:  # pruefe_pdf übergeht Rand und Schriftfeld

@@ -541,3 +541,17 @@ def test_r2_ergebnis_traegt_feste_grenzen():
     t = _teil(_ist_teil())
     assert t["vollstaendig"] is True and any("Skizzengeometrie" in g and "Endbedingung" in g for g in t["grenzen"])
     assert abgleich.ungeprueft_teil("x")["grenzen"] == t["grenzen"]
+
+
+def test_9b_schriftfeld_eigenschaften_sind_nicht_neu_und_fehlen_nicht():
+    """Z1.5: `swki bauen` schreibt die Felder des Firmen-Schriftfelds ins Teil. Ältere Läufe haben sie nicht (fehlen
+    nicht); vorhanden zählen sie nicht als neu, eine Handänderung bleibt eine Änderung."""
+    from swki.compiler.eigenschaften import eigenschaften_fuer, schriftfeld_eigenschaften
+
+    ist = _ist_teil()
+    ist["eigenschaften"]["datei"] = dict(eigenschaften_fuer(SPEC_TEIL, "A"))
+    assert _teil(ist)["eigenschaften"] == {"geaendert": [], "fehlen": [], "neu": []}
+    ist["eigenschaften"]["datei"].update(schriftfeld_eigenschaften(SPEC_TEIL, "01.01.2026"))
+    assert _teil(ist)["eigenschaften"] == {"geaendert": [], "fehlen": [], "neu": []}
+    ist["eigenschaften"]["datei"]["Allgemeintoleranz"] = "ISO 2768-1 – f"
+    assert [g["name"] for g in _teil(ist)["eigenschaften"]["geaendert"]] == ["Allgemeintoleranz"]

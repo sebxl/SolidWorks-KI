@@ -13,10 +13,15 @@ SAMMEL_RAUHEIT = "Ra 3,2"
 SAMMEL_RAUHEIT_HINWEIS_ZEILEN = ("Alle Flächen ohne", "andere Angabe")
 SAMMEL_RAUHEIT_HINWEIS = " ".join(SAMMEL_RAUHEIT_HINWEIS_ZEILEN)
 SAMMEL_RAUHEIT_FELD = (SAMMEL_RAUHEIT,) + SAMMEL_RAUHEIT_HINWEIS_ZEILEN   # Textzeilen des Felds im PDF
-_ALLGEMEINTOLERANZ = "Allgemeintoleranzen ISO 2768-1:1989 – m"
+ALLGEMEINTOLERANZ = "ISO 2768-1:1989 – m"     # Feld „Allgemeintoleranz“ (Formatsatz krampe)
+KANTEN = "−0,1 … −0,3"                       # Feld „Werkstückkanten ISO 13715“
+_ALLGEMEINTOLERANZ = f"Allgemeintoleranzen {ALLGEMEINTOLERANZ}"
 _TOLERIERUNG = "Tolerierung ISO 8015:2011"
-_KANTEN = "Kanten ISO 13715 −0,1 … −0,3"
+_KANTEN = f"Kanten ISO 13715 {KANTEN}"
 _MASSGEBEND = "Maßgebend ist die Zeichnung"
+KONSTRUKTEUR = "swki"                        # Feld „Erstellt durch“ (Teil-Eigenschaft `Konstrukteur`)
+# Arten der Oberflächenbehandlung (Feld „Oberflächenbehandlung“); die übrigen sind Wärmebehandlungen
+_OBERFLAECHE = ("eloxieren", "hartanodisieren", "verzinken", "bruenieren", "beschichten")
 
 # Codes aus der Symboldatei `C:\ProgramData\SOLIDWORKS\SOLIDWORKS <Jahr>\lang\german\gtol.sym`, Abschnitt #IGTOL
 # („ISO-Form- und Lagetoleranzen“; Task 5, 27.11.: „<IGTOL-PARALLEL>“ erschien im Rahmen nicht; die Datei kennt PARA,
@@ -193,3 +198,64 @@ def sammelangaben(spec: dict) -> list[str]:
     if "halbzeug" in spec:
         zeilen.append(halbzeugtext(spec["halbzeug"]))
     return zeilen
+
+
+# --- Felder des Firmen-Schriftfelds (Z1.5 vorgezogen, Nutzer 28.11.2026 „Ja, in die Felder“) ---------------------------
+
+
+def behandlung_felder(b: dict) -> dict[str, str]:
+    """Eine Behandlung auf die Felder Wärmebehandlung bzw. Oberflächenbehandlung (Art, Zustand, Schicht), Härte (samt
+    Kernhärte) und Härtetiefe. Zusammen dieselben Wörter wie `behandlungstext` (Test)."""
+    art = _ART_WORT[b["art"]]
+    if b.get("zustand") == "vor_schleifen":
+        art += " (vor dem Schleifen)"
+    if "schicht" in b:
+        art += f", {b['schicht']['norm']} {b['schicht']['bezeichnung']}"
+    aus = {"Oberflächenbehandlung" if b["art"] in _OBERFLAECHE else "Wärmebehandlung": art}
+    haerte = [_haerte(b["haerte"])] if "haerte" in b else []
+    if "kernhaerte" in b:
+        haerte.append("Kern " + _haerte(b["kernhaerte"]))
+    if haerte:
+        aus["Härte"] = ", ".join(haerte)
+    if "tiefe" in b:
+        t = b["tiefe"]
+        mass = zahl(t["wert"]) if "plus" not in t and "minus" not in t else f"({_abmass(t['wert'], t.get('plus'), t.get('minus'))})"
+        aus["Härtetiefe"] = f"{t['art']} = {mass} mm" + (f" ({t['grenzhaerte']})" if "grenzhaerte" in t else "")
+    return aus
+
+
+def halbzeug_felder(h: dict) -> dict[str, str]:
+    """Halbzeug auf zwei Felder: Art, Norm und Lieferzustand ins Feld Halbzeug, Abmessungen und ihre Toleranz ins Feld
+    Rohmaß (Rundstab: Ø vor dem Durchmesser, EN 10060 bezeichnet ihn mit der bloßen Zahl)."""
+    halbzeug = f"{h['art'].capitalize()} {h['norm']}" + (f", {h['zustand']}" if "zustand" in h else "")
+    masse = h["masse"].replace(" x ", " × ")
+    if h["art"] == "rund" and not masse.startswith("Ø"):
+        masse = "Ø" + masse
+    return {"Halbzeug": halbzeug, "Rohmaß": masse + (f" {h['toleranz']}" if "toleranz" in h else "")}
+
+
+def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
+    """(Regel, Teil-Eigenschaft, Text) für das Firmen-Schriftfeld: Pflichtfelder (Z-SCH-1) und die Sammelangaben in
+    der Reihenfolge des Bands (Z-SAM-1, -2, -6, -4, Sammelrauheit Z-SAM-7, Behandlung und Halbzeug Z-SAM-5). Tolerierung
+    und „Maßgebend“ haben kein eigenes Feld: sie stehen in der Bemerkung."""
+    eig = spec.get("eigenschaften") or {}
+    soll = [("Z-SCH-1", "Benennung", eig.get("Benennung", spec.get("name", ""))),
+            ("Z-SCH-1", "Zeichnungsnummer", eig.get("Zeichnungsnummer", spec.get("name", ""))),
+            ("Z-SCH-1", "Konstrukteur", KONSTRUKTEUR),
+            ("Z-SAM-1", "Allgemeintoleranz", ALLGEMEINTOLERANZ), ("Z-SAM-2", "Bemerkung", _TOLERIERUNG),
+            ("Z-SAM-6", "Werkstückkanten", KANTEN), ("Z-SAM-4", "Bemerkung", _MASSGEBEND),
+            ("Z-SAM-7", "Oberflächengüte", SAMMEL_RAUHEIT)]
+    for b in spec.get("behandlung", []):
+        soll += [("Z-SAM-5", k, v) for k, v in behandlung_felder(b).items()]
+    if "halbzeug" in spec:
+        soll += [("Z-SAM-5", k, v) for k, v in halbzeug_felder(spec["halbzeug"]).items()]
+    return soll
+
+
+def schriftfeld_werte(spec: dict) -> dict[str, str]:
+    """Teil-Eigenschaften für das Firmen-Schriftfeld (`swki bauen` schreibt sie ins Teil, `$PRPSHEET` zeigt sie): je
+    Eigenschaft die Texte aus `schriftfeld_soll`, mehrere mit „; “ (Bemerkung, zwei Behandlungen)."""
+    werte: dict[str, list[str]] = {}
+    for _, eigenschaft, text in schriftfeld_soll(spec):
+        werte.setdefault(eigenschaft, []).append(text)
+    return {k: "; ".join(v) for k, v in werte.items()}
