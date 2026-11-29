@@ -324,7 +324,10 @@ def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -
     """Ein Modellmaß als Zeichnungsmaß an denselben Bezugspunkten neu setzen. Liefert (neues Anzeigemaß, '') oder
     (None, Grund); das Modellmaß wird nur gelöscht, wenn das neue denselben Wert misst, an denselben Bezugspunkten
     ansetzt (`bezuege_abweichung`, Runde D I2) und das Löschen wirkt. Jedes
-    Löschen wird nach Wirkung geprüft; ein stehengebliebenes Maß steht im Grund."""
+    Löschen wird nach Wirkung geprüft; ein stehengebliebenes Maß steht im Grund.
+    Misst `AddDimension2` zwischen zwei Kreisen nicht den Wert (versetzte Bohrungen eines Lochbilds: es misst schräg,
+    live 29.11.2026 45,37 statt 10,5), wird es gelöscht und das Maß in der Richtung des Modellmaßes gesetzt
+    (`AddHorizontalDimension2`/`AddVerticalDimension2`, „h“: Maßlinie waagrecht)."""
     if _ruf(dd, "Type2") in RUND:
         return _ersetze_rund(drw, mu, view, dd, kanten)
     b = hilfslinien(dd)
@@ -354,6 +357,18 @@ def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -
     if neu is None:
         return None, "AddDimension2 abgelehnt"
     w = wert_mm(neu)
+    if alt is not None and (w is None or abs(w - alt) > WERT_TOL_MM) and all(k.kreis for k in gewaehlt):
+        if not _loesche_gezaehlt(drw, view, neu):
+            return None, (f"neues Maß misst {w if w is None else round(w, 3)} statt {round(alt, 3)}; neues Maß nicht "
+                          "gelöscht, steht doppelt")
+        if not (waehle_punkt(drw, view, gewaehlt[0], False) and waehle_punkt(drw, view, gewaehlt[1], True)):
+            drw.ClearSelection2(True)
+            return None, "Kanten nicht auswählbar"
+        neu = (drw.AddHorizontalDimension2 if richtung == "h" else drw.AddVerticalDimension2)(x, y, 0)
+        drw.ClearSelection2(True)
+        if neu is None:
+            return None, f"{'AddHorizontalDimension2' if richtung == 'h' else 'AddVerticalDimension2'} abgelehnt"
+        w = wert_mm(neu)
     if alt is None or w is None or abs(w - alt) > WERT_TOL_MM:
         grund = f"neues Maß misst {w if w is None else round(w, 3)} statt {alt if alt is None else round(alt, 3)}"
     else:

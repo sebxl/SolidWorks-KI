@@ -127,7 +127,17 @@ def hinweisband(format_: str, satz: Formatsatz, zeilen: list[str]) -> tuple[floa
     _, y0, x1, _ = zeichenfeld(format_)
     sb, sh = satz.schriftfeld_mm
     rechts = absolut(satz.logo, (x1, y0))[0] if satz.logo else x1
-    return (x1 - sb, y0 + sh, rechts, y0 + sh + len(hinweis_zeilen(zeilen, satz)) * ZEILE_MM)
+    return (x1 - sb, y0 + sh, rechts, y0 + sh + hinweisband_hoehe(len(zeilen)))
+
+
+HINWEIS_ERSTE_ZEILE_MM = 6.0   # PDF-Rechteck der ersten Zeile bei 3,5 mm Schrift (live 29.11.2026: 72–78 mm)
+HINWEIS_LUFT_MM = 1.0          # Abstand der untersten Zeile zur Oberkante des Schriftfelds
+
+
+def hinweisband_hoehe(zeilen: int) -> float:
+    """Höhe des Hinweisbands für `zeilen` Zeilen: erste Zeile, weitere im Zeilenabstand des Bands, Luft zum Schriftfeld
+    (live 29.11.2026: mit 5 mm je Zeile lag „Innenkanten R ≤ 1“ auf der Schriftfeldlinie)."""
+    return 0.0 if zeilen <= 0 else HINWEIS_ERSTE_ZEILE_MM + (zeilen - 1) * SAMMEL_ZEILENABSTAND_MM + HINWEIS_LUFT_MM
 
 
 def hinweis_zeilen(hinweise: list[str], satz: Formatsatz) -> list[str]:

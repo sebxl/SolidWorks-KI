@@ -108,15 +108,16 @@ def test_hinweisband_links_vom_logo():
     zeilen = sammelfeld.hinweis_zeilen([HINWEIS], fs.KRAMPE)
     assert zeilen == [HINWEIS]
     band = sammelfeld.hinweisband("A3quer", fs.KRAMPE, zeilen)
-    assert band == (230, 73, 359, 78)              # über dem Schriftfeld (y 73), rechts bis zum Logo (x 359)
+    assert band == (230, 73, 359, 80)              # über dem Schriftfeld (y 73), rechts bis zum Logo (x 359)
+    assert sammelfeld.hinweisband_hoehe(2) == pytest.approx(11.55)
     assert sammelfeld.hinweisband("A3quer", fs.KRAMPE, []) is None
     lang = sammelfeld.hinweis_zeilen(["Wort " * 20], fs.KRAMPE)
     assert len(lang) == 2 and all(len(z) <= 51 for z in lang)
 
 
 def test_hinweise_pruefen_am_pdf():
-    band = (230, 73, 359, 78)
-    assert sammelfeld.hinweise_pruefen([(HINWEIS, (231, 74, 262, 77.4))], [HINWEIS], band) == []
+    band = (230, 73, 359, 80)
+    assert sammelfeld.hinweise_pruefen([(HINWEIS, (231, 74, 271, 80))], [HINWEIS], band) == []
     [m] = sammelfeld.hinweise_pruefen([], [HINWEIS], band)
     assert m.startswith("ZEICHNUNGSHINWEIS_FEHLT")
     [m] = sammelfeld.hinweise_pruefen([(HINWEIS, (231, 100, 262, 103))], [HINWEIS], band)
@@ -130,7 +131,7 @@ def _ist(format_="A3quer") -> Ist:
     return Ist(format_=format_, massstab=None, ansichten=(), masse=(), angaben=(), meldungen=())
 
 
-def _felder_pdf(spec: dict, mit_hinweis: bool, lage=(231, 74, 262, 77.4)) -> list[tuple[str, tuple]]:
+def _felder_pdf(spec: dict, mit_hinweis: bool, lage=(231, 74, 271, 80)) -> list[tuple[str, tuple]]:
     """PDF-Texte: alle Soll-Felder im eigenen Feld, dazu (oder nicht) die Hinweisnotiz."""
     texte = []
     for eigenschaft, text in schriftfeld_werte(spec).items():

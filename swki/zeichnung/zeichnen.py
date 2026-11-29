@@ -56,7 +56,7 @@ from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhal
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
 from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
-from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweise_pruefen
+from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
 from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
 from swki.zeichnung.zuordnung import max_je_ansicht
@@ -1286,7 +1286,7 @@ def _hinweise_im_pdf(pdf: Path, zeilen: list[str], band: tuple | None) -> list[s
 
 def hinweishoehe_mm(spec: dict, satz: fs.Formatsatz) -> float:
     """Höhe des Hinweisbands über dem Firmen-Schriftfeld (0 ohne Hinweisnotiz, `toleranzangaben.hinweise_als_notiz`)."""
-    return len(hinweis_zeilen(hinweise_als_notiz(spec), satz)) * SAMMEL_ZEILE_MM
+    return hinweisband_hoehe(len(hinweis_zeilen(hinweise_als_notiz(spec), satz)))
 
 
 def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:

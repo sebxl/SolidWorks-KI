@@ -122,9 +122,9 @@ class _Drw:
     """Zeichnung: AddDimension2 legt ein Zeichnungsmaß mit `neu_wert` und den Hilfslinien `neu_linien` an (Vorgabe:
     `_HILFSLINIEN`, wie das Modellmaß); DeleteSelection2 löscht das gewählte Maß."""
 
-    def __init__(self, view, neu_wert=None, gtol=True, neu_linien=None):
+    def __init__(self, view, neu_wert=None, gtol=True, neu_linien=None, achs_wert=None):
         self.view, self.neu_wert, self.neu, self.gtol = view, neu_wert, [], gtol
-        self.neu_linien = neu_linien
+        self.neu_linien, self.achs_wert, self.aufrufe = neu_linien, achs_wert, []
         drw = self
 
         def loeschen(s, o):
@@ -141,14 +141,20 @@ class _Drw:
     def ActivateView(self, name):
         return True
 
-    def AddDimension2(self, x, y, zz):
+    def AddDimension2(self, x, y, zz, wert=None):
+        self.aufrufe.append("AddDimension2" if wert is None else "achsgebunden")
         if self.neu_wert is None:
             return None
         linien = _HILFSLINIEN if self.neu_linien is None else self.neu_linien
-        dd = _DD(self.view, f"RD{len(self.neu) + 1}@{self.view.name}", self.neu_wert, linien, modell=False)
+        dd = _DD(self.view, f"RD{len(self.neu) + 1}@{self.view.name}", wert or self.neu_wert, linien, modell=False)
         self.neu.append(dd)
         self.view.masse.append(dd)
         return dd
+
+    def AddHorizontalDimension2(self, x, y, zz):  # noqa: N802 – Name der SolidWorks-API
+        return self.AddDimension2(x, y, zz, self.achs_wert or self.neu_wert)
+
+    AddVerticalDimension2 = AddHorizontalDimension2
 
     def InsertGtol(self):
         return None if not self.gtol else object()
@@ -190,6 +196,19 @@ def test_neuer_wert_weicht_ab_neues_geloescht(monkeypatch):
     namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, [_plan_mass()])
     assert namen == {} and v.masse == [alt]
     assert meld == ["MASS_NICHT_DAUERHAFT: D3@m1 – neues Maß misst 30.5 statt 30.0; Toleranz und Zusatz entfallen"]
+
+
+def test_versetzte_bohrungen_achsgebunden(monkeypatch):
+    """Lochbild (Nutzer 29.11.2026): zwischen versetzten Kreisen misst AddDimension2 schräg (live 45,37 statt 10,5) –
+    dann gelöscht und in der Richtung des Modellmaßes neu gesetzt."""
+    v = _View()
+    alt = _DD(v, "D3@f3_positionen", 10.5, _HILFSLINIEN)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=45.372, achs_wert=10.5)
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _KREISE)
+    namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, [_plan_mass("D3@f3_positionen")])
+    assert meld == [] and namen == {"D3@f3_positionen": f"RD2@{v.name}"}, meld
+    assert drw.aufrufe == ["AddDimension2", "achsgebunden"] and [an.wert_mm(d) for d in v.masse] == [10.5]
 
 
 def test_zeichnungsmass_ersetzt_modellmass(monkeypatch):
