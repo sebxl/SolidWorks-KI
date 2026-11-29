@@ -35,7 +35,7 @@ from swki.normteile import befehle as normteil_befehle
 from swki.normteile.bibliothek import bibliotheksordner, lies_eintrag
 from swki.normteile.fehler import NormteilFehler
 from swki.pruefung.messen import kontext_aus_datei, oeffne
-from swki.spec.freigabe import FreigabeFehler
+from swki.spec.freigabe import FreigabeFehler, baustand
 from swki.verbindung import verbinde
 
 TOL_PHASE = 1e-3  # Phasenfehler nach dem Drehen, Anteil der Teilung (Spec 4b §5.4.2)
@@ -76,7 +76,8 @@ def _baue_teil(b: Baulauf, r, datei: str, schluessel: str) -> Exception | None:
         fehler = fehler or e
     tp.status = "fehler" if fehler else "ok"
     tp.fehler = fehler_dict(fehler) if fehler else None
-    b.protokoll.teile[datei] = {**tp.als_dict(), "schluessel": schluessel}
+    b.protokoll.teile[datei] = {**tp.als_dict(), "schluessel": schluessel,
+                                "baustand": baustand(b.bg.pfad.parent / datei, b.bg.teile[datei])}
     if fehler is not None:
         knoten = next((k.id for k in tp.knoten if k.status == "fehler"), "speichern")
         f = fehler_dict(fehler)
@@ -114,7 +115,8 @@ def _uebernimm_teil(b: Baulauf, datei: str, q: wiederverwendung.Quelle, schluess
     b.protokoll.teile[datei] = {**q.protokoll, "lauf": b.protokoll.lauf, "gestartet": gestartet,
                                 "dauer_s": round(time.perf_counter() - beginn, 3),
                                 "phasen": {"wiederverwenden": round(time.perf_counter() - beginn, 3)},
-                                "schluessel": schluessel, "wiederverwendet": {"lauf": q.lauf, "datei_sha256": q.sha256}}
+                                "schluessel": schluessel, "wiederverwendet": {"lauf": q.lauf, "datei_sha256": q.sha256},
+                                "baustand": baustand(b.bg.pfad.parent / datei, b.bg.teile[datei])}
     return True
 
 

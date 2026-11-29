@@ -2,7 +2,9 @@
 
 Baugruppe `vorrichtung.yaml` (Auftrag BG-AUF): Spannplatte Z (`spannplatte_z.yaml`, fixiert, Komponente `platte`) und Deckel
 (`deckel.yaml`, Komponente `deckel`), echte Freigabe über `freigeben_baugruppe`. `lauf(n, …)` legt Protokoll mit `teile`,
-Prüfbericht mit `teilpruefungen`, Prüfer-Urteil und die Teildateien im Lauf-Ordner an.
+Prüfbericht mit `teilpruefungen`, Prüfer-Urteil und die Teildateien im Lauf-Ordner an; jedes Teilprotokoll trägt wie
+`swki bauen` den `baustand` (Freigabe-Kopie und gebaute Spec zum Bauzeitpunkt), `baustand=False` bildet einen Lauf von
+vor dem 29.11.2026 nach (dann zählt `gestartet` gegen den Freigabezeitpunkt).
 
 Änderung `aenderung.yaml` (Auftrag AE-AUF): ein `komponente_neu` aus `Deckel2.yaml`, echte Freigabe über
 `swki.bestand.spec.freigeben` (Aufnahme 1 aus `tests.bestand.beispiel_baugruppe`); die neue Teildatei heißt wie der Name der
@@ -17,6 +19,8 @@ import yaml
 
 from swki.auftrag import dateiname, lauf_datei, lauf_ordner
 from swki.konfig import Rechner, lade_standard
+from swki.spec.freigabe import baustand as freigabe_baustand
+from swki.spec.freigabe import freigegebene_spec
 from tests.baugruppe.beispiel import DECKEL
 from tests.zeichnung.test_massplan import _lade_ref, _spannplatte_protokoll
 
@@ -62,12 +66,16 @@ def baugruppen_auftrag(tmp_path: Path, deckel: dict | None = None) -> SimpleName
 
     def lauf(n: int, bau: str = "ok", bericht: bool | None = True, pruefer: bool | None = True,
              teilpruefungen: dict | None = None, teile: tuple[str, ...] = ("spannplatte_z.yaml", "deckel.yaml"),
-             teil_status: str = "ok") -> Path:
+             teil_status: str = "ok", baustand: bool = True, gestartet: str = "2026-11-29T10:00:00") -> Path:
         """Lauf n der Baugruppe; bericht/pruefer: True/False = bestanden/nicht, None = fehlt."""
-        protokolle = {"spannplatte_z.yaml": {**a.protokoll_platte, "status": teil_status, "schluessel": "s1"},
-                      "deckel.yaml": {"status": "ok", "dauer_s": 1.0, "knoten": [], "schluessel": "s2"}}
+        stand = {d: {"baustand": freigabe_baustand(ordner / d, s)} if baustand else {}
+                 for d, s in (("spannplatte_z.yaml", platte), ("deckel.yaml", deckel))}
+        protokolle = {"spannplatte_z.yaml": {**a.protokoll_platte, "status": teil_status, "schluessel": "s1",
+                                             **stand["spannplatte_z.yaml"]},
+                      "deckel.yaml": {"status": "ok", "dauer_s": 1.0, "knoten": [], "schluessel": "s2",
+                                      **stand["deckel.yaml"]}}
         lauf_datei(bg, n, "protokoll").write_text(json.dumps(
-            {"status": bau, "dauer_s": 9.0, "gestartet": "2026-11-29T10:00:00",
+            {"status": bau, "dauer_s": 9.0, "gestartet": gestartet,
              "teile": {k: v for k, v in protokolle.items() if k in teile}}), encoding="utf-8")
         if bericht is not None:
             tp = {"platte": {"bestanden": True, "maengel": 0}, "deckel": {"bestanden": True, "maengel": 0}}
@@ -116,10 +124,12 @@ def aenderungs_auftrag(tmp_path: Path, monkeypatch) -> SimpleNamespace:
         "bereiche": []})
     freigeben(spec)
 
-    def lauf(n: int, teilpruefung: dict | None = None) -> Path:
+    def lauf(n: int, teilpruefung: dict | None = None, baustand: bool = True,
+             gestartet: str = "2026-11-29T10:00:00") -> Path:
+        stand = {"baustand": freigabe_baustand(teil, freigegebene_spec(teil))} if baustand else {}
         lauf_datei(spec, n, "protokoll").write_text(json.dumps(
-            {"status": "ok", "dauer_s": 9.0, "gestartet": "2026-11-29T10:00:00",
-             "teile": {"Deckel2.yaml": {"status": "ok", "dauer_s": 1.0, "knoten": []}},
+            {"status": "ok", "dauer_s": 9.0, "gestartet": gestartet,
+             "teile": {"Deckel2.yaml": {"status": "ok", "dauer_s": 1.0, "knoten": [], **stand}},
              "neue_dateien": ["Deckel2.SLDPRT", "ISO4762_M6x16_8_8.sldprt"]}), encoding="utf-8")
         tp = {"Deckel2.SLDPRT": {"bestanden": True, "maengel": 0}} if teilpruefung is None else teilpruefung
         lauf_datei(spec, n, "pruefbericht").write_text(json.dumps(

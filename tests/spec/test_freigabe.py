@@ -124,3 +124,23 @@ def test_gleichungen_aendert_pruefsumme_nicht():
     assert pruefsumme(SPEC) == pruefsumme(SPEC | {"gleichungen": True})
     baugruppe = {"art": "baugruppe", "name": "B", "parameter": {"L": 1}, "komponenten": [], "pruefung": {}}
     assert pruefsumme(baugruppe) == pruefsumme(baugruppe | {"gleichungen": True})
+
+
+def test_baustand_bindet_freigabe_kopie_und_gebaute_spec(tmp_path):
+    """Teilprotokoll `baustand` (Review Teillauf I1): Freigabe-Kopie laut freigabe.json und SHA-256 der gebauten Spec;
+    eine Neufreigabe ändert die Kopie, ein geänderter Bauweg nur die Spec-Summe."""
+    from swki.spec.freigabe import baustand, spec_sha256
+
+    pfad = tmp_path / "platte.yaml"
+    pfad.write_text(yaml.safe_dump(SPEC, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    assert baustand(pfad, SPEC) == {"freigabe_kopie_sha256": None, "spec_sha256": spec_sha256(SPEC)}
+    eintrag = freigeben(pfad, SPEC)
+    vorher = baustand(pfad, SPEC)
+    assert vorher["freigabe_kopie_sha256"] == eintrag["kopie_sha256"]
+    assert spec_sha256(dict(reversed(list(SPEC.items())))) == vorher["spec_sha256"]   # Reihenfolge egal
+    bauweg = {**SPEC, "max_nachbesserungen": 5}
+    assert baustand(pfad, bauweg)["spec_sha256"] != vorher["spec_sha256"]
+    neu = {**SPEC, "parameter": {"L": 120}}
+    pfad.write_text(yaml.safe_dump(neu, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    freigeben(pfad, neu)
+    assert baustand(pfad, SPEC)["freigabe_kopie_sha256"] != vorher["freigabe_kopie_sha256"]

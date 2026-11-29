@@ -128,6 +128,19 @@ def pruefe_freigabe(spec_pfad: Path, spec: dict, teile: dict[str, str] | None = 
     return eintrag
 
 
+def spec_sha256(spec: dict) -> str:
+    """SHA-256 der Spec als Daten (Schlüssel sortiert): gleich für dieselbe Spec, unabhängig von Kommentaren und Layout."""
+    return _sha256(json.dumps(spec, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str))
+
+
+def baustand(spec_pfad: Path, spec: dict) -> dict:
+    """Stand, aus dem ein Teil im Lauf einer Baugruppe/Änderung gebaut wird (Teilprotokoll `baustand`): SHA-256 der
+    Freigabe-Kopie laut freigabe.json und der gebauten Spec. `swki.pruefung.teillauf` vergleicht beides mit dem heutigen
+    Stand – ein nach dem Lauf neu freigegebenes oder geändertes Teil gilt dort nie als bestanden."""
+    return {"freigabe_kopie_sha256": (freigabe_eintrag(spec_pfad) or {}).get("kopie_sha256"),
+            "spec_sha256": spec_sha256(spec)}
+
+
 def freigegebene_spec(spec_pfad: Path) -> dict:
     """Die Spezifikation im Stand der Freigabe (Soll für Prüfer und Sollvolumen)."""
     return yaml.safe_load(kopie_pfad(spec_pfad).read_text(encoding="utf-8"))

@@ -164,3 +164,108 @@ def test_freigabe_im_aenderungs_auftrag(tmp_path, monkeypatch):
     pruefe_freigabe(a.teil, lade_spec(a.teil))
     assert funktionen_veraltet(a.teil) is None
     tl.pruefe_freigabe_auftrag(tl.teil_lauf(a.teil, 1))
+
+
+# --- Bindung des Laufs an die Freigabe des Teils (Review Teillauf, Important 1) ---------------------------------------
+
+def _schreibe_yaml(pfad, daten) -> None:
+    pfad.write_text(yaml.safe_dump(daten, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def test_teil_nach_dem_lauf_neu_freigegeben_ist_nicht_bestanden(bg):
+    """Lauf 1 baut den Deckel mit H=12; danach wird er allein mit H=16 freigegeben. Die Teil-Freigabe ist gültig, der Lauf
+    passt aber nicht mehr zum Soll: nie bestanden (sonst Maßplan aus H=16 auf dem Teil aus H=12)."""
+    bg.lauf(1)
+    deckel = dict(bg.deckel_spec, parameter={**bg.deckel_spec["parameter"], "H": 16})
+    _schreibe_yaml(bg.deckel, deckel)
+    freigeben(bg.deckel, deckel)
+    pruefe_freigabe(bg.deckel, deckel)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.bestanden is False and d.veraltet and "neu freigegeben" in d.veraltet and d.grund == d.veraltet
+    assert "vorrichtung.yaml" in d.grund
+    (platte,) = tl.teil_laeufe(bg.teil)              # das andere Teil ist nicht die Ursache
+    assert platte.bestanden is True and platte.veraltet is None
+
+
+def test_bauweg_der_teil_spec_nach_dem_lauf_geaendert_ist_nicht_bestanden(bg):
+    """Bauweg (nicht in der Prüfsumme) nach dem Lauf geändert: Freigabe gültig, Arbeitsdatei ≠ gebaute Spec."""
+    bg.lauf(1)
+    _schreibe_yaml(bg.teil, {**bg.platte_spec, "max_nachbesserungen": 7})
+    pruefe_freigabe(bg.teil, lade_spec(bg.teil))
+    (platte,) = tl.teil_laeufe(bg.teil)
+    assert platte.bestanden is False and "nach dem Lauf geändert" in platte.veraltet
+
+
+def test_alter_lauf_ohne_baustand_vergleicht_freigabe_und_laufbeginn(bg):
+    """Läufe von vor dem 29.11.2026 tragen keinen `baustand`: dann Freigabezeitpunkt des Teils gegen Laufbeginn."""
+    bg.lauf(1, baustand=False, gestartet="2000-01-01T00:00:00")     # Freigabe der Fixture liegt danach
+    bg.lauf(2, baustand=False, gestartet="2999-01-01T00:00:00")
+    eins, zwei = tl.teil_laeufe(bg.teil)
+    assert eins.bestanden is False and "neu freigegeben" in eins.veraltet
+    assert zwei.bestanden is True and zwei.veraltet is None
+
+
+def test_alter_lauf_ohne_lesbaren_beginn_ist_nicht_bestanden(bg):
+    bg.lauf(1, baustand=False, gestartet="kaputt")
+    (platte,) = tl.teil_laeufe(bg.teil)
+    assert platte.bestanden is False and "nicht prüfbar" in platte.veraltet
+
+
+def test_teil_aus_der_baugruppe_entfernt_alter_lauf_zaehlt_nicht(bg):
+    bg.lauf(1)
+    spec = yaml.safe_load(bg.bg.read_text(encoding="utf-8"))
+    spec["komponenten"] = [k for k in spec["komponenten"] if k["id"] != "deckel"]
+    spec["verknuepfungen"] = []
+    _schreibe_yaml(bg.bg, spec)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.bestanden is False and "nicht mehr" in d.veraltet and "vorrichtung.yaml" in d.veraltet
+
+
+def test_zwei_komponenten_desselben_teils_teilpruefung_der_ersten(bg):
+    """Die Teilprüfung steht unter der ersten Komponente mit `quelle.teil` (`swki.baugruppe.bewertung`)."""
+    spec = yaml.safe_load(bg.bg.read_text(encoding="utf-8"))
+    spec["komponenten"].append({"id": "platte2", "quelle": {"teil": "spannplatte_z.yaml"}})
+    _schreibe_yaml(bg.bg, spec)
+    bg.lauf(1, teilpruefungen={"platte": {"bestanden": True, "maengel": 0}, "deckel": {"bestanden": True, "maengel": 0}})
+    bg.lauf(2, teilpruefungen={"platte2": {"bestanden": True, "maengel": 0}, "deckel": {"bestanden": True, "maengel": 0}})
+    eins, zwei = tl.teil_laeufe(bg.teil)
+    assert eins.bestanden is True
+    assert zwei.bestanden is False and "platte" in zwei.grund and "platte2" not in zwei.grund
+
+
+def test_beschaedigtes_protokoll_klare_meldung(bg):
+    bg.lauf(1)
+    lauf_datei(bg.bg, 1, "protokoll").write_text("{kaputt", encoding="utf-8")
+    with pytest.raises(tl.TeilLaufFehler) as e:
+        tl.teil_laeufe(bg.teil)
+    assert _code(e) == "TEIL_LAUF_PROTOKOLL_UNLESBAR" and "vorrichtung.lauf-1.protokoll.json" in str(e.value)
+
+
+def test_beschaedigter_pruefbericht_klare_meldung(bg):
+    bg.lauf(1)
+    lauf_datei(bg.bg, 1, "pruefbericht").write_text("[1,", encoding="utf-8")
+    with pytest.raises(tl.TeilLaufFehler) as e:
+        tl.teil_laeufe(bg.teil)
+    assert _code(e) == "TEIL_LAUF_PROTOKOLL_UNLESBAR" and "vorrichtung.lauf-1.pruefbericht.json" in str(e.value)
+
+
+def test_unlesbare_yaml_im_auftrag_wird_genannt(bg):
+    """Eine unlesbare YAML könnte die Baugruppe sein: nie still als Einzelteil weiter (Review Minor 3)."""
+    (bg.ordner / "kaputt.yaml").write_text("art: [baugruppe\n", encoding="utf-8")
+    with pytest.raises(tl.TeilLaufFehler) as e:
+        tl.teil_laeufe(bg.teil)
+    assert _code(e) == "TEIL_LAUF_SPEC_UNLESBAR" and "kaputt.yaml" in str(e.value) and "YAML" in str(e.value)
+
+
+def test_aenderung_teil_nach_dem_lauf_neu_freigegeben(tmp_path, monkeypatch):
+    from swki.spec.laden import lade_yaml
+
+    a = aenderungs_auftrag(tmp_path, monkeypatch)
+    monkeypatch.setattr(tl, "lade_rechner", lambda: a.r)
+    a.lauf(1)
+    teil = lade_yaml(a.teil)
+    teil["parameter"]["H"] = 20
+    _schreibe_yaml(a.teil, teil)
+    freigeben(a.teil, teil)
+    (t,) = tl.teil_laeufe(a.teil)
+    assert t.bestanden is False and "neu freigegeben" in t.veraltet and "aenderung.yaml" in t.grund
