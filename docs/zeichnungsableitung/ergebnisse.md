@@ -836,8 +836,11 @@ sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne 
   `baugruppe`); `swki bericht` schreibt `<teil>.bericht.md` (bericht.md gehört der Baugruppe), der Bericht der Baugruppe
   zeigt keine Zeichnungen ihrer Teile.
 - Im Auftrag AP68-Pruefstation-Rev2 (29.11., nur gelesen): Rutsche, Kamerahalter und Kamerasäule lösen auf Lauf 3 von
-  `pruefstation_rev2.yaml` auf (bestanden, Teildateien vorhanden); Kamerahalter und Kamerasäule haben eine veraltete
-  Teil-Freigabe (Arbeitsdatei nach der Freigabe geändert).
+  `pruefstation_rev2.yaml` auf (bestanden, Teildateien vorhanden). Kamerahalter und Kamerasäule haben eine veraltete
+  Teil-Freigabe (Arbeitsdatei am 29.11. geändert: `halbzeug`, `verfahren`, `funktion`, Eigenschaft Halbzeug entfernt;
+  `swki zeichnen` bricht mit FREIGABE_VERALTET ab), die Rutsche zeichnet mit FREIGABE_AUFTRAG_VERALTET. Lauf 3 ist vom
+  16.11., vor Z1.5: Den Teilen fehlen die Schriftfeld-Eigenschaften (SCHRIFTFELD_EIGENSCHAFT_FEHLT, Z-SCH-1) – für eine
+  prüfbare Zeichnung braucht es nach der neuen Freigabe der Änderung einen neuen Lauf.
 
 ## Offen für Z1.3/Z1.4
 

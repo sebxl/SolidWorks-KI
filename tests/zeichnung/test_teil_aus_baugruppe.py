@@ -207,6 +207,21 @@ def test_zeichnung_pruefen_fuer_teil_aus_baugruppe(bg):
     assert tl.eigene_laeufe(bg.teil) == []          # die Zeichnungsdateien sind keine eigenen Läufe
 
 
+def test_zeichnung_pruefen_mit_veralteter_freigabe_des_auftrags_bleibt_bestanden(bg):
+    import yaml
+
+    from swki.spec.freigabe import freigeben
+
+    bg.lauf(1)
+    g = _gezeichnet(bg)
+    deckel = dict(bg.deckel_spec, parameter={**bg.deckel_spec["parameter"], "H": 16})
+    bg.deckel.write_text(yaml.safe_dump(deckel, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    freigeben(bg.deckel, deckel)
+    bericht = zp.zeichnung_pruefen(bg.teil, leser=lambda s, r: ideal_ist(g.plan, spec=bg.platte_spec))
+    assert bericht["bestanden"] is True, bericht["maengel"]
+    assert any(m.startswith("FREIGABE_AUFTRAG_VERALTET: vorrichtung.yaml") for m in bericht["meldungen"])
+
+
 def test_zeichnung_pruefen_liest_keine_uebergabe_eines_anderen_teils(bg):
     bg.lauf(1)
     g = _gezeichnet(bg)
