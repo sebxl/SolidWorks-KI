@@ -971,6 +971,9 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
 NUR_BERICHT: dict[str, str] = {
     "FUNKTION_UNBESTAETIGT": "C-Werte bestätigt der Nutzer (CLAUDE.md, Zeichnungsableitung); Hinweis",
     "LAUF_NICHT_BESTANDEN": "Urteil über das Teil, nicht über die Zeichnung (Zeichnung nur zur Ansicht)",
+    "ZEICHNUNG_ENTFAELLT": "Nutzer 29.11.2026: nur gefräste, gedrehte, geschliffene oder erodierte Teile werden abgeleitet; "
+                           "Druckteile und Kaufteile nicht – es gibt keine Zeichnung, die einen Mangel haben könnte",
+    "VERFAHREN_FEHLT": "Hinweis an die Spec (rückwärtskompatibel ohne `verfahren` gezeichnet), kein Mangel der Zeichnung",
     "FREIGABE_AUFTRAG_VERALTET": "Freigabe der Baugruppe bzw. Änderung des Auftrags; verbindlich für die Zeichnung ist die "
                                  "Freigabe der Teil-Spec (wie beim Einzelteil)",
     "ANSICHT_DICHT": "Maß ist gezeichnet; die Obergrenze je Ansicht ist Hausregel, Lesbarkeit prüft Z-LES-1",

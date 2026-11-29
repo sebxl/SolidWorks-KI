@@ -410,6 +410,7 @@ def test_zeichnen_loescht_alten_zeichnungspruefbericht(monkeypatch, tmp_path):
     bericht.write_text("{}", encoding="utf-8")
     rechner = type("R", (), {"zeichnung": {"A3quer": "v"}, "sw_jahr": 2025, "zeichnung_formatsatz": None,
                              "zeichnung_formatsaetze": {}})()
+    monkeypatch.setattr(z, "lade_yaml", lambda p: {"name": "s", "features": [], "verfahren": "fraesen"})
     monkeypatch.setattr(z, "lade_spec", lambda p: {"name": "s", "features": []})
     monkeypatch.setattr(z, "pruefe_freigabe", lambda p, s: None)
     monkeypatch.setattr(z, "funktionen_veraltet", lambda p: None)
@@ -496,6 +497,7 @@ def test_einzelheit_buchstabe_nach_wirkung_geprueft():
 
 def test_zeichnen_bricht_bei_funktionen_veraltet_ab(monkeypatch, tmp_path):
     """Gesamtreview C1: geänderte Werte in funktionen.yaml nach der Freigabe – nie still mit den neuen Werten zeichnen."""
+    monkeypatch.setattr(z, "lade_yaml", lambda p: {"name": "s", "features": [], "verfahren": "fraesen"})
     monkeypatch.setattr(z, "lade_spec", lambda p: {"name": "s", "features": []})
     monkeypatch.setattr(z, "pruefe_freigabe", lambda p, s: None)
     monkeypatch.setattr(z, "funktionen_veraltet", lambda p: "FUNKTIONEN_VERALTET: H7 → H8")

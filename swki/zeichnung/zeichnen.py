@@ -59,6 +59,7 @@ from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
 from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
+from swki.zeichnung.pflicht import zeichnungspflicht
 from swki.zeichnung.zuordnung import max_je_ansicht
 
 NAEHE_EIGENER_TEXT_MM = 4.0  # PDF-Text gehört zum Hinweis/zur Anmerkung gleichen Wortlauts, wenn so nah am Rechteck
@@ -1060,9 +1061,17 @@ def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int]) -> 
     return werte
 
 
+def entfaellt_ergebnis(spec_pfad: Path, meldung: str) -> dict:
+    """Ergebnis ohne Zeichnung (`swki.zeichnung.pflicht`, Nutzer 29.11.2026): kein Fehler, klare Meldung."""
+    return {"spec": spec_pfad.name, "zeichnung": None, "entfaellt": True, "bestanden": None, "meldungen": [meldung]}
+
+
 def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     t0 = time.time()
     spec_pfad = spec_pfad.resolve()
+    entfaellt, pflicht_meldungen = zeichnungspflicht(lade_yaml(spec_pfad), spec_pfad.name)
+    if entfaellt:  # gezeichnet werden nur gefräste, gedrehte, geschliffene oder erodierte Teile
+        return entfaellt_ergebnis(spec_pfad, entfaellt)
     spec = lade_spec(spec_pfad)
     pruefe_freigabe(spec_pfad, spec)
     if veraltet := funktionen_veraltet(spec_pfad):  # Gesamtreview C1: nie mit geänderten Tabellenwerten zeichnen
@@ -1074,7 +1083,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     if aus_bg is not None:
         spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
         meldungen += auftrag_meldungen
-    meldungen += hinweise(spec)
+    meldungen += pflicht_meldungen + hinweise(spec)
     ordner = lauf_ordner(r, auftrag, lauf)
     teil = ordner / (aus_bg.datei if aus_bg else f"{dateiname(spec, auftrag, standard)}.sldprt")
     if not teil.exists():

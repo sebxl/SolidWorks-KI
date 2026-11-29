@@ -20,7 +20,7 @@
     "pruefung": {"$ref": "#/$defs/pruefung"},
     "max_nachbesserungen": {"type": "integer", "minimum": 1},
     "optimierung": {"type": "object", "description": "Optimierungsauftrag (Stufe C2), geprüft nach schema/optimierung.schema.json"},
-    "verfahren": {"enum": ["fraesen", "drehen"], "description": "Grundverfahren des Teils (Zeichnungsableitung §4.1)"},
+    "verfahren": {"enum": ["fraesen", "drehen", "druck"], "description": "Grundverfahren des Teils (Zeichnungsableitung §4.1; Schleifen/Erodieren als bearbeitung am Feature). druck = additiv gefertigt: keine Zeichnung (Nutzer 29.11.2026)"},
     "bezuege": {
       "type": "object", "description": "Bezugsflächen A, B, C … als Flächenanker (Zeichnungsableitung §4.1)",
       "propertyNames": {"pattern": "^[A-Z]$"}, "additionalProperties": {"$ref": "#/$defs/flaechenanker"}

@@ -104,6 +104,22 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict, baugrup
     return " ".join(teile)
 
 
+def _zeichnung_entfaellt(spec_pfad: Path) -> dict | None:
+    """`--zeichnung` für ein Teil ohne Zeichnungspflicht (`swki.zeichnung.pflicht`, Nutzer 29.11.2026: nur gefräste,
+    gedrehte, geschliffene oder erodierte Teile): nichts bauen, nichts zeichnen, klar melden. None: zeichnen."""
+    from swki.spec.laden import SpecFehler, lade_yaml
+    from swki.zeichnung.pflicht import zeichnungspflicht
+
+    try:
+        entfaellt = zeichnungspflicht(lade_yaml(spec_pfad), spec_pfad.name)[0]
+    except SpecFehler:
+        return None   # unlesbar: der normale Weg meldet es
+    if entfaellt is None:
+        return None
+    return {"spec": spec_pfad.name, "schritt": "fertig", "zeichnung": {"entfaellt": True, "meldungen": [entfaellt]},
+            "naechstes": f"Keine Zeichnung für {spec_pfad.name}; bauen und prüfen: swki durchlauf {spec_pfad.name}"}
+
+
 def _zeichnung_aus_baugruppe(spec_pfad: Path, neustart: bool) -> dict | None:
     """`--zeichnung` für eine Teil-Spec ohne eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag: Ist der letzte Lauf
     mit dem Teil bestanden (`swki.pruefung.teillauf`), wird gezeichnet; sonst nie bauen (das Teil entsteht im Lauf der
@@ -167,6 +183,8 @@ def durchlauf(spec_pfad: Path, freigeben: bool = False, maximal: int | None = No
         from swki.pruefung.schleife import lies_laeufe
 
         spec_pfad = spec_pfad.resolve()
+        if entfaellt := _zeichnung_entfaellt(spec_pfad):
+            return entfaellt
         alle = lies_laeufe(spec_pfad)
         if not alle and (aus_bg := _zeichnung_aus_baugruppe(spec_pfad, neustart)) is not None:
             return aus_bg

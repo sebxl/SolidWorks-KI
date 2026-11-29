@@ -14,13 +14,14 @@ from typing import Callable
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.konfig import lade_rechner, lade_standard
 from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
-from swki.spec.laden import lade_spec
+from swki.spec.laden import lade_spec, lade_yaml
 from swki.zeichnung.ist import Ist, ist_zu_dict
 from swki.zeichnung.massplan import Mass, _rund, massplan, massplan_meldungen
 from swki.zeichnung.pruefen import bewerte, masse_umbenennen, merkmale_zuordnen
 from swki.zeichnung.regeln import lade_regeln
-from swki.zeichnung.zeichnen import (ZeichnungFehler, _sha, lauf_waehlen, schreibe_uebergabe, spec_aus_baugruppe,
-                                    uebergabe_datei, zeichnungsname)
+from swki.zeichnung.pflicht import zeichnungspflicht
+from swki.zeichnung.zeichnen import (ZeichnungFehler, _sha, entfaellt_ergebnis, lauf_waehlen, schreibe_uebergabe,
+                                    spec_aus_baugruppe, uebergabe_datei, zeichnungsname)
 
 Leser = Callable[[Path, dict[str, str]], Ist]
 
@@ -68,6 +69,8 @@ def _standardleser() -> Leser:
 
 def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | None = None) -> dict:
     spec_pfad = spec_pfad.resolve()
+    if entfaellt := zeichnungspflicht(lade_yaml(spec_pfad), spec_pfad.name)[0]:  # Nutzer 29.11.2026: keine Zeichnung
+        return entfaellt_ergebnis(spec_pfad, entfaellt)
     r, standard = lade_rechner(), lade_standard()
     auftrag = auftrag_name(spec_pfad)
     lauf, meldungen, aus_bg = lauf_waehlen(spec_pfad, lauf)  # aus_bg: Teil aus dem Lauf einer Baugruppe/Änderung

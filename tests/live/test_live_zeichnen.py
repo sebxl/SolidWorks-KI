@@ -236,6 +236,9 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         rollen = [a["rolle"] for a in z["ansichten"]]
         assert "haupt" in rollen
         assert any(m.startswith("LAUF_NICHT_BESTANDEN") for m in z["meldungen"])
+        # Referenzen Buchse und Spannplatte (Stil) ohne `verfahren`: rückwärtskompatibel gezeichnet, nie still (Nutzer
+        # 29.11.2026); die Referenz-Specs bleiben unverändert (verfahren ginge in Prüfsumme und Wiederverwendung ein)
+        assert any(m.startswith("VERFAHREN_FEHLT") for m in z["meldungen"]), z["meldungen"]
         # Stufe 2: Maßplan vollständig gesetzt oder jede Lücke gemeldet; keine Ansicht über der Obergrenze
         masse = z["masse"]
         # Live 18.11.2026: kein Pflichtmaß verwerfen – über der Obergrenze nur mit ANSICHT_DICHT
