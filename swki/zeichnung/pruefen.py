@@ -15,9 +15,10 @@ from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
 from swki.zeichnung.massplan import Mass
 from swki.zeichnung.regeln import Regel, regel
-from swki.zeichnung.sammelfeld import sammel_zeilenzahl, sammelband
+from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweise_pruefen, sammel_zeilenzahl, sammelband
 from swki.zeichnung.toleranzangaben import (KONSTRUKTEUR, SAMMEL_RAUHEIT, SAMMEL_RAUHEIT_FELD, SAMMEL_RAUHEIT_HINWEIS,
-                                            Toleranz, sammelangaben, schriftfeld_soll, schriftfeld_werte,
+                                            Toleranz, hinweise_als_notiz, sammel_regeln, sammelangaben,
+                                            schriftfeld_soll, schriftfeld_werte, zeichnungshinweise,
                                             toleranztext)
 
 # ISO 5455 (Entscheidung 5): Vorzugsreihe für das Blatt und jede Einzelheit.
@@ -563,7 +564,7 @@ def pruefe_toleranzen(ist: Ist, plan: list[Mass], regeln: list[Regel], anzahl: d
 
 # --- Sammelangaben, Schriftfeld, Lesbarkeit -------------------------------------------------------------------------------
 
-_SAM_REGEL = ("Z-SAM-1", "Z-SAM-2", "Z-SAM-6", "Z-SAM-4")   # Reihenfolge von `sammelangaben`; danach Behandlung/Halbzeug
+_SAM_IDS = tuple(f"Z-SAM-{i}" for i in range(1, 9))   # Regeln der Prüfung „sammelangaben“ (Z-SAM-8 seit 29.11.2026)
 _BS = "[-–−‑]"   # Bindestrich, Gedankenstrich, Minus, geschützter Bindestrich
 # „2768 mK“, „2768-mK“, „2768-m-K“, „2768-1 mK“, „2768 – mK“, „2768-1:1989 – mK“; nicht „2768-1:1989 – m“, nicht die
 # Kurzform „2768-m“ (Nutzer 28.11.2026), nicht „… m Kanten“
@@ -573,8 +574,25 @@ _ISO_2768_K = re.compile(rf"2768(?:\s*{_BS}\s*\d?(?::\d{{4}})?)?\s*{_BS}?\s*[fmc
 _LAGE_TOL_MM = 1.0   # Lage einer Sammelnotiz: Ankerpunkt im Band, ±1 mm
 
 
-def _sam_regel(i: int) -> str:
-    return _SAM_REGEL[i] if i < len(_SAM_REGEL) else "Z-SAM-5"
+def _hinweise_im_pdf(spec: dict, regeln: list[Regel], pdf_texte: list[tuple[str, tuple]] | None,
+                     satz: fs.Formatsatz, format_: str) -> tuple[list[dict], str | None]:
+    """Z-SAM-8 (Nutzer 29.11.2026): jeder Zeichnungshinweis steht im PDF (Text normalisiert, über Zeilen hinweg); als
+    Notiz über dem Firmen-Schriftfeld zudem jede Zeile im Hinweisband (`sammelfeld.hinweise_pruefen`). Ohne PDF: nicht
+    geprüft (Grund), nie bestanden."""
+    hinweise = zeichnungshinweise(spec)
+    if not hinweise:
+        return [], None
+    if pdf_texte is None:
+        return [], "Zeichnungshinweise nicht geprüft – kein PDF"
+    alle = normtext(" ".join(t for t, _ in pdf_texte))
+    maengel = [_mangel(regeln, "Z-SAM-8", "zeichnungshinweis", f"fehlt im PDF: {h}") for h in hinweise
+               if normtext(h) not in alle]
+    if satz.sammel_in_feldern and format_ in FORMATE:
+        notiz = hinweis_zeilen(hinweise_als_notiz(spec), satz)
+        for m in hinweise_pruefen(pdf_texte, notiz, hinweisband(format_, satz, notiz)):
+            if m.startswith("ZEICHNUNGSHINWEIS_UEBERLAUF"):
+                maengel.append(_mangel(regeln, "Z-SAM-8", "zeichnungshinweis", m.partition(": ")[2]))
+    return maengel, None
 
 
 def sammelband_der_spec(format_: str, spec: dict) -> tuple[float, float, float, float] | None:
@@ -631,7 +649,7 @@ def _sammel_lage(ist: Ist, spec: dict, regeln: list[Regel]) -> tuple[list[dict],
             ohne_lage += 1
             continue
         if not _im_band(a.lage, band):
-            regel_id = _sam_regel(treffer[0]) if treffer else "Z-SAM-7"
+            regel_id = sammel_regeln(spec)[treffer[0]] if treffer else "Z-SAM-7"
             erste = (a.text or "").strip().splitlines()[0].strip()
             maengel.append(_mangel(regeln, regel_id, "sammelangabe",
                                    f"außerhalb des Bands: „{erste}“ bei ({a.lage[0]:.0f}, {a.lage[1]:.0f}) mm, Band "
@@ -686,8 +704,8 @@ def _sammel_in_feldern(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Forma
     ihrer Eigenschaft (`toleranzangaben.schriftfeld_soll`, Regel wie im Band), keine Zeile ragt aus ihrem Feld
     (`formatsatz.felder_pruefen`). Soll aus der Spec, Ist aus dem PDF – nie die Eigenschaft des Teils gegen sich selbst.
     Z-SAM-3 je Notiz und je Feld. Ohne PDF oder mit unbekanntem Format: nicht geprüft."""
-    ids = tuple(f"Z-SAM-{i}" for i in range(1, 8))
-    maengel = []
+    ids = _SAM_IDS
+    maengel, h_grund = _hinweise_im_pdf(spec, regeln, pdf_texte, satz, ist.format_)
     for a in ist.angaben:
         n = normtext(a.text) if a.art == "hinweis" else ""
         if n and (_ISO_2768_K.search(n) or "DIN 7167" in n):
@@ -704,7 +722,7 @@ def _sammel_in_feldern(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Forma
         text = fs.feldtext(zeilen)
         if text and (_ISO_2768_K.search(text) or "DIN 7167" in text):
             maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten im Feld {f.beschriftung}: {text}"))
-    return _pruefung("sammelangaben", regeln, ids, maengel)
+    return _pruefung("sammelangaben", regeln, ids, maengel, unpruefbar=h_grund)
 
 
 def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Formatsatz = fs.SW_STANDARD,
@@ -720,17 +738,17 @@ def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.For
         return _sammel_in_feldern(ist, spec, regeln, satz, pdf_texte)
     notizen = [normtext(a.text) for a in ist.angaben if a.art == "hinweis"]
     alle = " ".join(notizen)
-    maengel = []
-    for i, zeile in enumerate(sammelangaben(spec)):
+    maengel, h_grund = _hinweise_im_pdf(spec, regeln, pdf_texte, satz, ist.format_)
+    for zeile, regel_id in zip(sammelangaben(spec), sammel_regeln(spec)):
         if normtext(zeile) not in alle:
-            maengel.append(_mangel(regeln, _sam_regel(i), "sammelangabe", f"fehlt: {zeile}"))
+            maengel.append(_mangel(regeln, regel_id, "sammelangabe", f"fehlt: {zeile}"))
     maengel += _sammelrauheit(ist, spec, alle, regeln)
     for n in notizen:
         if _ISO_2768_K.search(n) or "DIN 7167" in n:
             maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten: {n}"))
     lage, grund = _sammel_lage(ist, spec, regeln)
-    return _pruefung("sammelangaben", regeln, tuple(f"Z-SAM-{i}" for i in range(1, 8)), maengel + lage,
-                     unpruefbar=grund)
+    return _pruefung("sammelangaben", regeln, _SAM_IDS, maengel + lage,
+                     unpruefbar="; ".join(g for g in (grund, h_grund) if g) or None)
 
 
 _PFLICHT = (("sachnummer", "Sachnummer"), ("titel", "Benennung"), ("ersteller", "Ersteller"),
@@ -937,6 +955,10 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     # (`_regel_der_meldung`); fehlt eine Eigenschaft im Teil (Lauf vor dem 28.11.2026 gebaut), Z-SCH-1 (Auftrag)
     "SCHRIFTFELD_WERT_FEHLT": ("sammelangaben", "Z-SAM-1"), "SCHRIFTFELD_UEBERLAUF": ("sammelangaben", "Z-SAM-1"),
     "SCHRIFTFELD_EIGENSCHAFT_FEHLT": ("schriftfeld", "Z-SCH-1"),
+    # Zeichnungshinweise als Notiz über dem Firmen-Schriftfeld (Nutzer 29.11.2026): fehlt bzw. nicht gesetzt = Mangel der
+    # Hinweisregel, außerhalb des Bands ein Lesbarkeitshinweis (wie SAMMELANGABE_UEBERLAUF; die Lage prüft Z-SAM-8 selbst)
+    "ZEICHNUNGSHINWEIS_FEHLT": ("sammelangaben", "Z-SAM-8"), "ZEICHNUNGSHINWEIS_NICHT_GESETZT": ("sammelangaben", "Z-SAM-8"),
+    "ZEICHNUNGSHINWEIS_UEBERLAUF": _LES,
     # Vollständigkeit: Maß bzw. Angabe fehlt oder steht doppelt
     "MASS_NICHT_DAUERHAFT": _VOLL, "MASS_NICHT_GEPLANT": _VOLL, "MASS_NICHT_GESETZT": _VOLL, "MASS_OHNE_ANSICHT": _VOLL,
     "ANGABE_NICHT_GESETZT": _VOLL, "ANGABE_OHNE_ANSICHT": _VOLL, "ANGABE_OHNE_HINWEISLINIE": _VOLL,

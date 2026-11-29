@@ -412,3 +412,53 @@ def test_einzelheit_beschriftung_folgt_dem_massstab_nach_dem_layout(capsys, tmp_
         assert _offen() == offen
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
+
+
+# Lochbild (Nutzer 29.11.2026): Bohrungsbezug mit Toleranz und Zeichnungshinweis. Erlaubt nur das Protokoll der
+# Ansichtswahl, den fehlenden Prüfer und im Krampe-Satz A3 statt A4.
+REST_LOCHBILD = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT"}
+
+
+@pytest.mark.parametrize("rueckfall", [False, True], ids=["krampe", "sw_rueckfall"])
+def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
+    """Lochbild-Maße (Bohrungsbezug) mit Toleranz als Zeichnungsmaß zwischen den Bohrungsachsen: 15 ±0,02, 21 und
+    10,5 und 44,14 ±0,1, Randmaße und 8,82 ohne Toleranz; „Innenkanten R ≤ 1“ als Notiz über dem Krampe-Schriftfeld
+    (passt nicht in die Bemerkung) bzw. als Zeile im Band (Rückfall). Ablage `Z1-LOCHBILD` bzw. `Z1-LOCHBILD-SW`."""
+    if rueckfall:
+        request.getfixturevalue("sw_rueckfall")
+    else:
+        _krampe_noetig()
+    auftrag = tmp_path / "SWKI-LIVE-ZEICHNEN-lochbild_z"
+    auftrag.mkdir()
+    spec_pfad = auftrag / "lochbild_z.yaml"
+    shutil.copy2(REFERENZ / "zeichnung" / "lochbild_z.yaml", spec_pfad)
+    offen = _offen()
+    try:
+        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-LOCHBILD-SW" if rueckfall else "Z1-LOCHBILD")
+        fremd = [m for m in z["meldungen"] if meldungscode(m) not in REST_LOCHBILD]
+        assert not fremd, fremd
+        assert z["masse"]["gesetzt"] == z["masse"]["plan"], z["masse"]
+        protokoll = json.loads(lauf_datei(spec_pfad, bau["lauf"], "protokoll").read_text(encoding="utf-8"))
+        plan = {m.name: m for m in massplan(freigegebene_spec(spec_pfad), protokoll) if m.quelle == "modell"}
+        tol = {m.name: (round(m.wert, 2), m.treiber) for m in plan.values() if m.toleranz}
+        assert sorted(tol.values()) == [(10.5, "T3"), (15.0, "SA"), (21.0, "T3"), (44.14, "A2")], tol
+        assert set(tol) <= set(z["zeichnungsmasse"]), (tol, z["zeichnungsmasse"])   # als Zeichnungsmaß dauerhaft
+        roh = _pdf_text(z["pdf"])
+        zeilen = [" ".join(x.split()) for x in roh.splitlines()]
+        text = " ".join(roh.split())
+        assert "Innenkanten R ≤ 1" in text, roh
+        assert sum("±0,1" in x for x in zeilen) >= 3 and any("±0,02" in x for x in zeilen), zeilen
+        if not rueckfall:   # Notiz über dem Schriftfeld, links vom Logo; die Bemerkung bleibt kurz
+            _pruefe_felder(z, freigegebene_spec(spec_pfad))
+        _pruefe_blatt(z)
+        zahl = _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)
+        assert zahl["toleranz"] >= 4, zahl
+        assert _sha(teil) == sha
+        assert _offen() == offen
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        p = {x["id"]: x for x in b["pruefungen"]}
+        assert p["sammelangaben"]["ok"] is True and "Z-SAM-8" in p["sammelangaben"]["regeln"], b["maengel"]
+        assert p["toleranzen"]["ok"] is True, b["maengel"]
+    finally:
+        shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)

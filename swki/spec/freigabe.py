@@ -24,7 +24,8 @@ from swki.spec.funktionen import FunktionFehler
 PRUEF_FELDER = ("art", "name", "parameter", "material", "eigenschaften", "pruefung")
 PRUEF_FELDER_BAUGRUPPE = ("art", "name", "parameter", "eigenschaften", "komponenten", "freiheitsgrade", "pruefung")
 OPTIONAL_BAUGRUPPE = ("bewegungen",)  # nur in der Prüfsumme, wenn vorhanden: Freigaben ohne Bewegungen bleiben gültig
-OPTIONAL_TEIL = ("verfahren", "toleranzen", "behandlung", "halbzeug")  # ebenso (Zeichnungsableitung §4.2)
+OPTIONAL_TEIL = ("verfahren", "toleranzen", "behandlung", "halbzeug",  # ebenso (Zeichnungsableitung §4.2)
+                 "zeichnungshinweise")  # Fertigungsanforderung auf der Zeichnung (Nutzer 29.11.2026)
 
 
 class FreigabeFehler(SwkiFehler):

@@ -54,7 +54,8 @@ from swki.zeichnung.zeichnung_pruefen import zeichnung_pruefen
 pytestmark = pytest.mark.sw
 REFERENZ = Path(__file__).parents[1] / "referenz" / "zeichnung"
 # spec, bestanden, Rückfall auf die SW-Standardformate (dort fehlt der Buchse nur Z1_5_SCHRIFTFELD)
-FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True)]
+FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True),
+          ("lochbild_z.yaml", True, False), ("lochbild_z.yaml", False, True)]   # Lochbild: Nutzer 29.11.2026
 # Gesamtreview „Z“: die Vorlage verknüpft BENENNUNG nicht mit der Eigenschaft und zeigt keine Dokumentart (Z1.5)
 Z1_5_SCHRIFTFELD = {("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Dokumentart")}
 OEFFNEN_SCHREIBEN = 1     # swOpenDocOptions_Silent (ohne ReadOnly: die Kopie wird verändert)

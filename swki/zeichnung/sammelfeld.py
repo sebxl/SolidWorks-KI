@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass
 
 from swki.zeichnung.blatt import SCHRIFTFELD_MM, zeichenfeld
+from swki.zeichnung.formatsatz import Formatsatz, absolut
 
 SAMMEL_ZEICHEN = 72                 # Zeichen je Zeile im Band (180 mm, live 2,36 mm je Zeichen)
 SAMMEL_ZEICHEN_MM = 180 / SAMMEL_ZEICHEN   # Breite je Zeichen mit Reserve (2,5 mm)
@@ -111,3 +112,44 @@ def rauheitsfeld(band: tuple[float, float, float, float], zeilen: list[str]) -> 
 def sammelzeilen_lage(band: tuple[float, float, float, float]) -> tuple[float, float]:
     """Linke obere Ecke des Sammelhinweises (`SetPosition2`)."""
     return band[0] + SAMMEL_LINKS_MM, band[3] - SAMMEL_OBERKANTE_MM
+
+
+# --- Zeichnungshinweise im Firmen-Schriftfeld (Nutzer 29.11.2026) ------------------------------------------------------
+# Passen die Hinweise nicht in die Bemerkung (`toleranzangaben.hinweise_als_notiz`), stehen sie als Notiz in einem Band
+# über dem Schriftfeld, links vom Logo – wie die Sammelangaben im SW-Rückfall (Zeilen, Lage der Notiz, Prüfung am PDF).
+
+
+def hinweisband(format_: str, satz: Formatsatz, zeilen: list[str]) -> tuple[float, float, float, float] | None:
+    """Band der Hinweisnotiz (Blatt-mm): so breit wie das Schriftfeld bis zum Logo, eine Zeile `ZEILE_MM` je Zeile nach
+    `hinweis_zeilen`; None ohne Zeilen."""
+    if not zeilen:
+        return None
+    _, y0, x1, _ = zeichenfeld(format_)
+    sb, sh = satz.schriftfeld_mm
+    rechts = absolut(satz.logo, (x1, y0))[0] if satz.logo else x1
+    return (x1 - sb, y0 + sh, rechts, y0 + sh + len(hinweis_zeilen(zeilen, satz)) * ZEILE_MM)
+
+
+def hinweis_zeilen(hinweise: list[str], satz: Formatsatz) -> list[str]:
+    """Hinweise umgebrochen auf die Breite des Hinweisbands (`SAMMEL_ZEICHEN_MM` je Zeichen wie im Band)."""
+    breite = satz.schriftfeld_mm[0] - (-satz.logo[0] if satz.logo else 0)
+    return umbrechen(hinweise, int((breite - SAMMEL_LINKS_MM) / SAMMEL_ZEICHEN_MM))
+
+
+def hinweise_pruefen(pdf_texte: list[tuple[str, tuple]], zeilen: list[str],
+                     band: tuple[float, float, float, float] | None) -> list[str]:
+    """Steht jede Zeile der Hinweisnotiz im PDF, innerhalb des Bands (±0,5 mm)? Meldungen ZEICHNUNGSHINWEIS_FEHLT und
+    ZEICHNUNGSHINWEIS_UEBERLAUF (nächster Treffer zur linken oberen Ecke des Bands)."""
+    meldungen = []
+    for z in zeilen:
+        treffer = [r for t, r in pdf_texte if " ".join(t.split()) == " ".join(z.split())]
+        if not treffer:
+            meldungen.append(f"ZEICHNUNGSHINWEIS_FEHLT: „{z}“ nicht im PDF")
+            continue
+        if band is None:
+            continue
+        r = min(treffer, key=lambda r: math.dist((r[0], r[1]), (band[0], band[3])))
+        if r[0] < band[0] - 0.5 or r[1] < band[1] - 0.5 or r[2] > band[2] + 0.5 or r[3] > band[3] + 0.5:
+            meldungen.append(f"ZEICHNUNGSHINWEIS_UEBERLAUF: „{z}“ bei ({r[0]:.0f}, {r[1]:.0f})–({r[2]:.0f}, {r[3]:.0f}) mm "
+                             f"außerhalb des Bands ({band[0]:.0f}, {band[1]:.0f})–({band[2]:.0f}, {band[3]:.0f}) mm")
+    return meldungen

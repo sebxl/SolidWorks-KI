@@ -56,7 +56,8 @@ from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhal
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
 from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
-from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_soll, schriftfeld_werte
+from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweise_pruefen
+from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
 from swki.zeichnung.zuordnung import max_je_ansicht
 
@@ -1112,8 +1113,9 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         protokoll = (aus_bg.protokoll if aus_bg else
                      json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8")))
         plan = massplan(spec, protokoll)
-        # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) keiner
-        sammel = 0.0 if satz.sammel_in_feldern else sammelhoehe_mm(spec)
+        # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) nur für Zeichnungs-
+        # hinweise, die nicht in die Bemerkung passen (Nutzer 29.11.2026)
+        sammel = hinweishoehe_mm(spec, satz) if satz.sammel_in_feldern else sammelhoehe_mm(spec)
         basis = next(a.rolle for a in ansichten if a.modellansicht)
         # Runde D/E: Einzelheit ab Z rückwärts, Schnitt ab A; Bezugsbuchstaben und der Schnittbuchstabe sind vergeben
         buchstabe = einzelheit_buchstabe(0, {m.text for m in plan if m.quelle == "bezug"} | bezugsbuchstaben
@@ -1188,8 +1190,11 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                             {m.merkmal: anf.instanzen(spec, m.merkmal) for m in plan})
         zeilen_sammel = sammelangaben(spec)
         if satz.sammel_in_feldern:  # Z1.5: die Felder zeigen Eigenschaften des Teils – nur lesen, nie schreiben
-            band = None
+            notiz = hinweis_zeilen(hinweise_als_notiz(spec), satz)
+            band = hinweisband(format_, satz, notiz)
             meldungen += schriftfeld_eigenschaften_fehlen(lies_eigenschaften(model), spec)
+            if band is not None:
+                meldungen += anf.hinweise_setzen(drw, notiz, band)
         else:
             band = anf.sammelband(format_, sammel)
             meldungen += anf.sammelangaben_setzen(drw, zeilen_sammel, format_, sammel)
@@ -1226,8 +1231,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
                                      hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz)
-        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz) if satz.sammel_in_feldern
-                                     else _sammel_im_pdf(pdf, zeilen_sammel, band))
+        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz) + _hinweise_im_pdf(pdf, notiz, band)
+                                     if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
         if anmerkungen:  # Nachbesserung C: was nach der letzten Runde noch kreuzt, steht in den Meldungen
             meldungen += _anmerkungen_kreuzen(views, notizen, anmerkungen, anm_kanten, pdf, anm_linien)
@@ -1265,6 +1270,23 @@ def _sammel_im_pdf(pdf: Path, zeilen: list[str], band: tuple) -> list[str]:
     except ImportError:
         return ["SAMMELANGABE_FEHLT: Sammelangaben im PDF ungeprüft – pymupdf fehlt (Extra pdf)"]
     return anf.sammel_pruefen(pdf_texte, zeilen, band)
+
+
+def _hinweise_im_pdf(pdf: Path, zeilen: list[str], band: tuple | None) -> list[str]:
+    """`sammelfeld.hinweise_pruefen` am PDF (Hinweisnotiz über dem Firmen-Schriftfeld); ohne pymupdf
+    ZEICHNUNGSHINWEIS_FEHLT „ungeprüft“."""
+    if not zeilen:
+        return []
+    try:
+        pdf_texte = texte(pdf)
+    except ImportError:
+        return ["ZEICHNUNGSHINWEIS_FEHLT: Zeichnungshinweise im PDF ungeprüft – pymupdf fehlt (Extra pdf)"]
+    return hinweise_pruefen(pdf_texte, zeilen, band)
+
+
+def hinweishoehe_mm(spec: dict, satz: fs.Formatsatz) -> float:
+    """Höhe des Hinweisbands über dem Firmen-Schriftfeld (0 ohne Hinweisnotiz, `toleranzangaben.hinweise_als_notiz`)."""
+    return len(hinweis_zeilen(hinweise_als_notiz(spec), satz)) * SAMMEL_ZEILE_MM
 
 
 def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:

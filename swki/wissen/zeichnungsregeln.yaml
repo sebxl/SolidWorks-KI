@@ -119,6 +119,13 @@
   beleg: B
   art: hart
   herkunft: norm
+- id: Z-SAM-8
+  pruefung: sammelangaben
+  text: Jeder Zeichnungshinweis der Spec (zeichnungshinweise, Fertigungsanforderung) steht auf der Zeichnung – im Feld Bemerkung, wenn er dort Platz hat, sonst als Notiz über dem Schriftfeld; im SW-Standardformat als Zeile im Band.
+  quelle: "Nutzer 29.11.2026 (Fertigungsanforderung als Zeichnungshinweis, z. B. „Innenkanten R ≤ 1“)"
+  beleg: C
+  art: hart
+  herkunft: projekt
 - id: Z-SCH-1
   pruefung: schriftfeld
   text: Pflichtfelder nach ISO 7200 gefüllt, außer Freigegeben (Z-SCH-2); Eigentümer bis Z1.5 nur Hinweis (Plan Entscheidung 3).

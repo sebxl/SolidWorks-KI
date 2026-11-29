@@ -1734,6 +1734,17 @@ def sammelangaben_setzen(drw, zeilen: list[str], format_: str, hoehe_mm: float) 
     return meldungen
 
 
+def hinweise_setzen(drw, zeilen: list[str], band: tuple[float, float, float, float]) -> list[str]:
+    """Zeichnungshinweise als Notiz ohne Hinweislinie im Hinweisband über dem Schriftfeld (Firmen-Schriftfeld, wenn sie
+    nicht in die Bemerkung passen; Nutzer 29.11.2026), linke obere Ecke wie die Sammelangaben im Band
+    (`sammelzeilen_lage`). Liefert Meldungen ZEICHNUNGSHINWEIS_NICHT_GESETZT."""
+    x, lage_y = sammelzeilen_lage(band)
+    if _notiz_an(drw, "\n".join(zeilen), x, lage_y + SAMMEL_OBERKANTE_MM) is None:
+        return [f"ZEICHNUNGSHINWEIS_NICHT_GESETZT: {' '.join(zeilen)} – InsertNote abgelehnt"]
+    drw.ClearSelection2(True)
+    return []
+
+
 def _ausserhalb(r: tuple, feld: tuple, tol: float = 0.5) -> bool:
     return r[0] < feld[0] - tol or r[1] < feld[1] - tol or r[2] > feld[2] + tol or r[3] > feld[3] + tol
 

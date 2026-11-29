@@ -211,14 +211,47 @@ def halbzeugtext(h: dict) -> str:
     return text
 
 
+def zeichnungshinweise(spec: dict) -> list[str]:
+    """Zeichnungshinweise der Spec (Fertigungsanforderungen, Nutzer 29.11.2026), Leerraum zusammengefasst."""
+    return [" ".join(h.split()) for h in spec.get("zeichnungshinweise") or ()]
+
+
 def sammelangaben(spec: dict) -> list[str]:
     """Zeilen der Sammelangabe in fester Reihenfolge: Allgemeintoleranz, Tolerierung, Kanten, Maßgebend, Behandlungen,
-    Halbzeug."""
+    Halbzeug, Zeichnungshinweise (Band im SW-Rückfall; Regel je Zeile: `sammel_regeln`)."""
     zeilen = [_ALLGEMEINTOLERANZ, _TOLERIERUNG, _KANTEN, MASSGEBEND]
     zeilen += [behandlungstext(b) for b in spec.get("behandlung", [])]
     if "halbzeug" in spec:
         zeilen.append(halbzeugtext(spec["halbzeug"]))
-    return zeilen
+    return zeilen + zeichnungshinweise(spec)
+
+
+def sammel_regeln(spec: dict) -> list[str]:
+    """Regel je Zeile von `sammelangaben` (gleiche Reihenfolge): Z-SAM-1, -2, -6, -4, Behandlung und Halbzeug Z-SAM-5,
+    Zeichnungshinweise Z-SAM-8."""
+    hinweise = len(zeichnungshinweise(spec))
+    zeilen = len(sammelangaben(spec))
+    return ["Z-SAM-1", "Z-SAM-2", "Z-SAM-6", "Z-SAM-4"] + ["Z-SAM-5"] * (zeilen - 4 - hinweise) + ["Z-SAM-8"] * hinweise
+
+
+def _bemerkung_fest() -> list[str]:
+    return [TOLERIERUNG, MASSGEBEND]
+
+
+def hinweise_in_bemerkung(spec: dict) -> bool:
+    """Firmen-Schriftfeld (krampe): stehen die Zeichnungshinweise im Feld „Bemerkung“? Nur, wenn die ganze Bemerkung
+    samt Hinweisen in der Schrift des Formats ohne Verkleinerung hineinpasst (Nutzer 29.11.2026 „falls Platz“, Breite
+    `formatsatz.textbreite_mm`); sonst stehen sie als Notiz über dem Schriftfeld (`hinweise_als_notiz`). Entscheidet
+    `swki bauen` (schreibt die Bemerkung ins Teil), `swki zeichnen` und die Prüfung gleich."""
+    from swki.zeichnung.formatsatz import KRAMPE, passt_ins_feld  # spät: formatsatz kennt die Toleranztexte nicht
+
+    hinweise = zeichnungshinweise(spec)
+    return bool(hinweise) and passt_ins_feld(KRAMPE, "Bemerkung", "; ".join(_bemerkung_fest() + hinweise))
+
+
+def hinweise_als_notiz(spec: dict) -> list[str]:
+    """Zeichnungshinweise, die im Firmen-Schriftfeld nicht in die Bemerkung passen: Notiz über dem Schriftfeld."""
+    return [] if hinweise_in_bemerkung(spec) else zeichnungshinweise(spec)
 
 
 # --- Felder des Firmen-Schriftfelds (Z1.5 vorgezogen, Nutzer 28.11.2026 „Ja, in die Felder“) ---------------------------
@@ -251,7 +284,8 @@ def halbzeug_felder(h: dict) -> dict[str, str]:
 def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
     """(Regel, Teil-Eigenschaft, Text) für das Firmen-Schriftfeld: Pflichtfelder (Z-SCH-1) und die Sammelangaben in
     der Reihenfolge des Bands (Z-SAM-1, -2, -6, -4, Sammelrauheit Z-SAM-7, Behandlung und Halbzeug Z-SAM-5). Tolerierung
-    und „Maßgebend“ haben kein eigenes Feld: sie stehen in der Bemerkung."""
+    und „Maßgebend“ haben kein eigenes Feld: sie stehen in der Bemerkung, dahinter die Zeichnungshinweise (Z-SAM-8),
+    wenn sie hineinpassen (`hinweise_in_bemerkung`)."""
     eig = spec.get("eigenschaften") or {}
     soll = [("Z-SCH-1", "Benennung", eig.get("Benennung", spec.get("name", ""))),
             ("Z-SCH-1", "Zeichnungsnummer", eig.get("Zeichnungsnummer", spec.get("name", ""))),
@@ -263,6 +297,8 @@ def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
         soll += [("Z-SAM-5", k, v) for k, v in behandlung_felder(b).items()]
     if "halbzeug" in spec:
         soll += [("Z-SAM-5", k, v) for k, v in halbzeug_felder(spec["halbzeug"]).items()]
+    if hinweise_in_bemerkung(spec):
+        soll += [("Z-SAM-8", "Bemerkung", h) for h in zeichnungshinweise(spec)]
     return soll
 
 
