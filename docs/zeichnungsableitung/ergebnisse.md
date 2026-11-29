@@ -834,7 +834,8 @@ sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne 
   `swki zeichnen` aus der Freigabe-Kopie, aus der auch gebaut wurde.
 - Bindung an das Teil (Review-Fix 29.11.2026): Das Teilprotokoll im Lauf der Baugruppe bzw. Änderung trägt `baustand`
   (SHA-256 der Freigabe-Kopie laut `freigabe.json` und der gebauten Spec, geschrieben von `swki bauen`, auch bei
-  übernommenen Teilen, und vom Bestands-Bau). Ist das Teil selbst nach dem Lauf neu freigegeben (andere Kopie), seine
+  übernommenen Teilen, und vom Bestands-Bau, vor dem Bau). Ist das Teil selbst nach dem Lauf neu freigegeben (andere
+  Kopie), gilt seine Freigabe nicht mehr (Anforderung geändert, nicht neu freigegeben), ist seine
   Spec geändert (Baugruppe: Arbeitsdatei samt Bauweg; Änderung: Freigabe-Kopie) oder nennt die Baugruppe es nicht mehr,
   ist der Lauf für das Teil `veraltet`: nie bestanden (`swki status` Empfehlung `baugruppe` mit Grund), `swki zeichnen`
   und `zeichnung pruefen` brechen auch mit `--lauf N` ab (`TEIL_LAUF_VERALTET`) – nie Zeichnung mit neuem Soll auf dem

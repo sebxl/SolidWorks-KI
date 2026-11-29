@@ -68,8 +68,9 @@ def baugruppen_auftrag(tmp_path: Path, deckel: dict | None = None) -> SimpleName
              teilpruefungen: dict | None = None, teile: tuple[str, ...] = ("spannplatte_z.yaml", "deckel.yaml"),
              teil_status: str = "ok", baustand: bool = True, gestartet: str = "2026-11-29T10:00:00") -> Path:
         """Lauf n der Baugruppe; bericht/pruefer: True/False = bestanden/nicht, None = fehlt."""
-        stand = {d: {"baustand": freigabe_baustand(ordner / d, s)} if baustand else {}
-                 for d, s in (("spannplatte_z.yaml", platte), ("deckel.yaml", deckel))}
+        geladen = lade_baugruppe(bg).teile  # wie swki bauen (`_baue_teile`)
+        stand = {d: {"baustand": freigabe_baustand(ordner / d, geladen[d])} if baustand else {}
+                 for d in ("spannplatte_z.yaml", "deckel.yaml")}
         protokolle = {"spannplatte_z.yaml": {**a.protokoll_platte, "status": teil_status, "schluessel": "s1",
                                              **stand["spannplatte_z.yaml"]},
                       "deckel.yaml": {"status": "ok", "dauer_s": 1.0, "knoten": [], "schluessel": "s2",

@@ -62,7 +62,7 @@ def _teil_ziel(b: Baulauf, datei: str) -> Path:
     return b.ordner / dokument_name(b.bg.quellen[b.bg.komponente_von(datei)], b.auftrag, b.standard)
 
 
-def _baue_teil(b: Baulauf, r, datei: str, schluessel: str) -> Exception | None:
+def _baue_teil(b: Baulauf, r, datei: str, schluessel: str, stand: dict) -> Exception | None:
     tp = Protokoll(b.auftrag, datei, b.protokoll.lauf, r.sw_jahr)
     model, ctx, fehler = baue_teil_dokument(b.app, r, b.standard, b.bg.teile[datei], b.bg.pfad.parent / datei,
                                             b.auftrag, tp)
@@ -76,8 +76,7 @@ def _baue_teil(b: Baulauf, r, datei: str, schluessel: str) -> Exception | None:
         fehler = fehler or e
     tp.status = "fehler" if fehler else "ok"
     tp.fehler = fehler_dict(fehler) if fehler else None
-    b.protokoll.teile[datei] = {**tp.als_dict(), "schluessel": schluessel,
-                                "baustand": baustand(b.bg.pfad.parent / datei, b.bg.teile[datei])}
+    b.protokoll.teile[datei] = {**tp.als_dict(), "schluessel": schluessel, "baustand": stand}
     if fehler is not None:
         knoten = next((k.id for k in tp.knoten if k.status == "fehler"), "speichern")
         f = fehler_dict(fehler)
@@ -85,7 +84,7 @@ def _baue_teil(b: Baulauf, r, datei: str, schluessel: str) -> Exception | None:
     return None
 
 
-def _uebernimm_teil(b: Baulauf, datei: str, q: wiederverwendung.Quelle, schluessel: str) -> bool:
+def _uebernimm_teil(b: Baulauf, datei: str, q: wiederverwendung.Quelle, schluessel: str, stand: dict) -> bool:
     """Datei der Quelle in den Lauf kopieren, Prüfsumme prüfen, ohne Fenster öffnen (wie Norm-/Kaufteile) und den
     Kontext wie swki pruefen aus Datei und Quellprotokoll aufbauen. False → neu bauen (z. B. gleichnamiges Dokument
     schon offen)."""
@@ -116,7 +115,7 @@ def _uebernimm_teil(b: Baulauf, datei: str, q: wiederverwendung.Quelle, schluess
                                 "dauer_s": round(time.perf_counter() - beginn, 3),
                                 "phasen": {"wiederverwenden": round(time.perf_counter() - beginn, 3)},
                                 "schluessel": schluessel, "wiederverwendet": {"lauf": q.lauf, "datei_sha256": q.sha256},
-                                "baustand": baustand(b.bg.pfad.parent / datei, b.bg.teile[datei])}
+                                "baustand": stand}
     return True
 
 
@@ -125,13 +124,15 @@ def _baue_teile(b: Baulauf, r, wiederverwenden: bool = True) -> Exception | None
     übernehmen (BTP Umbau 3); Abbruch beim ersten Fehler. Das Protokoll steht am Ende in Spec-Reihenfolge."""
     umg = wiederverwendung.umgebung(b.app, r, b.standard, b.auftrag)
     schluessel = {d: wiederverwendung.schluessel(s, d, b.bg.pfad.parent, umg) for d, s in b.bg.teile.items()}
+    # vor dem Bau: Freigabe-Kopie und Spec, wie sie geladen sind (`swki.pruefung.teillauf` vergleicht mit lade_yaml)
+    stand = {d: baustand(b.bg.pfad.parent / d, s) for d, s in b.bg.teile.items()}
     plan = wiederverwendung.plane(r, b.auftrag, b.bg.pfad, schluessel)
     folge = plan.zu_bauen(list(b.bg.teile), wiederverwenden)
     fehler = None
     for datei in folge + ([d for d in b.bg.teile if d not in folge] if wiederverwenden else []):
-        if datei not in folge and _uebernimm_teil(b, datei, plan.quellen[datei], schluessel[datei]):
+        if datei not in folge and _uebernimm_teil(b, datei, plan.quellen[datei], schluessel[datei], stand[datei]):
             continue
-        if (fehler := _baue_teil(b, r, datei, schluessel[datei])) is not None:
+        if (fehler := _baue_teil(b, r, datei, schluessel[datei], stand[datei])) is not None:
             break
     b.protokoll.teile = {d: b.protokoll.teile[d] for d in b.bg.teile if d in b.protokoll.teile}
     return fehler

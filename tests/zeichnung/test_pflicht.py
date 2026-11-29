@@ -123,3 +123,9 @@ def test_codes_stehen_nur_im_bericht():
 
     assert {"ZEICHNUNG_ENTFAELLT", "VERFAHREN_FEHLT"} <= set(NUR_BERICHT)
     assert not {"ZEICHNUNG_ENTFAELLT", "VERFAHREN_FEHLT"} & set(MELDUNG_REGEL)
+
+
+def test_unbekanntes_verfahren_entfaellt_nicht_still():
+    """Tippfehler (`frasen`): zeichnungspflicht läuft vor dem Schema – nie als „additiv“ entfallen; das Schema meldet ihn."""
+    assert zeichnungspflicht(_spec(verfahren="frasen", material="ABS"), "platte.yaml") == (None, [])
+    assert schema_befunde(_spec(verfahren="frasen")) != []

@@ -34,9 +34,10 @@ def zeichnungspflicht(spec: dict, teil: str) -> tuple[str | None, list[str]]:
     verfahren = spec.get("verfahren")
     if verfahren in GEZEICHNET:
         return None, []
+    if verfahren == "druck":
+        return f"ZEICHNUNG_ENTFAELLT: {teil} – additiv gefertigt (verfahren: druck), wird nicht abgeleitet ({NUTZER})", []
     if verfahren is not None:
-        return (f"ZEICHNUNG_ENTFAELLT: {teil} – additiv gefertigt (verfahren: {verfahren}), wird nicht abgeleitet "
-                f"({NUTZER})"), []
+        return None, []   # unbekannter Wert: das Schema meldet ihn (lade_spec), nie still entfallen
     if druckwerkstoff(spec):
         return (f"ZEICHNUNG_ENTFAELLT: {teil} – Druckwerkstoff {spec['material']} ohne verfahren: verfahren setzen "
                 f"(druck: keine Zeichnung; fraesen/drehen: wird gezeichnet) ({NUTZER})"), []

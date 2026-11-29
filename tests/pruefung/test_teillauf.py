@@ -223,11 +223,11 @@ def test_teil_aus_der_baugruppe_entfernt_alter_lauf_zaehlt_nicht(bg):
 
 def test_zwei_komponenten_desselben_teils_teilpruefung_der_ersten(bg):
     """Die Teilprüfung steht unter der ersten Komponente mit `quelle.teil` (`swki.baugruppe.bewertung`)."""
-    spec = yaml.safe_load(bg.bg.read_text(encoding="utf-8"))
-    spec["komponenten"].append({"id": "platte2", "quelle": {"teil": "spannplatte_z.yaml"}})
-    _schreibe_yaml(bg.bg, spec)
     bg.lauf(1, teilpruefungen={"platte": {"bestanden": True, "maengel": 0}, "deckel": {"bestanden": True, "maengel": 0}})
     bg.lauf(2, teilpruefungen={"platte2": {"bestanden": True, "maengel": 0}, "deckel": {"bestanden": True, "maengel": 0}})
+    spec = yaml.safe_load(bg.bg.read_text(encoding="utf-8"))   # zweite Komponente erst danach (nur gelesen, nicht gebaut)
+    spec["komponenten"].append({"id": "platte2", "quelle": {"teil": "spannplatte_z.yaml"}})
+    _schreibe_yaml(bg.bg, spec)
     eins, zwei = tl.teil_laeufe(bg.teil)
     assert eins.bestanden is True
     assert zwei.bestanden is False and "platte" in zwei.grund and "platte2" not in zwei.grund
@@ -269,3 +269,37 @@ def test_aenderung_teil_nach_dem_lauf_neu_freigegeben(tmp_path, monkeypatch):
     freigeben(a.teil, teil)
     (t,) = tl.teil_laeufe(a.teil)
     assert t.bestanden is False and "neu freigegeben" in t.veraltet and "aenderung.yaml" in t.grund
+
+
+def test_arbeitsdatei_nach_der_freigabe_geaendert_ohne_neufreigabe_ist_nicht_bestanden(bg):
+    """Review-Vorschlag (a): die Freigabe des Teils selbst gilt nicht mehr (Anforderung geändert, nicht freigegeben) –
+    auch ein Lauf ohne baustand ist dann nicht bestanden."""
+    bg.lauf(1, baustand=False, gestartet="2999-01-01T00:00:00")
+    _schreibe_yaml(bg.deckel, dict(bg.deckel_spec, parameter={**bg.deckel_spec["parameter"], "H": 16}))
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.bestanden is False and "Freigabe gilt nicht mehr" in d.veraltet
+
+
+def test_aenderung_arbeitsdatei_geaendert_ohne_neufreigabe(tmp_path, monkeypatch):
+    from swki.spec.laden import lade_yaml
+
+    a = aenderungs_auftrag(tmp_path, monkeypatch)
+    monkeypatch.setattr(tl, "lade_rechner", lambda: a.r)
+    a.lauf(1)
+    teil = lade_yaml(a.teil)
+    teil["parameter"]["H"] = 20
+    _schreibe_yaml(a.teil, teil)
+    (t,) = tl.teil_laeufe(a.teil)
+    assert t.bestanden is False and "Freigabe gilt nicht mehr" in t.veraltet
+
+
+def test_baustand_der_fixture_kommt_aus_dem_laderweg_von_swki_bauen(bg):
+    """Der Bau hasht die Spec aus `lade_baugruppe(...).teile` vor dem Bau; `teillauf` vergleicht mit `lade_yaml` der
+    Arbeitsdatei – beide Wege müssen dieselbe Summe geben, sonst wäre jeder frische Lauf „geändert“."""
+    from swki.baugruppe.laden import lade_baugruppe
+    from swki.spec.freigabe import spec_sha256
+    from swki.spec.laden import lade_yaml
+
+    geladen = lade_baugruppe(bg.bg).teile
+    for datei in ("spannplatte_z.yaml", "deckel.yaml"):
+        assert spec_sha256(geladen[datei]) == spec_sha256(lade_yaml(bg.ordner / datei))

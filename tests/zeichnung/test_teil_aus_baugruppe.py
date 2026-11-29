@@ -399,3 +399,17 @@ def test_bericht_der_baugruppe_meldet_keine_zeichnung_ihrer_teile(bg, monkeypatc
     erg = befehle.bericht(bg.bg)
     assert "zeichnung" not in erg
     assert "ZEICHNUNG_PRUEFBERICHT_FEHLT" not in (bg.ordner / "bericht.md").read_text(encoding="utf-8")
+
+
+def test_bericht_bei_unlesbarer_baugruppe_ueberschreibt_den_baugruppen_bericht_nicht(bg, monkeypatch):
+    """Ist die einzige Baugruppen-YAML unlesbar, gibt es keinen Kandidaten: `bericht` bricht ab (TEIL_LAUF_SPEC_UNLESBAR),
+    statt als Einzelteil `bericht.md` der Baugruppe zu überschreiben."""
+    monkeypatch.setattr(befehle, "_compiler_aenderungen", lambda seit: [])
+    bg.lauf(1)
+    (bg.ordner / "bericht.md").write_text("Bericht der Baugruppe", encoding="utf-8")
+    bg.bg.write_text("art: [baugruppe\n", encoding="utf-8")
+    assert befehle.status(bg.teil)["code"] == "TEIL_LAUF_SPEC_UNLESBAR"
+    with pytest.raises(tl.TeilLaufFehler) as e:
+        befehle.bericht(bg.teil)
+    assert _code(e) == "TEIL_LAUF_SPEC_UNLESBAR" and "vorrichtung.yaml" in str(e.value)
+    assert (bg.ordner / "bericht.md").read_text(encoding="utf-8") == "Bericht der Baugruppe"

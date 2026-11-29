@@ -238,13 +238,13 @@ def bericht(spec_pfad: Path) -> dict:
     spec_pfad = spec_pfad.resolve()
     spec = lade_spec_beliebig(spec_pfad)
     stand, teil_laeufe_bg = _status(spec_pfad)
+    if stand["empfehlung"] == "fehler":   # Review Teillauf I2: nie still als Teil ohne Lauf weiter
+        raise TeilLaufFehler(stand["code"], stand["text"])
     alle = stand["laeufe"]
     letzter = alle[-1]["lauf"] if alle else None
     if stand.get("baugruppe"):
         from swki.zeichnung.zeichnen import uebergabe_datei, zeichnungsname  # spät importiert (COM-Module)
 
-        if stand["empfehlung"] == "fehler":   # Review Teillauf I2: nie still als Teil ohne Lauf weiter
-            raise TeilLaufFehler(stand["code"], stand["text"])
         if not alle:
             raise SwkiFehler(f"Kein Bericht für {spec_pfad.name}: {stand['text']}")
         t = lauf_aus(teil_laeufe_bg, spec_pfad, letzter)

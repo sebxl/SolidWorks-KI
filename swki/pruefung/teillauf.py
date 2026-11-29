@@ -34,7 +34,7 @@ from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner, proto
 from swki.cli import SwkiFehler
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung import schleife
-from swki.spec.freigabe import freigabe_eintrag, freigegebene_spec, spec_sha256
+from swki.spec.freigabe import FreigabeFehler, freigabe_eintrag, freigegebene_spec, pruefe_freigabe, spec_sha256
 from swki.spec.laden import SpecFehler, art_der_datei, lade_yaml
 
 ARTEN = ("baugruppe", "aenderung")
@@ -139,6 +139,10 @@ def _veraltet(art: str, spec_pfad: Path, bg: Path, bg_spec: dict, tp: dict, prot
     eintrag = freigabe_eintrag(spec_pfad)
     if eintrag is None:
         return f"{name} ist nicht freigegeben"
+    try:  # Anforderungen der Arbeitsdatei nach der Freigabe geändert (nicht neu freigegeben)
+        pruefe_freigabe(spec_pfad, lade_yaml(spec_pfad))
+    except (FreigabeFehler, SpecFehler) as e:
+        return f"{name}: Freigabe gilt nicht mehr ({e}) {neu}"
     stand = tp.get("baustand")
     if stand:
         if stand.get("freigabe_kopie_sha256") != eintrag.get("kopie_sha256"):
