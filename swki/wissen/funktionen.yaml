@@ -10,9 +10,9 @@ stiftbohrung:
   passung: H7
   huelle: true
   quelle: "Recherche Kap. 7 (Stiftbohrung H7 für m6-Stift: C, unbelegt); Nutzer 28.11.2026: Stiftbohrung ohne eigene
-    Rauheit (Sammelrauheit gilt)"
-  beleg: {passung: C}
-  bestaetigt: false
+    Rauheit (Sammelrauheit gilt); Nutzer 29.11.2026: H7 bestätigt (H7 mit Hülle für Zylinderstift m6)"
+  beleg: {passung: C}   # Norm- und Praxisstütze bleibt C; bestätigt hat der Nutzer (29.11.2026)
+  bestaetigt: true
 
 lagersitz_welle:
   passung: k6

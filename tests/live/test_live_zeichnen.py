@@ -44,7 +44,6 @@ FAELLE = [("buchse", "buchse.yaml", True), ("stil", "spannplatte.yaml", False)]
 # ANMERKUNG_KREUZT mehr.
 REST_SPANNPLATTE_Z = {
     "RAUHEIT_NUR_EINE_INSTANZ",  # nur der Taschenboden (t1/s1): SolidWorks setzt eine Hinweislinie
-    "FUNKTION_UNBESTAETIGT",     # stiftbohrung: Passung H7 (C) bestätigt der Nutzer
     "ANSICHT_DICHT",             # Nutzer 19.11.2026: „13 Maße hinnehmen“
     "EINZELHEIT_NICHT_FUER",     # Protokoll der Ansichtswahl
     "EINZELHEIT",                # Protokoll: Tasche in die Einzelheit ausgelagert

@@ -332,8 +332,10 @@ def test_ohne_anforderungen_wie_bisher():
 
 
 def test_funktion_unbestaetigt_gemeldet():
-    assert any(m.startswith("FUNKTION_UNBESTAETIGT: st")
-               for m in massplan_meldungen(_lade_ref("zeichnung/spannplatte_z.yaml")))
+    spec = _lade_ref("zeichnung/spannplatte_z.yaml")
+    assert not any(m.startswith("FUNKTION_UNBESTAETIGT") for m in massplan_meldungen(spec))   # H7 bestätigt 29.11.
+    spec["features"][0]["funktion"] = "lagersitz_welle"
+    assert any(m.startswith("FUNKTION_UNBESTAETIGT: f1") for m in massplan_meldungen(spec))
 
 
 def test_form_lage_it_ohne_tabelle_gemeldet():

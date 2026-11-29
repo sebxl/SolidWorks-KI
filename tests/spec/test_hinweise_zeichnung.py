@@ -47,8 +47,13 @@ def test_feine_rauheit_mit_schleifen_ohne_hinweis():
 
 
 def test_unbestaetigter_tabellenwert():
-    [h] = funktion_hinweise({"features": [{"id": "s1", "typ": "normbohrung", "funktion": "stiftbohrung"}]})
+    [h] = funktion_hinweise({"features": [{"id": "s1", "typ": "extrusion", "funktion": "lagersitz_welle"}]})
     assert h["art"] == "funktion" and h["pfad"] == "features[0].funktion" and "Nutzer" in h["meldung"]
+
+
+def test_stiftbohrung_ohne_hinweis():
+    """Nutzer 29.11.2026: H7 der Stiftbohrung bestätigt – kein Hinweis mehr."""
+    assert funktion_hinweise({"features": [{"id": "s1", "typ": "normbohrung", "funktion": "stiftbohrung"}]}) == []
 
 
 def test_bestaetigter_wert_ohne_hinweis():
@@ -63,7 +68,7 @@ def test_hinweise_enthaelt_funktion():
     assert any(h["art"] == "funktion" for h in hinweise(
         {"features": [PLATTE, {"id": "s1", "typ": "normbohrung", "art": "stift", "groesse": "8", "fase": 0.5,
                                "flaeche": {"feature": "f1", "flaeche": "+y"}, "positionen": [[0, 0]], "tiefe": 8,
-                               "funktion": "stiftbohrung"}]}))
+                               "funktion": "gleitpassung_bohrung"}]}))
 
 
 def test_position_ohne_oe_zone_als_hinweis():
