@@ -829,18 +829,54 @@ sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne 
   behalten `zeichnung.json`). Gleicher Zeichnungsname zweier Teile eines Laufs: `ZEICHNUNG_NAME_BELEGT`.
 - Freigabe: Jede Teil-Spec hat im Baugruppen- und Änderungs-Auftrag einen eigenen Eintrag in `freigabe.json` samt Kopie
   und `anforderungen`; `pruefe_freigabe` und `funktionen_veraltet` gelten für sie unverändert (wie beim Einzelteil).
-  Gilt die Freigabe der Baugruppe bzw. Änderung nicht mehr, steht das als Meldung `FREIGABE_AUFTRAG_VERALTET` (nur
-  Bericht) im Ergebnis, ohne zu sperren. Bei einer Änderung zeichnet `swki zeichnen` aus der Freigabe-Kopie, aus der auch
-  gebaut wurde.
+  Gilt die Freigabe der Baugruppe bzw. Änderung nicht mehr, weil ein **anderes** Teil geändert wurde, steht das als
+  Meldung `FREIGABE_AUFTRAG_VERALTET` (nur Bericht) im Ergebnis, ohne zu sperren. Bei einer Änderung zeichnet
+  `swki zeichnen` aus der Freigabe-Kopie, aus der auch gebaut wurde.
+- Bindung an das Teil (Review-Fix 29.11.2026): Das Teilprotokoll im Lauf der Baugruppe bzw. Änderung trägt `baustand`
+  (SHA-256 der Freigabe-Kopie laut `freigabe.json` und der gebauten Spec, geschrieben von `swki bauen`, auch bei
+  übernommenen Teilen, und vom Bestands-Bau). Ist das Teil selbst nach dem Lauf neu freigegeben (andere Kopie), seine
+  Spec geändert (Baugruppe: Arbeitsdatei samt Bauweg; Änderung: Freigabe-Kopie) oder nennt die Baugruppe es nicht mehr,
+  ist der Lauf für das Teil `veraltet`: nie bestanden (`swki status` Empfehlung `baugruppe` mit Grund), `swki zeichnen`
+  und `zeichnung pruefen` brechen auch mit `--lauf N` ab (`TEIL_LAUF_VERALTET`) – nie Zeichnung mit neuem Soll auf dem
+  alten Teil. Läufe ohne `baustand` (vor dem 29.11.2026): Freigabezeitpunkt des Teils nach Laufbeginn gilt als
+  Neufreigabe; eine Neufreigabe der Baugruppe stempelt alle Teile neu, alte Läufe gelten dann für alle Teile als
+  veraltet (neu bauen, Unverändertes wird übernommen). Den Bauweg eines solchen alten Laufs prüft nichts (offen).
+- Fehler werden nicht mehr verschluckt: `swki status` meldet `TEIL_LAUF_MEHRDEUTIG`, `TEIL_NICHT_IM_LAUF`,
+  `TEIL_LAUF_SPEC_UNLESBAR` (unlesbare YAML im Ordner, sie könnte die Baugruppe sein) und `TEIL_LAUF_PROTOKOLL_UNLESBAR`
+  (Protokoll oder Prüfbericht kein JSON) als Empfehlung `fehler` mit `code`; ohne Lauf der Baugruppe heißt die Empfehlung
+  `baugruppe` (nie Erstbau des Teils allein); `swki bericht` bricht in beiden Fällen klar ab.
 - `swki status` nennt für ein solches Teil die Läufe der Baugruppe (`baugruppe`, Empfehlung `bestanden` oder
   `baugruppe`); `swki bericht` schreibt `<teil>.bericht.md` (bericht.md gehört der Baugruppe), der Bericht der Baugruppe
   zeigt keine Zeichnungen ihrer Teile.
 - Im Auftrag AP68-Pruefstation-Rev2 (29.11., nur gelesen): Rutsche, Kamerahalter und Kamerasäule lösen auf Lauf 3 von
   `pruefstation_rev2.yaml` auf (bestanden, Teildateien vorhanden). Kamerahalter und Kamerasäule haben eine veraltete
   Teil-Freigabe (Arbeitsdatei am 29.11. geändert: `halbzeug`, `verfahren`, `funktion`, Eigenschaft Halbzeug entfernt;
-  `swki zeichnen` bricht mit FREIGABE_VERALTET ab), die Rutsche zeichnet mit FREIGABE_AUFTRAG_VERALTET. Lauf 3 ist vom
+  `swki zeichnen` bricht mit FREIGABE_VERALTET ab), die Rutsche zeichnete mit FREIGABE_AUFTRAG_VERALTET (seit der Nutzerentscheidung vom 29.11. entfällt ihre Zeichnung: ABS, Druckteil). Lauf 3 ist vom
   16.11., vor Z1.5: Den Teilen fehlen die Schriftfeld-Eigenschaften (SCHRIFTFELD_EIGENSCHAFT_FEHLT, Z-SCH-1) – für eine
   prüfbare Zeichnung braucht es nach der neuen Freigabe der Änderung einen neuen Lauf.
+
+## Nutzerentscheidung 29.11.2026: Zeichnungsableitung nur für spanend gefertigte Teile
+
+Wörtlich (Präzisierung, ersetzt „Alle Teile, die am Ende 3D gedruckt werden, müssen nicht in die Zeichnungsableitung“):
+Zeichnungsableitung nur für Teile, die gefräst, gedreht, geschliffen oder erodiert werden. Additiv gefertigte Teile und
+Kaufteile (dazu zählen Normteile und Profile wie profil_40x80) werden nicht abgeleitet.
+
+- Form nach Design §4.1: `verfahren` bleibt das Grundverfahren, neu `druck` (additiv) neben `fraesen` und `drehen`;
+  Schleifen und Erodieren stehen weiter als `bearbeitung` am Feature (ein geschliffenes Drehteil hat `verfahren: drehen`),
+  deshalb kein `schleifen`/`erodieren` in `verfahren`. Prüfsumme wie bisher nur, wenn `verfahren` vorhanden ist.
+- `swki.zeichnung.pflicht`: `verfahren` fraesen/drehen → zeichnen; `druck` oder `art: kaufteil` → `swki zeichnen`,
+  `swki zeichnung pruefen` und `durchlauf --zeichnung` zeichnen nicht und melden `ZEICHNUNG_ENTFAELLT: <teil> – <Grund>
+  (Nutzer 29.11.2026)` (Ergebnis `entfaellt: true`, kein Fehler, `durchlauf --zeichnung` baut dann auch nicht). Ohne
+  `verfahren` wird rückwärtskompatibel gezeichnet, mit Meldung `VERFAHREN_FEHLT`; ohne `verfahren` mit typischem
+  Druckwerkstoff (ABS, PLA, PETG, ASA, PA12, exakt verglichen) entfällt die Zeichnung mit dem Hinweis „verfahren setzen“.
+  `swki validieren` meldet einen Druckwerkstoff ohne `verfahren` als Hinweis (`art: zeichnung`, Pfad `verfahren`).
+- Beide Codes stehen in `NUR_BERICHT` (kein Mangel der Zeichnung). Die Referenzen `buchse/buchse.yaml` und
+  `stil/spannplatte.yaml` haben kein `verfahren` und bleiben so (Prüfsumme, Wiederverwendung); der Live-Test
+  `test_live_zeichnen.test_zeichnen` erwartet dort `VERFAHREN_FEHLT`. Die Z-Referenzen tragen `verfahren`.
+- Offen: Eine Teil-Spec, die nur ein Profil oder Kaufteil nachbildet (in AP68-Pruefstation-Rev2 `profil_40x80`,
+  `nutenstein`, je `art: teil` ohne `verfahren`: gezeichnet mit `VERFAHREN_FEHLT`), erkennt swki
+  nicht sicher; dort setzt der Nutzer künftig `verfahren` bzw. zeichnet sie nicht. Die Rutsche-Spec des Nutzers bleibt
+  unverändert (ABS ohne `verfahren`: Zeichnung entfällt mit Hinweis; ebenso `kabelbindersockel`).
 
 ## Lochbild-Maße und Zeichnungshinweise (Nutzer 29.11.2026, Prüfstation AP 6.8)
 
@@ -880,6 +916,8 @@ nicht geprüft; Meldungen `ZEICHNUNGSHINWEIS_FEHLT`/`_NICHT_GESETZT` (Z-SAM-8), 
 
 ## Offen für Z1.3/Z1.4
 
+- **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
+  setzen bzw. nicht zeichnen. **Bauweg alter Baugruppen-Läufe ohne `baustand`:** nur der Freigabezeitpunkt wird geprüft.
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
   16 + 4 = 20 über Seitenansicht und Schnitt, Nutlage doppelt (27 und 24 + 6/2), gespiegelte Tasche ohne „2 ד bzw.
   Symmetrie, Kernlochtiefe der Gewinde (nur „M6 – 10 tief“, Bohrtiefe 12 fehlt). Eigene Folgeaufgabe (Stufe 2/3).

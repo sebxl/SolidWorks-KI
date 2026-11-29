@@ -216,7 +216,7 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   Nur wo sie nicht passt, einzelne Werte überschreiben (`passung` oder `toleranz: {oben, unten}`, `rauheit: {Ra}`,
   `form_lage: [{art, wert, bezug, mmr}]`, `huelle`). Ⓔ nur an Passmaßen (ISO 8015, Nutzer 16.11.2026).
   ```yaml
-  verfahren: fraesen                      # fraesen | drehen
+  verfahren: fraesen                      # fraesen | drehen | druck (additiv: keine Zeichnung)
   bezuege: {A: {feature: f1, flaeche: "-y"}, B: {feature: f1, flaeche: "-x"}}   # Anlageflächen
   toleranzen: {A_achse: {oben: 0.02, unten: -0.02}}   # Maße ohne eigenes Feature, je Parameter
   halbzeug: {art: flach, norm: "EN 10058", masse: "100 x 20"}
@@ -231,6 +231,11 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   zusammenfassen und Muster/`positionen` wechseln bleibt Bauweg. `validieren` meldet unbekannte Funktionen, Ⓔ ohne
   Passung, Bezugsbuchstaben ohne `bezuege`, `toleranzen` ohne Parameter als Befund.
 
+- Zeichnungspflicht (Nutzer 29.11.2026): Abgeleitet werden nur gefräste, gedrehte, geschliffene oder erodierte Teile.
+  `verfahren` immer setzen: `fraesen` oder `drehen` (Schleifen/Erodieren als `bearbeitung` am Feature), `druck` für
+  3D-Druck – dann zeichnet swki nicht (`ZEICHNUNG_ENTFAELLT`), ebenso nie Kaufteile, Normteile und Profile. Ohne
+  `verfahren` zeichnet swki mit Meldung `VERFAHREN_FEHLT`, bei Druckwerkstoff (ABS, PLA, PETG, ASA, PA12) gar nicht.
+  Eine Teil-Spec, die nur ein Profil oder Kaufteil nachbildet, nicht zeichnen.
 - Zeichnung (Zeichnungsableitung Z1.3): `swki zeichnen <spec>` zeichnet den letzten bestandenen Lauf (`--lauf N` für einen
   ungeprüften, mit Meldung) – Blatt, Ansichten nach Maßbedarf, Maße aus dem Maßplan (SLDDRW, PDF, PNG im Laufordner unter
   `zeichnung/`). Die Maße kommen aus der Spec: `bezug` an Lagen entscheidet, von wo bemaßt wird. `meldungen` lesen;
