@@ -128,6 +128,23 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   - Beispiel (Platte L × B um den Ursprung, zwei Gewinde 10 mm vom linken Rand, symmetrisch ±ZG): Rechteck
     `bezug: {u: mitte, v: mitte}`, `normbohrung` mit `positionen: [["=-L/2+RA", "=ZG"], ["=-L/2+RA", "=-ZG"]]` und
     `bezug: {u: "-rand", v: mitte}`.
+  - **Bezug auf eine andere Bohrung** (Lochbild-Maße, Nutzer 29.11.2026; Vorlage `tests/referenz/zeichnung/lochbild_z.yaml`):
+    nur an `bohrung`/`normbohrung` darf eine Achse eine **Liste je Position** sein (gleich lang wie `positionen`), mit
+    `{bohrung: n}` (Nummer ab 1 wie `instanz` in `pruefung`) für „Abstand zur Bohrung n“. SolidWorks bemaßt dann zwischen
+    den beiden Achsen (bei gleicher Lage: Ausrichtung, kein Maß 0); `positionen` bleiben absolut. Ein Lochbild-Maß mit
+    Toleranz bekommt einen eigenen Parameter in der Koordinate (`"=SZ1+SA"`) und `toleranzen: {SA: …}` – das
+    Zeichnungsmaß trägt sie, weil roh der Unterschied der Koordinaten ist (`=(SZ1+SA) - (SZ1)`). Tolerierte Parameter
+    nicht in Koordinaten von Positionen mit Rand- oder Ursprungsbezug: deren Maß trüge die Toleranz mit (Kette so legen,
+    dass am Rand nur Koordinaten ohne sie hängen). Keine Kette, die sich schließt (`validieren`: „zyklisch“); ein anderes
+    Feature als Ziel gibt es noch nicht.
+    ```yaml
+    # Stiftabstand 15 ±0,02: Bohrung 1 zum Rand, Bohrung 2 über Bohrung 1
+    positionen: [["=SY", "=SZ1"], ["=SY", "=SZ1+SA"]]
+    bezug: {u: "-rand", v: ["-rand", {bohrung: 1}]}
+    # Lochbild ±0,1 (T3 vorn auseinander, A2 hinten darüber): u 1 → 2 (T3), 2 → 3 (T3/2), 3 zum Rand; v 1 zum Rand
+    positionen: [["=KY+T3/2", "=Z0+A1"], ["=KY-T3/2", "=Z0+A1"], ["=KY", "=Z0+A1+A2"]]
+    bezug: {u: [{bohrung: 2}, {bohrung: 3}, "-rand"], v: ["-rand", {bohrung: 1}, {bohrung: 1}]}
+    ```
 - Endbedingungen: `blind`, `durch_alles`, `mittig`, `bis_flaeche` (`flaeche`), `versatz_von_flaeche` (`flaeche`,
   `abstand`; der Versatz geht zur Skizze hin – z. B. Restwandstärke über der Unterseite). Bekannte Einschränkung: ein
   Aufsatz mit `versatz_von_flaeche`, dessen Skizze abgesetzt über der Zielfläche liegt, ergibt einen getrennten Körper

@@ -1,6 +1,7 @@
 import pytest
 
-from swki.bemassung import Auftrag, Kennpunkt, bezug_von, massplan, paare_mitte, rechteck_kennkoordinate
+from swki.bemassung import (Auftrag, Kennpunkt, bezug_der_position, bezug_von, ist_punktbezug, ist_rand_oder_flaeche,
+                            massplan, paare_mitte, rechteck_kennkoordinate)
 
 TOL = 1e-3
 LOCH = "kreis 8"
@@ -150,3 +151,59 @@ def test_rechteck_kennkoordinate(mitte, groesse, bezug, lage, soll):
 
 def test_rechteck_kennkoordinate_mitte_mit_versatz():
     assert rechteck_kennkoordinate(15, 40, "mitte", None) == pytest.approx(15)
+
+
+# --- Bezug auf eine andere Bohrung (Lochbild-Maße, Nutzer 29.11.2026) -------------------------------------------------
+
+
+def lochpunkt(u, v, bu="ursprung", bv="ursprung", partner=None):
+    return Kennpunkt(uv=(u, v), bezug={0: bu, 1: bv}, gruppe="position", partner=dict(partner or {}))
+
+
+def test_bezug_der_position_waehlt_den_eintrag_der_liste():
+    bezug = {"u": "-rand", "v": ["-rand", {"bohrung": 1}]}
+    assert bezug_der_position(bezug, 0) == {"u": "-rand", "v": "-rand"}
+    assert bezug_der_position(bezug, 1) == {"u": "-rand", "v": {"bohrung": 1}}
+    assert bezug_der_position(None, 3) == {}
+    assert ist_punktbezug({"bohrung": 2}) and not ist_punktbezug({"flaeche": {"nahe": [0, 0, 0]}})
+    assert not ist_punktbezug("-rand") and ist_rand_oder_flaeche({"flaeche": "+x"})
+    assert not ist_rand_oder_flaeche({"bohrung": 1}) and ist_rand_oder_flaeche("+rand")
+
+
+def test_saeule_stiftabstand_zur_ersten_bohrung():
+    """Kamerasäule: Bohrung 2 in v zu Bohrung 1 (Abstand 15), Bohrung 1 zum Rand."""
+    punkte = [lochpunkt(268.8, -110, "-rand", "-rand"),
+              lochpunkt(268.8, -95, "-rand", {"bohrung": 1}, partner={1: 0})]
+    ist = plan(punkte, {(0, 0): 256.8, (0, 1): -115.0, (1, 0): 256.8})
+    gleich(ist, [Auftrag("bezug", 0, 0, bezug="-rand", wert=12), Auftrag("bezug", 0, 1, bezug="-rand", wert=5),
+                 Auftrag("bezug", 1, 0, bezug="-rand", wert=12), Auftrag("punktabstand", 1, 1, partner=0, wert=15)])
+
+
+def test_halter_lochbild_kette_und_ausrichtung():
+    """Kamerahalter: 1 → 2 in u (21), 2 → 3 in u (10,5), 3 zum Rand; v: 1 zum Rand, 2 fluchtet mit 1, 3 → 1 (44,14).
+    Gleiche Lage auf der Achse wird eine Ausrichtung zwischen den Punkten, kein Maß 0."""
+    punkte = [lochpunkt(235.15, 26.72, {"bohrung": 2}, "-rand", partner={0: 1}),
+              lochpunkt(214.15, 26.72, {"bohrung": 3}, {"bohrung": 1}, partner={0: 2, 1: 0}),
+              lochpunkt(224.65, 70.86, "-rand", {"bohrung": 1}, partner={1: 0})]
+    ist = plan(punkte, {(0, 1): 17.9, (2, 0): 208.3})
+    gleich(ist, [Auftrag("punktabstand", 0, 0, partner=1, wert=pytest.approx(21)),
+                 Auftrag("bezug", 0, 1, bezug="-rand", wert=pytest.approx(8.82)),
+                 Auftrag("punktabstand", 1, 0, partner=2, wert=pytest.approx(10.5)),
+                 Auftrag("ausrichtung", 1, 1, partner=0),
+                 Auftrag("bezug", 2, 0, bezug="-rand", wert=pytest.approx(16.35)),
+                 Auftrag("punktabstand", 2, 1, partner=0, wert=pytest.approx(44.14))])
+
+
+def test_punktbezug_nimmt_nicht_an_mitte_paaren_teil():
+    """Ein Punkt mit Bohrungsbezug wird nie Partner einer Symmetrie (die legte ihn ganz fest, sein Maß wäre zu viel)."""
+    punkte = [lochpunkt(-20, 10, "mitte", "mitte"), lochpunkt(20, 10, "mitte", {"bohrung": 1}, partner={1: 0})]
+    ist = plan(punkte)
+    assert not [a for a in ist if a.art == "symmetrie"]
+    assert Auftrag("ausrichtung", 1, 1, partner=0) in ist
+
+
+def test_zwei_ausrichtungen_zu_punkten_sind_keine_deckung():
+    punkte = [lochpunkt(0, 0), lochpunkt(0, 0, {"bohrung": 1}, {"bohrung": 1}, partner={0: 0, 1: 0})]
+    ist = plan(punkte)
+    assert Auftrag("ausrichtung", 1, 0, partner=0) in ist and Auftrag("ausrichtung", 1, 1, partner=0) in ist
+    assert Auftrag("deckung", 0, 0) in ist and len(ist) == 3

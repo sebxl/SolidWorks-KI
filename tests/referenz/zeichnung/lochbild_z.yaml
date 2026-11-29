@@ -1,0 +1,56 @@
+# Referenz Zeichnungsableitung: Bohrungsbezug (Lochbild-Maße) und Zeichnungshinweise (Nutzer 29.11.2026). Nur für
+# Bau-, Zeichnungs- und Prüf-Tests; Geometrie nach den Rev2-Teilen der Prüfstation AP 6.8:
+# - 2 × Stiftbohrung Ø 4 H7 übereinander wie die Kamerasäule (f3): Bohrung 1 zum Rand, Bohrung 2 über Bohrung 1,
+#   Stiftabstand 15 ±0,02 (Parameter SA).
+# - 3 × M3 Durchgang wie der Kamerahalter (f3, Lochbild Basler): vorn 21 auseinander (T3), hinten 44,14 über den vorderen
+#   (A2), beide ±0,1; Lage zur Unterkante 8,82 (A1) und die hintere zum Rand nach ISO 2768-m. Kette in u: 1 → 2 (21),
+#   2 → 3 (10,5, trägt T3), 3 zum Rand; in v: 1 zum Rand, 2 fluchtet mit 1, 3 → 1 (44,14).
+# Platte 90 × 70 × 10, Ursprung linke vordere Ecke unten; Skizzen auf der Oberseite: X = u, Z = −v.
+art: teil
+name: LochbildZ
+verfahren: fraesen
+material: "6061-T6 (SS)"
+eigenschaften: {Benennung: Lochbildplatte}
+halbzeug: {art: flach, norm: "EN 755-5", masse: "100 x 12"}
+zeichnungshinweise: ["Innenkanten R ≤ 1"]
+toleranzen:
+  SA: {oben: 0.02, unten: -0.02}   # Stiftabstand 15
+  T3: {oben: 0.1, unten: -0.1}     # Lochbild Kamera: vordere M3 auseinander
+  A2: {oben: 0.1, unten: -0.1}     # Lochbild Kamera: hintere über den vorderen
+parameter: {L: 90, B: 70, H: 10, SX: 12, SZ1: 10, SA: 15, ST: 8, KX: 55, A1: 8.82, A2: 44.14, T3: 21}
+features:
+  - id: f1            # Platte
+    typ: extrusion
+    skizze: {ebene: oben, elemente: [{rechteck: {mitte: ["=L/2", "=B/2"], breite: "=L", hoehe: "=B"}}]}
+    ende: {typ: blind, tiefe: "=H"}
+  - id: f2            # 2 × Stiftbohrung Ø 4 (Kamerasäule f3)
+    typ: normbohrung
+    art: stift
+    groesse: "4"
+    funktion: stiftbohrung
+    flaeche: {feature: f1, flaeche: "+y"}
+    positionen: [["=SX", "=SZ1"], ["=SX", "=SZ1+SA"]]
+    tiefe: "=ST"
+    bezug: {u: "-rand", v: ["-rand", {bohrung: 1}]}
+    fase: 0.5
+  - id: f3            # 3 × M3 Durchgang (Kamerahalter f3)
+    typ: normbohrung
+    art: zylinderschraube
+    groesse: M3
+    flaeche: {feature: f1, flaeche: "+y"}
+    positionen: [["=KX+T3/2", "=A1"], ["=KX-T3/2", "=A1"], ["=KX", "=A1+A2"]]
+    durch: true
+    bezug: {u: [{bohrung: 2}, {bohrung: 3}, "-rand"], v: ["-rand", {bohrung: 1}, {bohrung: 1}]}
+    fase: 0.5
+pruefung:
+  huellquader: auto
+  volumen: {soll: auto}
+  masse_pruefen:
+    - {was: Stiftabstand, von: {feature: f2, instanz: 1, achse: true}, zu: {feature: f2, instanz: 2, achse: true},
+       soll: "=SA"}
+    - {was: M3 vorn Abstand, von: {feature: f3, instanz: 1, achse: true}, zu: {feature: f3, instanz: 2, achse: true},
+       soll: "=T3"}
+    - {was: M3 hinten über den vorderen, von: {feature: f3, instanz: 2, achse: true}, zu: {feature: f3, instanz: 3, achse: true},
+       soll: "=((T3/2)**2+A2**2)**0.5"}
+    - {was: Stift 1 zum linken Rand, von: {feature: f1, flaeche: "-x"}, zu: {feature: f2, instanz: 1, achse: true},
+       soll: "=SX"}

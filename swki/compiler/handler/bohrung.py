@@ -4,6 +4,7 @@ Jede Position ist eine Instanz (1, 2, …) in Spezifikationsreihenfolge. Die Ach
 berechnet (nicht aus der Flächenreihenfolge, die SolidWorks nicht stabil liefert).
 """
 
+from swki.bemassung import bezug_der_position
 from swki.compiler import sw
 from swki.compiler.fehler import FEATURE_NICHT_ERZEUGT, BauFehler
 from swki.compiler.handler.extrusion import ENDE, schnitt
@@ -17,9 +18,10 @@ from swki.compiler.topologie import loese_flaeche
 def _kreisschnitt(ctx, f: dict, durchmesser, tiefe, name: str, pfad: str):
     """Kreisschnitt an allen Positionen. pfad: Spec-Pfad der Felder durchmesser und tiefe ("features[i]" für die Bohrung,
     "features[i].senkung" für die Senkung); die Lage von Position k steht in features[i].positionen[k] und folgt dem
-    `bezug` der Bohrung (auch die Senkung)."""
+    `bezug` der Bohrung (auch die Senkung; als Liste je Position: Bohrungsbezug)."""
     se = ebene_aus_flaeche(loese_flaeche(ctx, f["flaeche"]))
-    kreise = [{"kreis": {"mitte": p, "durchmesser": durchmesser, "bezug": f.get("bezug")}} for p in f["positionen"]]
+    kreise = [{"kreis": {"mitte": p, "durchmesser": durchmesser, "bezug": bezug_der_position(f.get("bezug"), k)}}
+              for k, p in enumerate(f["positionen"])]
     positionen = f"{ctx.pfad(f['id'])}.positionen"
     pfade = [{"mitte": f"{positionen}[{k}]", "durchmesser": f"{pfad}.durchmesser"} for k in range(len(kreise))]
     skizze, se = skizziere(ctx, se, kreise, f"{name}_skizze", pfade)

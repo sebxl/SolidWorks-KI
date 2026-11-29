@@ -276,3 +276,64 @@ def test_gleichung_des_paarabstands_mit_negativer_koordinate():
         g.EvaluateAll
         sw.rebuild(ctx.model)
         assert sorted({round(z.punkt[2], 4) for z in flaechen(f2) if z.art == "zylinder"}) == [-25.0, 25.0]
+
+
+# --- Bohrungsbezug (Lochbild-Maße, Nutzer 29.11.2026) -----------------------------------------------------------------
+
+LOCHBILD = {"SA": 15, "KX": 10, "T3": 21, "A1": -22, "A2": 44.14}
+STIFTE = {"id": "f2", "typ": "normbohrung", "art": "stift", "groesse": "4", "flaeche": DECKFLAECHE,
+          "positionen": [[-40, -20], [-40, "=-20+SA"]], "tiefe": 8, "bezug": {"u": "-rand", "v": ["-rand", {"bohrung": 1}]}}
+KAMERA = {"id": "f3", "typ": "normbohrung", "art": "zylinderschraube", "groesse": "M3", "flaeche": DECKFLAECHE,
+          "positionen": [["=KX+T3/2", "=A1"], ["=KX-T3/2", "=A1"], ["=KX", "=A1+A2"]], "durch": True,
+          "bezug": {"u": [{"bohrung": 2}, {"bohrung": 3}, "-rand"], "v": ["-rand", {"bohrung": 1}, {"bohrung": 1}]}}
+LOECHER = {"id": "f4", "typ": "bohrung", "flaeche": DECKFLAECHE, "durchmesser": 5, "tiefe": 6,
+           "positionen": [[35, 15], [35, 25]], "bezug": {"u": "+rand", "v": ["+rand", {"bohrung": 1}]}}
+
+
+def _achsen_uv(feature) -> list[tuple[float, float]]:
+    """Achsen der Zylinder als (u, v) auf der Deckfläche (u = X, v = −Z), gerundet."""
+    return sorted({(round(z.punkt[0], 3), round(-z.punkt[2], 3)) for z in flaechen(feature) if z.art == "zylinder"})
+
+
+def test_bohrungsbezug_lochbild_voll_bestimmt():
+    """Stiftpaar (Säule), Dreieck der Kamera (Halter, Vorwärtsverweis 1 → 2, Kette 2 → 3, Ausrichtung 2 ↔ 1) und eine
+    einfache Bohrung (Kreisskizze): voll bestimmt, die Lochbild-Maße stehen als Maß zwischen den Punkten im
+    Maßprotokoll (roh = Unterschied der Koordinaten), die Bohrungen liegen, wo die Spec sie hat."""
+    spec = {"art": "teil", "name": "T", "parameter": LOCHBILD, "features": [KLOTZ, STIFTE, KAMERA, LOECHER]}
+    with gebautes_teil(spec) as (ctx, fehler, protokoll):
+        assert fehler is None, fehler
+        assert set(skizzenstatus(ctx.model).values()) == {sw.SW_FULLY_CONSTRAINED}
+        lagen = {m["pfad"]: m for k in protokoll.knoten if k.id in ("f2", "f3", "f4") for m in k.masse or ()
+                 if m["art"] == "lage"}
+        bezug = {p: (m["roh"], round(m["wert"], 6)) for p, m in lagen.items() if isinstance(m["bezug"], dict)}
+        assert bezug == {"features[1].positionen[1][1]": ("=(-20+SA) - (-20)", 15.0),
+                         "features[2].positionen[0][0]": ("=(KX+T3/2) - (KX-T3/2)", 21.0),
+                         "features[2].positionen[1][0]": ("=(KX-T3/2) - (KX)", 10.5),
+                         "features[2].positionen[2][1]": ("=(A1+A2) - (A1)", 44.14),
+                         "features[3].positionen[1][1]": (25 - 15, 10.0)}, bezug
+        assert "features[2].positionen[1][1]" not in lagen   # fluchtet mit Bohrung 1: Ausrichtung, kein Maß
+        f2 = ctx.model.FeatureByName("f2")
+        assert 15 in feature_masse(_unterfeature(f2, "f2_positionen"))
+        f3 = ctx.model.FeatureByName("f3")
+        werte = feature_masse(_unterfeature(f3, "f3_positionen"))
+        assert {21, 10.5, 44.14} <= set(werte), werte
+        assert _achsen_uv(f2) == [(-40, -20), (-40, -5)]
+        assert _achsen_uv(f3) == [(-0.5, -22), (10, 22.14), (20.5, -22)]
+        assert _achsen_uv(ctx.model.FeatureByName("f4")) == [(35, 15), (35, 25)]
+
+
+def test_bohrungsbezug_mit_gleichung_treibt_den_abstand():
+    """gleichungen: true – der Abstand zum Partner hängt allein am Ausdruck und bekommt eine Gleichung; SA ändern
+    verschiebt nur Bohrung 2."""
+    spec = {"art": "teil", "name": "T", "parameter": LOCHBILD, "gleichungen": True, "features": [KLOTZ, STIFTE]}
+    with gebautes_teil(spec) as (ctx, fehler, _):
+        assert fehler is None, fehler
+        g = ctx.model.GetEquationMgr
+        texte = [g.Equation(i) for i in range(g.GetCount)]
+        [abstand] = [t for t in texte if "@f2_positionen" in t]
+        assert '"SA"' in abstand, texte
+        dispid = g._oleobj_.GetIDsOfNames("Equation")
+        g._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYPUT, False, texte.index('"SA" = 15'), '"SA" = 18')
+        g.EvaluateAll
+        sw.rebuild(ctx.model)
+        assert _achsen_uv(ctx.model.FeatureByName("f2")) == [(-40, -20), (-40, -2)]

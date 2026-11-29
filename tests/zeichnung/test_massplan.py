@@ -436,3 +436,54 @@ def test_position_nicht_unterstuetzt_in_den_meldungen():
     meldung = next(m for m in massplan_meldungen(spec) if m.startswith("FORM_LAGE_NICHT_UNTERSTUETZT: f1"))
     assert MELDUNG_REGEL[meldung.split(":")[0]] == ("toleranzen", "Z-TOL-5")
     assert [m.form_lage.art for m in massplan(spec, {"knoten": []}) if m.quelle == "form_lage"] == ["koaxialitaet"]
+
+
+# --- Bohrungsbezug: Lochbild-Maße mit Toleranz (Nutzer 29.11.2026) ----------------------------------------------------
+
+
+def _mass(name, pfad, bezug, roh, wert, art="lage", vorzeichen=1):
+    return {"name": name, "pfad": pfad, "art": art, "bezug": bezug, "roh": roh, "vorzeichen": vorzeichen, "wert": wert,
+            "einheit": "mm"}
+
+
+def _lochbild_protokoll():
+    """Maßprotokoll der Referenz LochbildZ, wie der Compiler es schreibt (Bohrungsbezug: roh = Unterschied der
+    Koordinaten, Abstand 0 ist eine Ausrichtung ohne Maß)."""
+    return {"knoten": [
+        {"id": "f1", "masse": [_mass("D1@f1_skizze", "features[0].skizze.elemente[0].rechteck.breite", None, "=L", 90,
+                                     "groesse"),
+                               _mass("D2@f1_skizze", "features[0].skizze.elemente[0].rechteck.hoehe", None, "=B", 70,
+                                     "groesse"),
+                               _mass("D1@f1", "features[0].ende.tiefe", None, "=H", 10, "tiefe")]},
+        {"id": "f2", "masse": [_mass("D1@f2_positionen", "features[1].positionen[0][0]", "-rand", "=SX", 12),
+                               _mass("D2@f2_positionen", "features[1].positionen[0][1]", "-rand", "=SZ1", 10),
+                               _mass("D3@f2_positionen", "features[1].positionen[1][0]", "-rand", "=SX", 12),
+                               _mass("D4@f2_positionen", "features[1].positionen[1][1]", {"bohrung": 1},
+                                     "=(SZ1+SA) - (SZ1)", 15)]},
+        {"id": "f3", "masse": [_mass("D1@f3_positionen", "features[2].positionen[0][0]", {"bohrung": 2},
+                                     "=(KX+T3/2) - (KX-T3/2)", 21),
+                               _mass("D2@f3_positionen", "features[2].positionen[0][1]", "-rand", "=A1", 8.82),
+                               _mass("D3@f3_positionen", "features[2].positionen[1][0]", {"bohrung": 3},
+                                     "=(KX-T3/2) - (KX)", 10.5, vorzeichen=-1),
+                               _mass("D4@f3_positionen", "features[2].positionen[2][0]", "-rand", "=KX", 55),
+                               _mass("D5@f3_positionen", "features[2].positionen[2][1]", {"bohrung": 1},
+                                     "=(A1+A2) - (A1)", 44.14)]},
+    ]}
+
+
+def test_lochbild_toleranz_nur_an_den_lochbildmassen():
+    """Säule: Stiftabstand 15 ±0,02; Halter: 21 und 10,5 (T3) und 44,14 (A2) ±0,1 – Randmaße und 8,82 ohne Toleranz,
+    keine Meldung TOLERANZ_OHNE_MASS oder TOLERANZ_MEHRDEUTIG."""
+    spec, protokoll = _lade_ref("zeichnung/lochbild_z.yaml"), _lochbild_protokoll()
+    plan = _nach_name(massplan(spec, protokoll))
+    tol = {n: (m.treiber, m.toleranz) for n, m in plan.items() if n and n.split("@")[1] in ("f2_positionen",
+                                                                                          "f3_positionen")}
+    pm = lambda a: Toleranz(None, a, -a, False)  # noqa: E731
+    assert tol == {"D1@f2_positionen": (None, None), "D2@f2_positionen": (None, None),
+                   "D4@f2_positionen": ("SA", pm(0.02)),
+                   "D1@f3_positionen": ("T3", pm(0.1)), "D2@f3_positionen": (None, None),
+                   "D3@f3_positionen": ("T3", pm(0.1)), "D4@f3_positionen": (None, None),
+                   "D5@f3_positionen": ("A2", pm(0.1))}   # D3@f2 fällt als gleiche Lage wie D1@f2 weg (18.11.2026)
+    assert plan["D4@f2_positionen"].bezug == {"bohrung": 1} and plan["D4@f2_positionen"].art == "lage"
+    meldungen = massplan_meldungen(spec, protokoll)
+    assert not [m for m in meldungen if m.startswith(("TOLERANZ_OHNE_MASS", "TOLERANZ_MEHRDEUTIG"))], meldungen

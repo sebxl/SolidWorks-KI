@@ -678,6 +678,75 @@ def test_positionen_festlegen_mit_bezug(monkeypatch, modell):
     assert skizze.Name == "f2_positionen"
 
 
+def _positionen(monkeypatch, modell, positionen, bezug, parameter=None, gleichungen=False) -> Kontext:
+    """positionen_festlegen auf der Deckfläche des Blocks 100 × 60; die erste Position steht schon (SelectByRay)."""
+    ctx = _kontext(modell, parameter, gleichungen)
+    w = ctx.wert
+    modell.SketchManager._neu(w(positionen[0][0]) / 1000, w(positionen[0][1]) / 1000)
+    monkeypatch.setattr(modul, "positionsskizze", lambda feature: _Feature())
+    modul.positionen_festlegen(ctx, object(), lambda: _auf_flaeche(_block_kanten()), positionen, "f2_positionen",
+                               bezug, "features[1].positionen")
+    return ctx
+
+
+def test_positionen_bohrungsbezug_abstand_zwischen_den_punkten(monkeypatch, modell):
+    """Nutzer 29.11.2026 (Stiftabstand 15 ±0,02): Bohrung 2 in v zu Bohrung 1 – ein Maß zwischen den beiden Punkten,
+    roh ist der Unterschied der Koordinaten (treibt die Toleranz des Parameters im Ausdruck)."""
+    ctx = _positionen(monkeypatch, modell, [["=SY", "=SZ1"], ["=SY", "=SZ1+SA"]],
+                      {"u": "-rand", "v": ["-rand", {"bohrung": 1}]}, {"SY": -40, "SZ1": -20, "SA": 15})
+    erste, zweite = _punkt(modell, -40, -20), _punkt(modell, -40, -5)
+    assert ("vertikal", (zweite, erste)) in modell.masse("vertikal")
+    abstand = next(m for m in _lagen(ctx) if m["pfad"] == "features[1].positionen[1][1]")
+    assert abstand == {"name": abstand["name"], "pfad": "features[1].positionen[1][1]", "art": "lage",
+                       "bezug": {"bohrung": 1}, "roh": "=(SZ1+SA) - (SZ1)", "vorzeichen": 1, "wert": 15.0,
+                       "einheit": "mm"}
+    rand = sorted((m["pfad"], m["wert"]) for m in _lagen(ctx) if m["bezug"] == "-rand")
+    assert rand == [("features[1].positionen[0][0]", 10.0), ("features[1].positionen[0][1]", 10.0),
+                    ("features[1].positionen[1][0]", 10.0)]
+    assert modell.zaehlprobe() == (4, 4)
+
+
+def test_positionen_bohrungsbezug_kette_ausrichtung_und_vorwaertsverweis(monkeypatch, modell):
+    """Kamerahalter: 1 → 2 (Vorwärtsverweis), 2 → 3 in u; 2 fluchtet in v mit 1 (Ausrichtung, kein Maß 0)."""
+    par = {"KY": 0, "T3": 21, "Z0": -25, "A1": 8.82, "A2": 44.14}
+    ctx = _positionen(monkeypatch, modell, [["=KY+T3/2", "=Z0+A1"], ["=KY-T3/2", "=Z0+A1"], ["=KY", "=Z0+A1+A2"]],
+                      {"u": [{"bohrung": 2}, {"bohrung": 3}, "-rand"], "v": ["-rand", {"bohrung": 1}, {"bohrung": 1}]},
+                      par)
+    p1, p2, p3 = (_punkt(modell, u, v) for u, v in ((10.5, -16.18), (-10.5, -16.18), (0, 27.96)))
+    assert modell.beziehungen("sgHORIZONTALPOINTS2D") == [(p2, p1)]
+    assert ("horizontal", (p1, p2)) in modell.masse("horizontal") and ("horizontal", (p2, p3)) in modell.masse("horizontal")
+    assert ("vertikal", (p3, p1)) in modell.masse("vertikal")
+    werte = {m["pfad"]: (m["bezug"], m["roh"], m["vorzeichen"], round(m["wert"], 6)) for m in _lagen(ctx)}
+    assert werte["features[1].positionen[0][0]"] == ({"bohrung": 2}, "=(KY+T3/2) - (KY-T3/2)", 1, 21.0)
+    assert werte["features[1].positionen[1][0]"] == ({"bohrung": 3}, "=(KY-T3/2) - (KY)", -1, 10.5)
+    assert werte["features[1].positionen[2][1]"] == ({"bohrung": 1}, "=(Z0+A1+A2) - (Z0+A1)", 1, 44.14)
+    assert "features[1].positionen[1][1]" not in werte
+    assert modell.zaehlprobe() == (6, 6)
+
+
+def test_gleichung_des_bohrungsbezugs(monkeypatch, modell):
+    ctx = _positionen(monkeypatch, modell, [["=SY", "=SZ1"], ["=SY", "=SZ1+SA"]],
+                      {"u": "-rand", "v": ["-rand", {"bohrung": 1}]}, {"SY": -40, "SZ1": -20, "SA": 15}, True)
+    abstand = next(m for m in _lagen(ctx) if m["bezug"] == {"bohrung": 1})
+    assert modell.GetEquationMgr.texte == [f'"{abstand["name"]}" = ("SZ1" + "SA") - "SZ1"']
+
+
+def test_bohrungsbezug_ohne_partner_ist_ein_baufehler(monkeypatch, modell):
+    with pytest.raises(BauFehler) as e:
+        _positionen(monkeypatch, modell, [[-40, -20], [-40, -5]], {"v": [{"bohrung": 3}, "-rand"]})
+    assert e.value.code == "SKIZZE_UNGUELTIG" and "Bohrung 3" in str(e.value)
+
+
+def test_bohrung_kreise_mit_bohrungsbezug(monkeypatch, modell):
+    kanten = _block_kanten()
+    f = {"id": "f2", "typ": "bohrung", "flaeche": {"feature": "f1", "flaeche": "+y"}, "durchmesser": 4, "durch": True,
+         "positionen": [[-40, -20], [-40, -5]], "bezug": {"u": "-rand", "v": ["-rand", {"bohrung": 1}]}}
+    ctx = _bohren(monkeypatch, modell, kanten, f)
+    m = next(m for m in _lagen(ctx) if m["bezug"] == {"bohrung": 1})
+    assert (m["pfad"], m["roh"], m["wert"]) == ("features[1].positionen[1][1]", -5 - -20, 15)
+    assert ("vertikal", (_punkt(modell, -40, -5), _punkt(modell, -40, -20))) in modell.masse("vertikal")
+
+
 def _protokolliert_insert_sketch(monkeypatch, modell) -> list:
     """Attrappe wie oben, aber jeder InsertSketch steht in `folge`."""
     folge: list[str] = []
