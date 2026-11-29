@@ -14,6 +14,7 @@ from swki.pruefung.bewertung import baum_kennzahl, bewerte
 from swki.pruefung.bilder import screenshots
 from swki.pruefung.messen import kontext_aus_datei, messe, oeffne
 from swki.pruefung.schleife import empfehlung, lies_laeufe, lies_urteil, max_laeufe
+from swki.pruefung.teillauf import ARTEN, TeilLauf, TeilLaufFehler, teil_laeufe
 from swki.spec.freigabe import freigegebene_spec, pruefe_freigabe
 from swki.spec.laden import art_der_datei, lade_spec
 from swki.verbindung import verbinde
@@ -127,11 +128,37 @@ def pruefen(spec_pfad: Path, lauf: int | None = None) -> dict:
     return bericht
 
 
+def laeufe_aus_baugruppe(spec: dict, spec_pfad: Path, alle: list[dict]) -> list[TeilLauf] | None:
+    """Läufe eines Teils ohne eigene Läufe aus dem Lauf der Baugruppe/Änderung im selben Ordner (`swki.pruefung.teillauf`);
+    None: eigener Weg (eigene Läufe, keine Teil-Spec, keine Baugruppe, Teil in keinem Lauf, mehrdeutig, noch kein Lauf)."""
+    if alle or spec.get("art") in ARTEN:
+        return None
+    try:
+        return teil_laeufe(spec_pfad) or None
+    except TeilLaufFehler:
+        return None
+
+
+def empfehlung_teil(laeufe: list[TeilLauf], spec_pfad: Path) -> tuple[str, str]:
+    """Empfehlung für ein Teil, das im Lauf einer Baugruppe/Änderung entsteht: Nachbessern und Prüfen gehören der
+    Baugruppe (Code `baugruppe`), bestanden ist es mit dem letzten Lauf, der es baut."""
+    letzter = laeufe[-1]
+    bg = letzter.baugruppe.name
+    if letzter.bestanden:
+        return "bestanden", f"Lauf {letzter.lauf} von {bg} bestanden (Teil {spec_pfad.name}): Bericht schreiben"
+    return "baugruppe", (f"Lauf {letzter.lauf} von {bg} ist für {spec_pfad.name} nicht bestanden ({letzter.grund}): "
+                         f"Baugruppe weiterführen – swki status {bg}")
+
+
 def status(spec_pfad: Path, anweisung: int | None = None) -> dict:
     spec_pfad = spec_pfad.resolve()
     spec = lade_spec_beliebig(spec_pfad)
     alle = lies_laeufe(spec_pfad)
     maximal = max_laeufe(spec, lade_standard(), anweisung)
+    if (aus_bg := laeufe_aus_baugruppe(spec, spec_pfad, alle)) is not None:
+        code, text = empfehlung_teil(aus_bg, spec_pfad)
+        return {"spec": spec_pfad.name, "baugruppe": aus_bg[-1].baugruppe.name, "laeufe": [t.als_lauf() for t in aus_bg],
+                "max_laeufe": maximal, "empfehlung": code, "text": text}
     code, text = empfehlung(alle, maximal)
     return {"spec": spec_pfad.name, "laeufe": alle, "max_laeufe": maximal, "empfehlung": code, "text": text}
 
@@ -177,37 +204,58 @@ def pruefbericht_veraltet(pruefbericht: dict) -> bool:
     return hashlib.sha256(pfad.read_bytes()).hexdigest() != sha
 
 
-def zeichnung_liegt_vor(ordner: Path) -> bool:
-    """Liegt im Lauf-Ordner eine Zeichnung (Übergabe `zeichnung/zeichnung.json` oder eine SLDDRW)?"""
+def zeichnung_liegt_vor(ordner: Path, uebergabe: str = "zeichnung.json", zeichnung: str | None = None) -> bool:
+    """Liegt im Lauf-Ordner eine Zeichnung (Übergabe oder SLDDRW)? Eigener Lauf eines Einzelteils: `zeichnung/zeichnung.json`
+    oder irgendeine SLDDRW (ein Teil je Lauf). Teil aus dem Lauf einer Baugruppe: nur seine Übergabe
+    `<teil>.zeichnung.json` oder `<zeichnung>.slddrw` – den Ordner teilen sich dort mehrere Teile."""
     ausgabe = ordner / "zeichnung"
-    return (ausgabe / "zeichnung.json").is_file() or any(p.suffix.lower() == ".slddrw" for p in ausgabe.glob("*"))
+    return (ausgabe / uebergabe).is_file() or any(
+        p.suffix.lower() == ".slddrw" and (zeichnung is None or p.stem.casefold() == zeichnung.casefold())
+        for p in ausgabe.glob("*"))
 
 
 def bericht(spec_pfad: Path) -> dict:
+    """bericht.md des Auftrags. Ein Teil ohne eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag (`status` nennt
+    `baugruppe`) bekommt `<teil>.bericht.md` – bericht.md gehört dort der Baugruppe – mit den Läufen der Baugruppe, die
+    es bauen, und seiner Zeichnung."""
     spec_pfad = spec_pfad.resolve()
     spec = lade_spec_beliebig(spec_pfad)
     stand = status(spec_pfad)
     alle = stand["laeufe"]
     letzter = alle[-1]["lauf"] if alle else None
-    protokoll = _lies(lauf_datei(spec_pfad, letzter, "protokoll")) if letzter else None
-    erstes = _lies(lauf_datei(spec_pfad, alle[0]["lauf"], "protokoll")) if alle else None
+    if stand.get("baugruppe"):
+        from swki.pruefung.teillauf import teil_lauf
+        from swki.zeichnung.zeichnen import uebergabe_datei, zeichnungsname  # spät importiert (COM-Module)
+
+        t = teil_lauf(spec_pfad, letzter)
+        protokoll = t.protokoll
+        erstes = _lies(lauf_datei(t.baugruppe, alle[0]["lauf"], "protokoll"))
+        letzter_bericht = {"maengel": [{"knoten": [], "beschreibung": t.grund}]} if t.grund else None
+        letztes_urteil = None
+        namen = (uebergabe_datei(Path(), spec_pfad, aus_baugruppe=True).name, zeichnungsname(spec))
+        ziel = spec_pfad.parent / f"{spec_pfad.stem}.bericht.md"
+    else:
+        protokoll = _lies(lauf_datei(spec_pfad, letzter, "protokoll")) if letzter else None
+        erstes = _lies(lauf_datei(spec_pfad, alle[0]["lauf"], "protokoll")) if alle else None
+        letzter_bericht = _lies(lauf_datei(spec_pfad, letzter, "pruefbericht")) if letzter else None
+        letztes_urteil = _lies(lauf_datei(spec_pfad, letzter, "pruefer")) if letzter else None
+        namen = ()
+        ziel = spec_pfad.parent / "bericht.md"
     zeichnung = None
-    if letzter and (zb := _lies(lauf_datei(spec_pfad, letzter, "zeichnung.pruefbericht"))) is not None:
+    teil = letzter and spec.get("art") not in ARTEN  # Baugruppen und Änderungen haben keine eigene Zeichnung
+    if teil and (zb := _lies(lauf_datei(spec_pfad, letzter, "zeichnung.pruefbericht"))) is not None:
         zeichnung = {"pruefbericht": zb, "urteil": lies_urteil(lauf_datei(spec_pfad, letzter, "zeichnungspruefer")),
                      "pruefbericht_veraltet": pruefbericht_veraltet(zb)}
-    elif letzter and zeichnung_liegt_vor(lauf_ordner(lade_rechner(), auftrag_name(spec_pfad), letzter)):
+    elif teil and zeichnung_liegt_vor(lauf_ordner(lade_rechner(), auftrag_name(spec_pfad), letzter), *namen):
         # Gesamtreview I2: `swki zeichnen` löscht den alten Prüfbericht, `zeichnung pruefen` bei Abbruch – nie still
         zeichnung = {"pruefbericht": None, "urteil": None, "pruefbericht_fehlt": True}
     text = bericht_markdown(
         spec, auftrag_name(spec_pfad), alle, (stand["empfehlung"], stand["text"]),
-        _lies(lauf_datei(spec_pfad, letzter, "pruefbericht")) if letzter else None,
-        _lies(lauf_datei(spec_pfad, letzter, "pruefer")) if letzter else None,
-        protokoll,
+        letzter_bericht, letztes_urteil, protokoll,
         _compiler_aenderungen(erstes["gestartet"]) if erstes else [],
         ausgabe=_ausgabe_fuer_bericht(spec_pfad, alle) if spec.get("art") == "aenderung" else None,
         zeichnung=zeichnung,
     )
-    ziel = spec_pfad.parent / "bericht.md"
     ziel.write_text(text, encoding="utf-8")
     erg = {"bericht": str(ziel), "status": stand["empfehlung"]}
     if zeichnung:

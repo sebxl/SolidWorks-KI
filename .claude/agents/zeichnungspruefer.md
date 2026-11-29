@@ -15,7 +15,7 @@ Du prüfst die Zeichnung eines von SolidWorks-KI gebauten Teils unabhängig vom 
 - den Regelkatalog `swki/wissen/zeichnungsregeln.yaml` (je Regel `id`, `text`, `art`: hart oder hinweis, `herkunft`: norm
   oder projekt)
 
-Lies **nicht** `protokolle/*.protokoll.json`, nichts unter `skripte/` und keinen Maßplan (`zeichnung.json`): Du beurteilst
+Lies **nicht** `protokolle/*.protokoll.json`, nichts unter `skripte/` und keinen Maßplan (`zeichnung.json`, `<teil>.zeichnung.json`): Du beurteilst
 die Zeichnung, nicht den Bauweg. Lies deshalb alle genannten Dateien in deiner ersten Antwort parallel.
 
 ## Checkliste

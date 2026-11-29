@@ -949,6 +949,8 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
 NUR_BERICHT: dict[str, str] = {
     "FUNKTION_UNBESTAETIGT": "C-Werte bestätigt der Nutzer (CLAUDE.md, Zeichnungsableitung); Hinweis",
     "LAUF_NICHT_BESTANDEN": "Urteil über das Teil, nicht über die Zeichnung (Zeichnung nur zur Ansicht)",
+    "FREIGABE_AUFTRAG_VERALTET": "Freigabe der Baugruppe bzw. Änderung des Auftrags; verbindlich für die Zeichnung ist die "
+                                 "Freigabe der Teil-Spec (wie beim Einzelteil)",
     "ANSICHT_DICHT": "Maß ist gezeichnet; die Obergrenze je Ansicht ist Hausregel, Lesbarkeit prüft Z-LES-1",
     "ANSICHT_VOLL": "wie ANSICHT_DICHT",
     "EINZELHEIT": "Protokoll der Ansichtswahl; Maße prüft „vollständig“, die Einzelheit Z-ANS-3",

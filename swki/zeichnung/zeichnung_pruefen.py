@@ -13,22 +13,24 @@ from typing import Callable
 
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.konfig import lade_rechner, lade_standard
+from swki.pruefung.teillauf import teil_lauf
 from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
 from swki.spec.laden import lade_spec
 from swki.zeichnung.ist import Ist, ist_zu_dict
 from swki.zeichnung.massplan import Mass, _rund, massplan, massplan_meldungen
 from swki.zeichnung.pruefen import bewerte, masse_umbenennen, merkmale_zuordnen
 from swki.zeichnung.regeln import lade_regeln
-from swki.zeichnung.zeichnen import ZeichnungFehler, _sha, schreibe_uebergabe, waehle_lauf, zeichnungsname
+from swki.zeichnung.zeichnen import (ZeichnungFehler, _sha, schreibe_uebergabe, spec_aus_baugruppe, uebergabe_datei,
+                                    waehle_lauf, zeichnungsname)
 
 Leser = Callable[[Path, dict[str, str]], Ist]
 
 
-def kopf_pruefung(sha_ist: str, uebergabe: dict | None) -> list[str]:
+def kopf_pruefung(sha_ist: str, uebergabe: dict | None, datei: str = "zeichnung/zeichnung.json") -> list[str]:
     """Stimmt die Zeichnung noch mit der Übergabe von `swki zeichnen` überein? Eine Handänderung ist eine Meldung, kein
     Abbruch; ohne Übergabe gibt es keinen Soll-Stand und der Befehl bricht ab."""
     if not uebergabe:
-        raise ZeichnungFehler("ZEICHNUNG_UEBERGABE_FEHLT", "zeichnung/zeichnung.json fehlt – zuerst swki zeichnen")
+        raise ZeichnungFehler("ZEICHNUNG_UEBERGABE_FEHLT", f"{datei} fehlt – zuerst swki zeichnen")
     if sha_ist != uebergabe.get("sha256_slddrw"):
         return ["ZEICHNUNG_GEAENDERT: die Zeichnung weicht von der Übergabe ab (Handänderung?) – swki aenderungen"]
     return []
@@ -75,23 +77,28 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
     # Anforderungen schützt die Prüfsumme, den Tabellenstand von funktionen.yaml die Kopfprüfung (C1)
     spec = lade_spec(spec_pfad)
     pruefe_freigabe(spec_pfad, spec)
+    aus_bg = teil_lauf(spec_pfad, lauf)  # Teil aus dem Lauf einer Baugruppe/Änderung (None: eigener Lauf)
+    if aus_bg is not None:  # Meldungen wie beim Zeichnen (gleicher Text zählt einmal), heutiger Stand der Freigabe
+        spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
+        meldungen += auftrag_meldungen
     ordner = lauf_ordner(r, auftrag, lauf)
     ausgabe = ordner / "zeichnung"
-    teil = ordner / f"{dateiname(spec, auftrag, standard)}.sldprt"
+    teil = ordner / (aus_bg.datei if aus_bg else f"{dateiname(spec, auftrag, standard)}.sldprt")
     zeichnung = ausgabe / f"{zeichnungsname(spec)}.slddrw"
     pdf, png = zeichnung.with_suffix(".pdf"), zeichnung.with_suffix(".png")
-    uebergabe_pfad = ausgabe / "zeichnung.json"
+    uebergabe_pfad = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
     daten = json.loads(uebergabe_pfad.read_text(encoding="utf-8")) if uebergabe_pfad.exists() else None
     if not zeichnung.exists():
         raise ZeichnungFehler("ZEICHNUNG_FEHLT", f"{zeichnung} fehlt – zuerst swki zeichnen (Lauf {lauf})")
     if not teil.exists():
         raise ZeichnungFehler("ZEICHNUNG_TEIL_FEHLT", f"{teil} fehlt (Lauf {lauf})")
     sha_drw = _sha(zeichnung)
-    kopf = kopf_pruefung(sha_drw, daten)
+    kopf = kopf_pruefung(sha_drw, daten, f"zeichnung/{uebergabe_pfad.name}")
     if veraltet := funktionen_veraltet(spec_pfad):
         kopf.append(veraltet)
     meldungen += daten.get("meldungen") or []
-    protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))
+    protokoll = (aus_bg.protokoll if aus_bg else
+                 json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8")))
     plan = massplan(spec, protokoll)
     meldungen_soll = massplan_meldungen(spec, protokoll)
     if _wirkung(plan) != _wirkung(daten.get("plan") or []):

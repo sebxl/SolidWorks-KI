@@ -808,6 +808,37 @@ Offen: Ein Blatt, auf dem die Einzelheit im Blattmaßstab bleibt, kommt bei den 
 - Offen beim Nutzer: Härtestil als Hausregel (ISO 15787:2016 empfohlen oder DIN 6773); Angabe „darf nicht behandelt
   werden“ (z. B. weich bleibendes Gewinde) hat noch kein Feld; PDF-Kandidaten (iTeh-Auszug ISO 15787:2016) brauchen OK.
 
+## Teile aus Baugruppen-Aufträgen zeichnen (29.11.2026)
+
+Eine Teil-Spec in einem Baugruppen- oder Änderungs-Auftrag hat keine eigenen Läufe; gebaut und geprüft wird sie im Lauf
+der Baugruppe (Design §5). `swki.pruefung.teillauf` löst das auf: Hat die Teil-Spec keine `<teil>.lauf-N.protokoll.json`,
+sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne Freigabe-Kopien), deren Lauf-Protokolle
+`teile["<teil>.yaml"]` tragen. Mehrere solche Specs: `TEIL_LAUF_MEHRDEUTIG`; Läufe vorhanden, aber keiner baut das Teil:
+`TEIL_NICHT_IM_LAUF`. Je Lauf liefert es das Teilprotokoll (Maßplan), die Teildatei im Lauf-Ordner (Baugruppe:
+`<auftrag>_<name>.sldprt`; Änderung: `<name>.SLDPRT` aus `neue_dateien`) und „bestanden“: Lauf der Baugruppe bestanden
+(Bau, `swki pruefen`, Prüfer), Teil gebaut und Teilprüfung im Prüfbericht bestanden (Baugruppe unter der Komponenten-ID,
+Änderung unter dem Dateinamen; fehlt sie: nicht bestanden). Eigene Läufe haben Vorrang, dann bleibt alles wie bisher.
+
+- `swki zeichnen`, `swki zeichnung pruefen`, `durchlauf --zeichnung` nehmen den letzten bestandenen Lauf der Baugruppe;
+  `--lauf N` zeichnet auch einen ungeprüften Lauf (Meldung `LAUF_NICHT_BESTANDEN` mit Grund). `durchlauf --zeichnung` baut
+  für ein solches Teil nie (das Teil entsteht im Lauf der Baugruppe) und nennt die Baugruppe. Der Zeichnungsprüfer
+  bekommt nur die Freigabe-Kopie des Teils.
+- Dateien: Prüfbericht und Urteil heißen nach der Teil-Spec mit der Laufnummer der Baugruppe
+  (`<teil>.lauf-N.zeichnung.pruefbericht.json`, `<teil>.lauf-N.zeichnungspruefer.json`); die Übergabe heißt
+  `lauf-N/zeichnung/<teil>.zeichnung.json`, damit sich zwei Teile eines Laufs nicht überschreiben (Einzelteil-Läufe
+  behalten `zeichnung.json`). Gleicher Zeichnungsname zweier Teile eines Laufs: `ZEICHNUNG_NAME_BELEGT`.
+- Freigabe: Jede Teil-Spec hat im Baugruppen- und Änderungs-Auftrag einen eigenen Eintrag in `freigabe.json` samt Kopie
+  und `anforderungen`; `pruefe_freigabe` und `funktionen_veraltet` gelten für sie unverändert (wie beim Einzelteil).
+  Gilt die Freigabe der Baugruppe bzw. Änderung nicht mehr, steht das als Meldung `FREIGABE_AUFTRAG_VERALTET` (nur
+  Bericht) im Ergebnis, ohne zu sperren. Bei einer Änderung zeichnet `swki zeichnen` aus der Freigabe-Kopie, aus der auch
+  gebaut wurde.
+- `swki status` nennt für ein solches Teil die Läufe der Baugruppe (`baugruppe`, Empfehlung `bestanden` oder
+  `baugruppe`); `swki bericht` schreibt `<teil>.bericht.md` (bericht.md gehört der Baugruppe), der Bericht der Baugruppe
+  zeigt keine Zeichnungen ihrer Teile.
+- Im Auftrag AP68-Pruefstation-Rev2 (29.11., nur gelesen): Rutsche, Kamerahalter und Kamerasäule lösen auf Lauf 3 von
+  `pruefstation_rev2.yaml` auf (bestanden, Teildateien vorhanden); Kamerahalter und Kamerasäule haben eine veraltete
+  Teil-Freigabe (Arbeitsdatei nach der Freigabe geändert).
+
 ## Offen für Z1.3/Z1.4
 
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette

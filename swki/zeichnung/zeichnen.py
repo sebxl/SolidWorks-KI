@@ -40,8 +40,9 @@ from swki.compiler.sw import mathutil
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung.messen import oeffne
 from swki.pruefung.schleife import lies_laeufe
-from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
-from swki.spec.laden import lade_spec
+from swki.pruefung.teillauf import TeilLauf, pruefe_freigabe_auftrag, teil_laeufe, teil_lauf
+from swki.spec.freigabe import freigegebene_spec, funktionen_veraltet, pruefe_freigabe
+from swki.spec.laden import SpecFehler, lade_spec, lade_yaml
 from swki.verbindung import byref_long, callout_leer, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
 from swki.zeichnung.angaben import (HINWEIS_ABSTAENDE_MM, HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM,
@@ -1069,14 +1070,19 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     satz, blattformate = formatsatz_waehlen(r)
     auftrag = auftrag_name(spec_pfad)
     lauf, meldungen = waehle_lauf(spec_pfad, lauf)
+    aus_bg = teil_lauf(spec_pfad, lauf)  # Teil aus dem Lauf einer Baugruppe/Änderung (None: eigener Lauf)
+    if aus_bg is not None:
+        spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
+        meldungen += auftrag_meldungen
     meldungen += hinweise(spec)
     ordner = lauf_ordner(r, auftrag, lauf)
-    teil = ordner / f"{dateiname(spec, auftrag, standard)}.sldprt"
+    teil = ordner / (aus_bg.datei if aus_bg else f"{dateiname(spec, auftrag, standard)}.sldprt")
     if not teil.exists():
         raise SwkiFehler(f"{teil} fehlt (Lauf {lauf} ohne gespeichertes Teil)")
     ausgabe = ordner / "zeichnung"
     ausgabe.mkdir(exist_ok=True)
-    (ausgabe / "zeichnung.json").unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
+    uebergabe_ziel = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
+    uebergabe_ziel.unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
     lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht").unlink(missing_ok=True)  # alter Prüfbericht gilt nicht mehr
     sha_teil = _sha(teil)
     ansichten = waehle_ansichten(spec)
@@ -1103,7 +1109,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         bezugsbuchstaben = set(spec.get("bezuege") or {})  # Runde E: der Schnitt heißt nicht wie ein Bezug
         views, schnitt, nicht_erzeugt, schnittbuchstaben = _erzeuge(drw, mu, teil, ansichten, bezugsbuchstaben)
         meldungen += nicht_erzeugt
-        protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))
+        protokoll = (aus_bg.protokoll if aus_bg else
+                     json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8")))
         plan = massplan(spec, protokoll)
         # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) keiner
         sammel = 0.0 if satz.sammel_in_feldern else sammelhoehe_mm(spec)
@@ -1237,7 +1244,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     masse = {"plan": _planzahlen(plan)[0], "gesetzt": bem.gesetzt + sum(neu_gesetzt.values()), "geloescht": bem.geloescht,
              "je_ansicht": {r: len(bem.je_ansicht.get(r, [])) + neu_gesetzt.get(r, 0) for r in views}}
     uebergabe_pfad = schreibe_uebergabe(  # Eingabe für Z1.4 (Design §8.1)
-        ausgabe / "zeichnung.json",
+        uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
                   namen, satz.name))
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
@@ -1368,7 +1375,8 @@ def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: li
     was gesetzt wurde, SHA-256 der .slddrw und die Meldungen. `namen` (Stufe 4): Modellmaß → Zeichnungsmaß, das es
     ersetzt (`anforderungen_setzen.dauerhaft_machen`). `formatsatz` (Z1.5): Name des Formatsatzes, mit dem gezeichnet
     wurde – die Prüfung liest ihn hier, nicht aus der aktuellen config/rechner.yaml. Das JSON schreibt `zeichnen` als
-    `zeichnung/zeichnung.json`."""
+    `zeichnung/zeichnung.json` bzw. für ein Teil aus einer Baugruppe als `zeichnung/<teil>.zeichnung.json`
+    (`uebergabe_datei`)."""
     daten = {"schema": 1, "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}" if massstab else None,
              "lauf": lauf, "plan": [asdict(m) for m in plan], "gesetzt": gesetzt, "sha256_slddrw": sha_zeichnung,
              "meldungen": list(meldungen)}
@@ -1575,19 +1583,60 @@ def zeichnungsname(spec: dict) -> str:
     return (spec.get("eigenschaften") or {}).get("Zeichnungsnummer") or spec["name"]
 
 
+def uebergabe_datei(ausgabe: Path, spec_pfad: Path, aus_baugruppe: bool) -> Path:
+    """Übergabe an Z1.4 im Ordner `zeichnung/` des Laufs: `zeichnung.json` im eigenen Lauf eines Einzelteils (ein Teil je
+    Lauf, Name wie bisher), `<teil>.zeichnung.json` für ein Teil aus dem Lauf einer Baugruppe oder Änderung – dort teilen
+    sich mehrere Teile den Ordner."""
+    return ausgabe / (f"{spec_pfad.stem}.zeichnung.json" if aus_baugruppe else "zeichnung.json")
+
+
+def spec_aus_baugruppe(spec_pfad: Path, spec: dict, t: TeilLauf) -> tuple[dict, list[str]]:
+    """Für ein Teil aus dem Lauf einer Baugruppe/Änderung: (Spec, aus der das Teil gebaut ist, Meldungen). Die Spec ist bei
+    einer Änderung die Freigabe-Kopie (`swki.bestand.punkte_baugruppe._teil`), bei einer Baugruppe die Arbeitsdatei.
+    Verbindlich ist wie beim Einzelteil die Freigabe der Teil-Spec (eigener Eintrag in freigabe.json, vom Aufrufer
+    geprüft); gilt die eine Freigabe des Auftrags nicht mehr (`pruefe_freigabe_auftrag`, z. B. ein anderes Teil geändert),
+    steht das als Meldung FREIGABE_AUFTRAG_VERALTET im Ergebnis. Trägt ein anderes Teil desselben Laufs denselben
+    Zeichnungsnamen, bricht es ab (ZEICHNUNG_NAME_BELEGT)."""
+    meldungen = []
+    try:
+        pruefe_freigabe_auftrag(t)
+    except SwkiFehler as e:
+        meldungen.append(f"FREIGABE_AUFTRAG_VERALTET: {t.baugruppe.name}: {e} – die Teil-Spec selbst ist freigegeben")
+    name = zeichnungsname(spec).casefold()
+    for andere in t.andere_teile:
+        try:
+            fremd = lade_yaml(spec_pfad.parent / andere)
+        except SpecFehler:
+            continue
+        if zeichnungsname(fremd).casefold() == name:
+            raise ZeichnungFehler("ZEICHNUNG_NAME_BELEGT", f"{spec_pfad.name} und {andere} ergäben im Lauf {t.lauf} dieselbe "
+                                  f"Zeichnung {zeichnungsname(spec)}.slddrw (Zeichnungsnummer bzw. Name) – eine überschriebe "
+                                  "die andere")
+    return (freigegebene_spec(spec_pfad) if t.art == "aenderung" else spec), meldungen
+
+
 def waehle_lauf(spec_pfad: Path, lauf: int | None) -> tuple[int, list[str]]:
     """Design §5: gezeichnet wird der letzte bestandene Lauf (Bau ok, keine Code-Mängel, Prüfer bestanden). Ein
-    ausdrücklich genannter Lauf darf ungeprüft sein; dann trägt das Ergebnis eine Meldung (nur zur Ansicht)."""
+    ausdrücklich genannter Lauf darf ungeprüft sein; dann trägt das Ergebnis eine Meldung (nur zur Ansicht). Ein Teil ohne
+    eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag nimmt die Läufe der Baugruppe (`swki.pruefung.teillauf`):
+    Bestanden heißt dort Baugruppen-Lauf bestanden und Teilprüfung bestanden."""
     alle = lies_laeufe(spec_pfad)
+    aus_bg = teil_laeufe(spec_pfad) if not alle and spec_pfad is not None else None
+    if aus_bg is not None:
+        alle = [{**t.als_lauf(), "grund": t.grund} for t in aus_bg]
     if lauf is None:
         bestanden = [e["lauf"] for e in alle if e["bestanden"]]
         if not bestanden:
-            raise ZeichnungFehler("ZEICHNUNG_LAUF_NICHT_BESTANDEN", "kein bestandener Lauf (Bau, swki pruefen, Prüfer); "
+            wo = f" – das Teil wird in {aus_bg[-1].baugruppe.name} gebaut und geprüft" if aus_bg else ""
+            raise ZeichnungFehler("ZEICHNUNG_LAUF_NICHT_BESTANDEN", f"kein bestandener Lauf (Bau, swki pruefen, Prüfer){wo}; "
                                   "zur Ansicht eines ungeprüften Laufs: swki zeichnen <spec> --lauf N")
         return bestanden[-1], []
+    if aus_bg is not None:
+        teil_lauf(spec_pfad, lauf)  # TEIL_NICHT_IM_LAUF, wenn der Lauf das Teil nicht baut
     eintrag = next((e for e in alle if e["lauf"] == lauf), None)
     if eintrag is None or not eintrag["bestanden"]:
-        return lauf, [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden – Zeichnung nur zur Ansicht"]
+        wo = f" (Lauf von {eintrag['baugruppe']}: {eintrag['grund']})" if eintrag and eintrag.get("baugruppe") else ""
+        return lauf, [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden{wo} – Zeichnung nur zur Ansicht"]
     return lauf, []
 
 

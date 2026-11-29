@@ -24,7 +24,7 @@ from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner, proto
 from swki.cli import SwkiFehler
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung import schleife
-from swki.spec.laden import SpecFehler, lade_yaml
+from swki.spec.laden import SpecFehler, art_der_datei, lade_yaml
 
 ARTEN = ("baugruppe", "aenderung")
 
@@ -124,7 +124,7 @@ def teil_laeufe(spec_pfad: Path, standard: dict | None = None) -> list[TeilLauf]
     TeilLaufFehler: TEIL_NICHT_IM_LAUF (Läufe vorhanden, aber keiner baut das Teil), TEIL_LAUF_MEHRDEUTIG (mehrere Specs
     bauen es)."""
     spec_pfad = spec_pfad.resolve()
-    if eigene_laeufe(spec_pfad):
+    if eigene_laeufe(spec_pfad) or art_der_datei(spec_pfad) in ARTEN:
         return None
     kandidaten = baugruppen_specs(spec_pfad)
     if not kandidaten:
