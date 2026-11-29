@@ -864,12 +864,19 @@ nicht geprüft; Meldungen `ZEICHNUNGSHINWEIS_FEHLT`/`_NICHT_GESETZT` (Z-SAM-8), 
 `stiftbohrung` H7 ist bestätigt (Nutzer 29.11.2026), `FUNKTION_UNBESTAETIGT` entfällt dort.
 
 **Live 29.11.2026.** `test_live_bemassungsbezug.py` 12/12 (neu: Lochbild voll bestimmt, Gleichung treibt den Abstand).
-Erster Lauf `test_zeichnen_lochbild[krampe]` (Referenz `tests/referenz/zeichnung/lochbild_z.yaml`): 15,00 ±0,02 und
-21,00 ±0,10 als Zeichnungsmaß im PDF, „Innenkanten R ≤ 1“ über dem Schriftfeld; 10,5 und 44,14 ohne Toleranz
-(schräg gemessen, behoben) und die Notiz auf der Schriftfeldlinie (Band jetzt 6 + 1 mm, behoben). Der zweite Lauf mit
-den Korrekturen lief in einem SolidWorks, in dem parallel fremde Dokumente offen waren (STEP-Baugruppe
-DB_3000_Brecheinheit, eine Zeichnung); er meldete BEZUG_OHNE_KANTE an allen Lagemaßen (Maßlinien 5,8 mm neben den
-Kanten) und ist nicht verwertbar. Wiederholen auf freiem, frisch gestartetem SolidWorks.
+`test_zeichnen_lochbild[krampe]` (Referenz `tests/referenz/zeichnung/lochbild_z.yaml`), noch nicht bestanden:
+
+- Lauf 1: 15,00 ±0,02 und 21,00 ±0,10 als Zeichnungsmaß im PDF, „Innenkanten R ≤ 1“ über dem Schriftfeld. 10,5 und
+  44,14 ohne Toleranz: `AddDimension2` maß schräg (45,37). Die Notiz lag auf der Schriftfeldlinie.
+- Korrekturen: achsgebundener Rückfall in `_ersetze` (nur per Attrappe belegt), Band 6 + 1 mm.
+- Lauf 2 (SolidWorks dabei nicht frei: fremde, ungespeicherte STEP-Baugruppe DB_3000_Brecheinheit und eine Zeichnung
+  offen, kein Neustart möglich): die Notiz steht frei über dem Schriftfeld; das neue Maß misst jetzt den richtigen
+  Wert und sitzt auf den Bohrungsmitten, aber der Vergleich mit den Bezugspunkten des Modellmaßes scheitert (Hilfslinien
+  der Modellmaße 5,8 mm entlang der eigenen Hilfslinie neben der Mitte), dazu BEZUG_OHNE_KANTE an allen Lagemaßen der
+  Bohrungen. In Lauf 1 kam beides nicht. Ursache offen (fremde Sitzung oder Geometrie der Senkung/Mittelpunktsmarke).
+- `ANGABE_ZU_NAH` (f3 neben „10,50“, Z-LES-1) in beiden Läufen; im Test erlaubt, Lage der Angabe offen.
+- Offen: Wiederholen auf freiem, frisch gestartetem SolidWorks, danach `test_live_normbohrung.py`, die
+  Regressions-Suite (`tests/referenz`, mindestens `stil`), `test_live_zeichnen.py` und `test_live_zeichnung_pruefen.py`.
 
 ## Offen für Z1.3/Z1.4
 
