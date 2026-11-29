@@ -842,6 +842,35 @@ sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne 
   16.11., vor Z1.5: Den Teilen fehlen die Schriftfeld-Eigenschaften (SCHRIFTFELD_EIGENSCHAFT_FEHLT, Z-SCH-1) – für eine
   prüfbare Zeichnung braucht es nach der neuen Freigabe der Änderung einen neuen Lauf.
 
+## Lochbild-Maße und Zeichnungshinweise (Nutzer 29.11.2026, Prüfstation AP 6.8)
+
+**Bohrungsbezug.** An `bohrung`/`normbohrung` darf eine Achse von `bezug` eine Liste je Position sein, mit
+`{bohrung: n}` (Nummer ab 1 wie `instanz`) für „Abstand zur Bohrung n“. Der Skizzierer bemaßt zwischen den beiden Punkten
+(gleiche Lage: Ausrichtung, kein Maß 0); roh im Maßprotokoll ist der Unterschied der Koordinaten (`=(SZ1+SA) - (SZ1)`),
+also trägt das Zeichnungsmaß die Toleranz des Parameters im Ausdruck (`toleranzen`). Bauweg wie jeder `bezug`;
+`validieren` prüft Listenlänge, Nummer, Selbstbezug und Zyklen. Kamerasäule: `v: ["-rand", {bohrung: 1}]` mit
+`"=SZ1+SA"`, `SA` ±0,02. Kamerahalter: u 1 → 2 (21), 2 → 3 (10,5), 3 zum Rand; v 1 zum Rand, 2 fluchtet, 3 → 1 (44,14);
+`T3`, `A2` ±0,1 – so hängt kein toleriertes Maß am Rand (eine Randlage mit `=KY-T3/2` trüge ±0,1 mit). Das Maß 10,5
+trägt T3 ±0,1 (Nutzerentscheidung offen). Ein anderes Feature als Ziel gibt es noch nicht.
+Zeichnung: zwischen versetzten Bohrungen misst `AddDimension2` schräg (live 45,37 statt 10,5); `_ersetze` setzt das
+Zeichnungsmaß dann achsgebunden (`AddHorizontalDimension2`/`AddVerticalDimension2`).
+
+**Zeichnungshinweise.** Top-Level `zeichnungshinweise: ["Innenkanten R ≤ 1"]`, Anforderung (Prüfsumme nur wenn
+vorhanden, alte Freigaben bleiben gültig). Krampe: in die Bemerkung nur, wenn die ganze Bemerkung ohne Verkleinerung
+passt (Breite ohne SolidWorks aus den Vorschüben der Century Gothic, kalibriert an 62,1 mm); die Bemerkung belegt
+62,1 von 67,5 mm, praktisch kommt jeder Hinweis als Notiz in ein Band über dem Schriftfeld links vom Logo (Platz im
+Layout reserviert). SW-Rückfall: Zeile im Band. Regel Z-SAM-8 (Projekt, Nutzer 29.11.2026), Prüfung am PDF, ohne PDF
+nicht geprüft; Meldungen `ZEICHNUNGSHINWEIS_FEHLT`/`_NICHT_GESETZT` (Z-SAM-8), `_UEBERLAUF` (Z-LES-1).
+`stiftbohrung` H7 ist bestätigt (Nutzer 29.11.2026), `FUNKTION_UNBESTAETIGT` entfällt dort.
+
+**Live 29.11.2026.** `test_live_bemassungsbezug.py` 12/12 (neu: Lochbild voll bestimmt, Gleichung treibt den Abstand).
+Erster Lauf `test_zeichnen_lochbild[krampe]` (Referenz `tests/referenz/zeichnung/lochbild_z.yaml`): 15,00 ±0,02 und
+21,00 ±0,10 als Zeichnungsmaß im PDF, „Innenkanten R ≤ 1“ über dem Schriftfeld; 10,5 und 44,14 ohne Toleranz
+(schräg gemessen, behoben) und die Notiz auf der Schriftfeldlinie (Band jetzt 6 + 1 mm, behoben). Der zweite Lauf mit
+den Korrekturen lief in einem SolidWorks, in dem parallel fremde Dokumente offen waren (STEP-Baugruppe
+DB_3000_Brecheinheit, eine Zeichnung); er meldete BEZUG_OHNE_KANTE an allen Lagemaßen (Maßlinien 5,8 mm neben den
+Kanten) und ist nicht verwertbar. Wiederholen auf freiem, frisch gestartetem SolidWorks.
+
 ## Offen für Z1.3/Z1.4
 
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
