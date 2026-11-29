@@ -40,7 +40,7 @@ from swki.compiler.sw import mathutil
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung.messen import oeffne
 from swki.pruefung.schleife import lies_laeufe
-from swki.pruefung.teillauf import TeilLauf, pruefe_freigabe_auftrag, teil_laeufe, teil_lauf
+from swki.pruefung.teillauf import TeilLauf, lauf_aus, pruefe_freigabe_auftrag, teil_laeufe
 from swki.spec.freigabe import freigegebene_spec, funktionen_veraltet, pruefe_freigabe
 from swki.spec.laden import SpecFehler, lade_spec, lade_yaml
 from swki.verbindung import byref_long, callout_leer, r8_array, verbinde
@@ -1070,8 +1070,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     r, standard = lade_rechner(), lade_standard()
     satz, blattformate = formatsatz_waehlen(r)
     auftrag = auftrag_name(spec_pfad)
-    lauf, meldungen = waehle_lauf(spec_pfad, lauf)
-    aus_bg = teil_lauf(spec_pfad, lauf)  # Teil aus dem Lauf einer Baugruppe/Änderung (None: eigener Lauf)
+    lauf, meldungen, aus_bg = lauf_waehlen(spec_pfad, lauf)  # aus_bg: Teil aus dem Lauf einer Baugruppe/Änderung
     if aus_bg is not None:
         spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
         meldungen += auftrag_meldungen
@@ -1617,8 +1616,13 @@ def spec_aus_baugruppe(spec_pfad: Path, spec: dict, t: TeilLauf) -> tuple[dict, 
     einer Änderung die Freigabe-Kopie (`swki.bestand.punkte_baugruppe._teil`), bei einer Baugruppe die Arbeitsdatei.
     Verbindlich ist wie beim Einzelteil die Freigabe der Teil-Spec (eigener Eintrag in freigabe.json, vom Aufrufer
     geprüft); gilt die eine Freigabe des Auftrags nicht mehr (`pruefe_freigabe_auftrag`, z. B. ein anderes Teil geändert),
-    steht das als Meldung FREIGABE_AUFTRAG_VERALTET im Ergebnis. Trägt ein anderes Teil desselben Laufs denselben
-    Zeichnungsnamen, bricht es ab (ZEICHNUNG_NAME_BELEGT)."""
+    steht das als Meldung FREIGABE_AUFTRAG_VERALTET im Ergebnis – solange das Teil selbst nicht die Ursache ist: Passt der
+    Lauf nicht mehr zur Teil-Spec (`TeilLauf.veraltet`: nach dem Lauf neu freigegeben, geändert, aus der Baugruppe
+    entfernt), bricht es ab (TEIL_LAUF_VERALTET, auch mit --lauf: Soll und gebautes Teil passen nicht zusammen). Trägt
+    ein anderes Teil desselben Laufs denselben Zeichnungsnamen, bricht es ab (ZEICHNUNG_NAME_BELEGT)."""
+    if t.veraltet:
+        raise ZeichnungFehler("TEIL_LAUF_VERALTET", f"Lauf {t.lauf} von {t.baugruppe.name} passt nicht zu {spec_pfad.name}: "
+                                                    f"{t.veraltet} – keine Zeichnung (das Soll wäre nicht das des Teils)")
     meldungen = []
     try:
         pruefe_freigabe_auftrag(t)
@@ -1637,29 +1641,32 @@ def spec_aus_baugruppe(spec_pfad: Path, spec: dict, t: TeilLauf) -> tuple[dict, 
     return (freigegebene_spec(spec_pfad) if t.art == "aenderung" else spec), meldungen
 
 
-def waehle_lauf(spec_pfad: Path, lauf: int | None) -> tuple[int, list[str]]:
+def lauf_waehlen(spec_pfad: Path, lauf: int | None) -> tuple[int, list[str], TeilLauf | None]:
     """Design §5: gezeichnet wird der letzte bestandene Lauf (Bau ok, keine Code-Mängel, Prüfer bestanden). Ein
     ausdrücklich genannter Lauf darf ungeprüft sein; dann trägt das Ergebnis eine Meldung (nur zur Ansicht). Ein Teil ohne
-    eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag nimmt die Läufe der Baugruppe (`swki.pruefung.teillauf`):
-    Bestanden heißt dort Baugruppen-Lauf bestanden und Teilprüfung bestanden."""
+    eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag nimmt die Läufe der Baugruppe (`swki.pruefung.teillauf`, einmal
+    ausgewertet): Bestanden heißt dort Baugruppen-Lauf bestanden, Teilprüfung bestanden und Lauf passt zur Teil-Spec.
+    Drittes Element: der TeilLauf des gewählten Laufs (None: eigener Lauf)."""
     alle = lies_laeufe(spec_pfad)
-    aus_bg = teil_laeufe(spec_pfad) if not alle and spec_pfad is not None else None
+    aus_bg = teil_laeufe(spec_pfad) if not alle else None
     if aus_bg is not None:
         alle = [{**t.als_lauf(), "grund": t.grund} for t in aus_bg]
     if lauf is None:
         bestanden = [e["lauf"] for e in alle if e["bestanden"]]
         if not bestanden:
-            wo = f" – das Teil wird in {aus_bg[-1].baugruppe.name} gebaut und geprüft" if aus_bg else ""
+            wo = (f" – das Teil wird in {aus_bg[-1].baugruppe.name} gebaut und geprüft (Lauf {aus_bg[-1].lauf}: "
+                  f"{aus_bg[-1].grund})" if aus_bg else "")
             raise ZeichnungFehler("ZEICHNUNG_LAUF_NICHT_BESTANDEN", f"kein bestandener Lauf (Bau, swki pruefen, Prüfer){wo}; "
                                   "zur Ansicht eines ungeprüften Laufs: swki zeichnen <spec> --lauf N")
-        return bestanden[-1], []
-    if aus_bg is not None:
-        teil_lauf(spec_pfad, lauf)  # TEIL_NICHT_IM_LAUF, wenn der Lauf das Teil nicht baut
-    eintrag = next((e for e in alle if e["lauf"] == lauf), None)
-    if eintrag is None or not eintrag["bestanden"]:
-        wo = f" (Lauf von {eintrag['baugruppe']}: {eintrag['grund']})" if eintrag and eintrag.get("baugruppe") else ""
-        return lauf, [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden{wo} – Zeichnung nur zur Ansicht"]
-    return lauf, []
+        lauf, meldungen = bestanden[-1], []
+    else:
+        eintrag = next((e for e in alle if e["lauf"] == lauf), None)
+        meldungen = []
+        if eintrag is None or not eintrag["bestanden"]:
+            wo = f" (Lauf von {eintrag['baugruppe']}: {eintrag['grund']})" if eintrag and eintrag.get("baugruppe") else ""
+            meldungen = [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden{wo} – Zeichnung nur zur Ansicht"]
+    # TEIL_NICHT_IM_LAUF, wenn ein genannter Lauf das Teil nicht baut
+    return lauf, meldungen, (lauf_aus(aus_bg, spec_pfad, lauf) if aus_bg is not None else None)
 
 
 def _erzeuge(drw, mu, teil: Path, ansichten: list[Ansicht],

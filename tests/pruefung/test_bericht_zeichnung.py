@@ -159,7 +159,8 @@ def test_befehl_bericht_meldet_zeichnung_ohne_pruefbericht(tmp_path, monkeypatch
     arbeit = tmp_path / "arbeit"
     monkeypatch.setattr(befehle, "lade_rechner", lambda: SimpleNamespace(arbeitsordner=arbeit))
     monkeypatch.setattr(befehle, "lade_spec_beliebig", lambda p: {"name": "Platte", "art": "teil"})
-    monkeypatch.setattr(befehle, "status", lambda p: {"laeufe": LAEUFE, "empfehlung": "bestanden", "text": "ok"})
+    monkeypatch.setattr(befehle, "_status",
+                        lambda p: ({"laeufe": LAEUFE, "empfehlung": "bestanden", "text": "ok"}, None))
     monkeypatch.setattr(befehle, "_compiler_aenderungen", lambda seit: [])
     monkeypatch.setattr(befehle, "_lies", lambda p: None)
     assert "zeichnung" not in befehle.bericht(spec)                    # ohne Zeichnung kein Abschnitt

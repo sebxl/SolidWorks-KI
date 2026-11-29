@@ -41,32 +41,32 @@ def bg(tmp_path, monkeypatch):
 
 # --- Laufwahl ---------------------------------------------------------------------------------------------------------
 
-def test_waehle_lauf_nimmt_den_letzten_bestandenen_lauf_der_baugruppe(bg):
+def test_lauf_waehlen_nimmt_den_letzten_bestandenen_lauf_der_baugruppe(bg):
     bg.lauf(1)
     bg.lauf(2, pruefer=None)
-    assert z.waehle_lauf(bg.teil, None) == (1, [])
+    assert z.lauf_waehlen(bg.teil, None)[:2] == (1, [])
 
 
-def test_waehle_lauf_ohne_pruefer_urteil_nur_ausdruecklich(bg):
+def test_lauf_waehlen_ohne_pruefer_urteil_nur_ausdruecklich(bg):
     bg.lauf(1, pruefer=None)
     with pytest.raises(ZeichnungFehler) as e:
-        z.waehle_lauf(bg.teil, None)
+        z.lauf_waehlen(bg.teil, None)[:2]
     assert _code(e) == "ZEICHNUNG_LAUF_NICHT_BESTANDEN" and "vorrichtung.yaml" in str(e.value)
-    lauf, meldungen = z.waehle_lauf(bg.teil, 1)
+    lauf, meldungen = z.lauf_waehlen(bg.teil, 1)[:2]
     assert lauf == 1 and meldungen[0].startswith("LAUF_NICHT_BESTANDEN:") and "Prüfer" in meldungen[0]
 
 
-def test_waehle_lauf_ohne_das_teil(bg):
+def test_lauf_waehlen_ohne_das_teil(bg):
     bg.lauf(1)
     with pytest.raises(tl.TeilLaufFehler) as e:
-        z.waehle_lauf(bg.teil, 4)
+        z.lauf_waehlen(bg.teil, 4)[:2]
     assert _code(e) == "TEIL_NICHT_IM_LAUF"
 
 
-def test_waehle_lauf_teil_in_keinem_protokoll(bg):
+def test_lauf_waehlen_teil_in_keinem_protokoll(bg):
     bg.lauf(1, teile=("deckel.yaml",))
     with pytest.raises(tl.TeilLaufFehler) as e:
-        z.waehle_lauf(bg.teil, None)
+        z.lauf_waehlen(bg.teil, None)[:2]
     assert _code(e) == "TEIL_NICHT_IM_LAUF" and "spannplatte_z.yaml" in str(e.value)
 
 
@@ -126,9 +126,10 @@ def test_zeichnen_meldet_gleichen_zeichnungsnamen_zweier_teile(tmp_path, monkeyp
     assert _code(e) == "ZEICHNUNG_NAME_BELEGT" and "spannplatte_z.yaml" in str(e.value)
 
 
-def test_veraltete_freigabe_des_auftrags_ist_meldung_kein_abbruch(bg, monkeypatch):
-    """Verbindlich ist die Freigabe der Teil-Spec (wie beim Einzelteil); ein anderes, am Baugruppen-Weg vorbei neu
-    freigegebenes Teil macht die Baugruppe veraltet – das steht als Meldung (nur Bericht) da, sperrt die Zeichnung nicht."""
+def test_veraltete_freigabe_des_auftrags_durch_ein_anderes_teil_ist_meldung_kein_abbruch(bg, monkeypatch):
+    """Verbindlich ist die Freigabe der Teil-Spec (wie beim Einzelteil); ein ANDERES, am Baugruppen-Weg vorbei neu
+    freigegebenes Teil macht die Baugruppe veraltet – das steht als Meldung (nur Bericht) da, sperrt die Zeichnung der
+    Platte nicht. Ist das Teil selbst die Ursache: `test_teil_selbst_nach_dem_lauf_neu_freigegeben_wird_nie_gezeichnet`."""
     import yaml
 
     from swki.spec.freigabe import freigeben
@@ -147,6 +148,34 @@ def test_veraltete_freigabe_des_auftrags_ist_meldung_kein_abbruch(bg, monkeypatc
     with pytest.raises(RuntimeError):
         z.zeichnen(bg.teil)
     assert gesehen == [2025]
+
+
+
+def _deckel_neu_freigegeben(bg) -> None:
+    import yaml
+
+    from swki.spec.freigabe import freigeben
+
+    deckel = dict(bg.deckel_spec, parameter={**bg.deckel_spec["parameter"], "H": 16})
+    bg.deckel.write_text(yaml.safe_dump(deckel, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    freigeben(bg.deckel, deckel)
+
+
+def test_teil_selbst_nach_dem_lauf_neu_freigegeben_wird_nie_gezeichnet(bg, monkeypatch):
+    """Review Teillauf I1: Lauf 1 baut den Deckel mit H=12, danach wird er allein mit H=16 freigegeben. Ohne --lauf kein
+    bestandener Lauf; mit --lauf 1 (sonst „nur zur Ansicht“) bricht zeichnen hart ab – das Soll passt nicht zum Teil."""
+    bg.lauf(1)
+    _deckel_neu_freigegeben(bg)
+    monkeypatch.setattr(z, "verbinde", _halt)
+    with pytest.raises(ZeichnungFehler) as e:
+        z.zeichnen(bg.deckel)
+    assert _code(e) == "ZEICHNUNG_LAUF_NICHT_BESTANDEN" and "neu freigegeben" in str(e.value)
+    with pytest.raises(ZeichnungFehler) as e:
+        z.zeichnen(bg.deckel, lauf=1)
+    assert _code(e) == "TEIL_LAUF_VERALTET" and "neu freigegeben" in str(e.value) and "vorrichtung.yaml" in str(e.value)
+    with pytest.raises(ZeichnungFehler) as e:
+        zp.zeichnung_pruefen(bg.deckel, lauf=1, leser=lambda s, r: None)
+    assert _code(e) == "TEIL_LAUF_VERALTET"
 
 
 def test_zeichnen_teil_aus_aenderung_nimmt_freigabe_kopie_und_eigene_uebergabe(tmp_path, monkeypatch):
@@ -264,6 +293,13 @@ def test_durchlauf_zeichnung_ohne_bestandenen_baugruppen_lauf_baut_kein_teil(bg,
     assert "vorrichtung.yaml" in erg["naechstes"]
 
 
+def test_durchlauf_zeichnung_nach_neufreigabe_des_teils_zeichnet_nicht(bg, zschritte):
+    bg.lauf(1)
+    _deckel_neu_freigegeben(bg)
+    erg = d.durchlauf(bg.deckel, zeichnung=True)
+    assert zschritte == [] and erg["code"] == "ZEICHNUNG_LAUF_NICHT_BESTANDEN" and "neu freigegeben" in erg["fehler"]
+
+
 def test_durchlauf_zeichnung_teil_in_keinem_lauf(bg, zschritte):
     bg.lauf(1, teile=("deckel.yaml",))
     erg = d.durchlauf(bg.teil, zeichnung=True)
@@ -271,6 +307,51 @@ def test_durchlauf_zeichnung_teil_in_keinem_lauf(bg, zschritte):
 
 
 # --- status und bericht -----------------------------------------------------------------------------------------------
+
+def test_status_eines_teils_nach_neufreigabe_nicht_bestanden(bg):
+    bg.lauf(1)
+    _deckel_neu_freigegeben(bg)
+    st = befehle.status(bg.deckel)
+    assert st["empfehlung"] == "baugruppe" and "neu freigegeben" in st["text"]
+
+
+def test_status_eines_entfernten_teils_nimmt_den_alten_lauf_nicht(bg):
+    import yaml
+
+    bg.lauf(1)
+    spec = yaml.safe_load(bg.bg.read_text(encoding="utf-8"))
+    spec["komponenten"] = [k for k in spec["komponenten"] if k["id"] != "deckel"]
+    spec["verknuepfungen"] = []
+    bg.bg.write_text(yaml.safe_dump(spec, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    st = befehle.status(bg.deckel)
+    assert st["empfehlung"] == "baugruppe" and "nicht mehr" in st["text"]
+
+
+def test_status_bei_mehrdeutigem_lauf_nennt_den_fehler(bg, monkeypatch):
+    """Review Teillauf I2: TEIL_LAUF_MEHRDEUTIG wird nicht zu „noch kein Lauf“/Erstbau."""
+    bg.lauf(1)
+    zweite = bg.ordner / "zweite.yaml"
+    zweite.write_text(bg.bg.read_text(encoding="utf-8"), encoding="utf-8")
+    lauf_datei(zweite, 1, "protokoll").write_text(lauf_datei(bg.bg, 1, "protokoll").read_text(encoding="utf-8"),
+                                                  encoding="utf-8")
+    st = befehle.status(bg.teil)
+    assert st["empfehlung"] == "fehler" and st["code"] == "TEIL_LAUF_MEHRDEUTIG" and "zweite.yaml" in st["text"]
+    assert st["laeufe"] == []
+    monkeypatch.setattr(befehle, "_compiler_aenderungen", lambda seit: [])
+    with pytest.raises(tl.TeilLaufFehler) as e:
+        befehle.bericht(bg.teil)
+    assert _code(e) == "TEIL_LAUF_MEHRDEUTIG"
+
+
+def test_status_ohne_lauf_der_baugruppe_ist_kein_erstbau(bg, monkeypatch):
+    st = befehle.status(bg.teil)
+    assert st["empfehlung"] == "baugruppe" and st["baugruppe"] == "vorrichtung.yaml" and st["laeufe"] == []
+    assert "vorrichtung.yaml" in st["text"] and "noch kein Lauf" in st["text"]
+    monkeypatch.setattr(befehle, "_compiler_aenderungen", lambda seit: [])
+    with pytest.raises(z.SwkiFehler) as e:
+        befehle.bericht(bg.teil)
+    assert "vorrichtung.yaml" in str(e.value)
+
 
 def test_status_eines_teils_aus_baugruppe(bg):
     bg.lauf(1)

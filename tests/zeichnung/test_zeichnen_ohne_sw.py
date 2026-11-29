@@ -18,19 +18,19 @@ def _lauf(n, bestanden):
 
 def test_letzter_bestandener_lauf(monkeypatch):
     monkeypatch.setattr(z, "lies_laeufe", lambda p: [_lauf(1, True), _lauf(2, False)])
-    assert z.waehle_lauf(None, None) == (1, [])
+    assert z.lauf_waehlen(None, None)[:2] == (1, [])
 
 
 def test_kein_bestandener_lauf_fehler(monkeypatch):
     monkeypatch.setattr(z, "lies_laeufe", lambda p: [_lauf(1, False)])
     with pytest.raises(z.ZeichnungFehler) as e:
-        z.waehle_lauf(None, None)
+        z.lauf_waehlen(None, None)[:2]
     assert e.value.daten["code"] == "ZEICHNUNG_LAUF_NICHT_BESTANDEN" and "--lauf" in str(e.value)
 
 
 def test_ausdruecklicher_lauf_mit_meldung(monkeypatch):
     monkeypatch.setattr(z, "lies_laeufe", lambda p: [_lauf(1, False)])
-    lauf, meldungen = z.waehle_lauf(None, 1)
+    lauf, meldungen = z.lauf_waehlen(None, 1)[:2]
     assert lauf == 1 and any("nicht bestanden" in m for m in meldungen)
 
 
@@ -416,7 +416,7 @@ def test_zeichnen_loescht_alten_zeichnungspruefbericht(monkeypatch, tmp_path):
     monkeypatch.setattr(z, "lade_rechner", lambda: rechner)
     monkeypatch.setattr(z, "lade_standard", lambda: {})
     monkeypatch.setattr(z, "auftrag_name", lambda p: "A")
-    monkeypatch.setattr(z, "waehle_lauf", lambda p, lauf: (1, []))
+    monkeypatch.setattr(z, "lauf_waehlen", lambda p, lauf: (1, [], None))
     monkeypatch.setattr(z, "lauf_ordner", lambda r, a, lauf: ordner)
     monkeypatch.setattr(z, "dateiname", lambda s, a, st: "teil")
     monkeypatch.setattr(z, "lauf_datei", lambda p, lauf, art: tmp_path / f"s.lauf-{lauf}.{art}.json")

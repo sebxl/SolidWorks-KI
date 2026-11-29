@@ -13,15 +13,14 @@ from typing import Callable
 
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.konfig import lade_rechner, lade_standard
-from swki.pruefung.teillauf import teil_lauf
 from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
 from swki.spec.laden import lade_spec
 from swki.zeichnung.ist import Ist, ist_zu_dict
 from swki.zeichnung.massplan import Mass, _rund, massplan, massplan_meldungen
 from swki.zeichnung.pruefen import bewerte, masse_umbenennen, merkmale_zuordnen
 from swki.zeichnung.regeln import lade_regeln
-from swki.zeichnung.zeichnen import (ZeichnungFehler, _sha, schreibe_uebergabe, spec_aus_baugruppe, uebergabe_datei,
-                                    waehle_lauf, zeichnungsname)
+from swki.zeichnung.zeichnen import (ZeichnungFehler, _sha, lauf_waehlen, schreibe_uebergabe, spec_aus_baugruppe,
+                                    uebergabe_datei, zeichnungsname)
 
 Leser = Callable[[Path, dict[str, str]], Ist]
 
@@ -71,13 +70,12 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
     spec_pfad = spec_pfad.resolve()
     r, standard = lade_rechner(), lade_standard()
     auftrag = auftrag_name(spec_pfad)
-    lauf, meldungen = waehle_lauf(spec_pfad, lauf)
+    lauf, meldungen, aus_bg = lauf_waehlen(spec_pfad, lauf)  # aus_bg: Teil aus dem Lauf einer Baugruppe/Änderung
     lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht").unlink(missing_ok=True)  # nie ein alter Bericht nach Abbruch
     # Gesamtreview I1: wie `swki zeichnen` die Arbeitsdatei (Bauweg des Laufs) nach geprüfter Freigabe; das Soll der
     # Anforderungen schützt die Prüfsumme, den Tabellenstand von funktionen.yaml die Kopfprüfung (C1)
     spec = lade_spec(spec_pfad)
     pruefe_freigabe(spec_pfad, spec)
-    aus_bg = teil_lauf(spec_pfad, lauf)  # Teil aus dem Lauf einer Baugruppe/Änderung (None: eigener Lauf)
     if aus_bg is not None:  # Meldungen wie beim Zeichnen (gleicher Text zählt einmal), heutiger Stand der Freigabe
         spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
         meldungen += auftrag_meldungen

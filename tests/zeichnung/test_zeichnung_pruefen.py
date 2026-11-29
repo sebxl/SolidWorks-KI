@@ -74,7 +74,7 @@ def auftrag(tmp_path, monkeypatch):
                        uebergabe(plan, {}, _sha(b"zeichnung"), [VORMELDUNG], "A3quer", (1, 1), 1,
                                  {"haupt": "Zeichnungsansicht1"}))
     monkeypatch.setattr(zp, "lade_rechner", lambda: SimpleNamespace(arbeitsordner=arbeits, sw_jahr=2025))
-    monkeypatch.setattr(zp, "waehle_lauf", lambda p, lauf: (lauf or 1, []))
+    monkeypatch.setattr(zp, "lauf_waehlen", lambda p, lauf: (lauf or 1, [], None))
     return SimpleNamespace(spec_pfad=spec_pfad, spec=spec, plan=plan, teil=teil, drw=drw, ordner=ordner)
 
 
@@ -239,8 +239,8 @@ def test_standardleser_ohne_rueckleser_klare_meldung(auftrag, monkeypatch):
     assert _code(e) == "ZEICHNUNG_RUECKLESER_FEHLT"
 
 
-def test_lauf_meldung_aus_waehle_lauf(auftrag, monkeypatch):
-    monkeypatch.setattr(zp, "waehle_lauf", lambda p, lauf: (1, ["LAUF_NICHT_BESTANDEN: nur Ansicht"]))
+def test_lauf_meldung_aus_lauf_waehlen(auftrag, monkeypatch):
+    monkeypatch.setattr(zp, "lauf_waehlen", lambda p, lauf: (1, ["LAUF_NICHT_BESTANDEN: nur Ansicht"], None))
     bericht = zp.zeichnung_pruefen(auftrag.spec_pfad, leser=_ideal_leser(auftrag))
     assert "LAUF_NICHT_BESTANDEN: nur Ansicht" in bericht["meldungen"]
 

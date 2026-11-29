@@ -14,7 +14,7 @@ from swki.pruefung.bewertung import baum_kennzahl, bewerte
 from swki.pruefung.bilder import screenshots
 from swki.pruefung.messen import kontext_aus_datei, messe, oeffne
 from swki.pruefung.schleife import empfehlung, lies_laeufe, lies_urteil, max_laeufe
-from swki.pruefung.teillauf import ARTEN, TeilLauf, TeilLaufFehler, teil_laeufe
+from swki.pruefung.teillauf import ARTEN, TeilLauf, TeilLaufFehler, baugruppen_specs, lauf_aus, teil_laeufe
 from swki.spec.freigabe import freigegebene_spec, pruefe_freigabe
 from swki.spec.laden import art_der_datei, lade_spec
 from swki.verbindung import verbinde
@@ -128,15 +128,17 @@ def pruefen(spec_pfad: Path, lauf: int | None = None) -> dict:
     return bericht
 
 
-def laeufe_aus_baugruppe(spec: dict, spec_pfad: Path, alle: list[dict]) -> list[TeilLauf] | None:
-    """Läufe eines Teils ohne eigene Läufe aus dem Lauf der Baugruppe/Änderung im selben Ordner (`swki.pruefung.teillauf`);
-    None: eigener Weg (eigene Läufe, keine Teil-Spec, keine Baugruppe, Teil in keinem Lauf, mehrdeutig, noch kein Lauf)."""
+def laeufe_aus_baugruppe(spec: dict, spec_pfad: Path, alle: list[dict]) -> list[TeilLauf] | TeilLaufFehler | None:
+    """Läufe eines Teils ohne eigene Läufe aus dem Lauf der Baugruppe/Änderung im selben Ordner (`swki.pruefung.teillauf`),
+    [] = die Baugruppe hat noch keinen Lauf; der TeilLaufFehler (Teil in keinem Lauf, mehrdeutig, Datei unlesbar) wird
+    zurückgegeben statt verschluckt (Review Teillauf I2: nie „noch kein Lauf“/Erstbau). None: eigener Weg (eigene Läufe,
+    keine Teil-Spec, keine Baugruppe im Ordner)."""
     if alle or spec.get("art") in ARTEN:
         return None
     try:
-        return teil_laeufe(spec_pfad) or None
-    except TeilLaufFehler:
-        return None
+        return teil_laeufe(spec_pfad)
+    except TeilLaufFehler as e:
+        return e
 
 
 def empfehlung_teil(laeufe: list[TeilLauf], spec_pfad: Path) -> tuple[str, str]:
@@ -151,16 +153,31 @@ def empfehlung_teil(laeufe: list[TeilLauf], spec_pfad: Path) -> tuple[str, str]:
 
 
 def status(spec_pfad: Path, anweisung: int | None = None) -> dict:
+    return _status(spec_pfad, anweisung)[0]
+
+
+def _status(spec_pfad: Path, anweisung: int | None = None) -> tuple[dict, list[TeilLauf] | None]:
+    """(Ausgabe von `swki status`, Läufe des Teils aus der Baugruppe – None: eigener Weg). Teil aus einer Baugruppe:
+    Empfehlung `baugruppe` (auch ohne Lauf der Baugruppe, nie Erstbau) bzw. `fehler` mit `code` (TeilLaufFehler)."""
     spec_pfad = spec_pfad.resolve()
     spec = lade_spec_beliebig(spec_pfad)
     alle = lies_laeufe(spec_pfad)
     maximal = max_laeufe(spec, lade_standard(), anweisung)
-    if (aus_bg := laeufe_aus_baugruppe(spec, spec_pfad, alle)) is not None:
+    aus_bg = laeufe_aus_baugruppe(spec, spec_pfad, alle)
+    if isinstance(aus_bg, TeilLaufFehler):
+        return {"spec": spec_pfad.name, "baugruppe": ", ".join(p.name for p, _ in baugruppen_specs(spec_pfad)),
+                "laeufe": [], "max_laeufe": maximal, "empfehlung": "fehler", "code": aus_bg.daten["code"],
+                "text": str(aus_bg)}, None
+    if aus_bg == []:
+        bg = ", ".join(p.name for p, _ in baugruppen_specs(spec_pfad))
+        return {"spec": spec_pfad.name, "baugruppe": bg, "laeufe": [], "max_laeufe": maximal, "empfehlung": "baugruppe",
+                "text": f"{bg}: noch kein Lauf – {spec_pfad.name} wird dort gebaut und geprüft: swki durchlauf {bg}"}, []
+    if aus_bg is not None:
         code, text = empfehlung_teil(aus_bg, spec_pfad)
         return {"spec": spec_pfad.name, "baugruppe": aus_bg[-1].baugruppe.name, "laeufe": [t.als_lauf() for t in aus_bg],
-                "max_laeufe": maximal, "empfehlung": code, "text": text}
+                "max_laeufe": maximal, "empfehlung": code, "text": text}, aus_bg
     code, text = empfehlung(alle, maximal)
-    return {"spec": spec_pfad.name, "laeufe": alle, "max_laeufe": maximal, "empfehlung": code, "text": text}
+    return {"spec": spec_pfad.name, "laeufe": alle, "max_laeufe": maximal, "empfehlung": code, "text": text}, None
 
 
 def _lies(pfad: Path) -> dict | None:
@@ -220,14 +237,17 @@ def bericht(spec_pfad: Path) -> dict:
     es bauen, und seiner Zeichnung."""
     spec_pfad = spec_pfad.resolve()
     spec = lade_spec_beliebig(spec_pfad)
-    stand = status(spec_pfad)
+    stand, teil_laeufe_bg = _status(spec_pfad)
     alle = stand["laeufe"]
     letzter = alle[-1]["lauf"] if alle else None
     if stand.get("baugruppe"):
-        from swki.pruefung.teillauf import teil_lauf
         from swki.zeichnung.zeichnen import uebergabe_datei, zeichnungsname  # spät importiert (COM-Module)
 
-        t = teil_lauf(spec_pfad, letzter)
+        if stand["empfehlung"] == "fehler":   # Review Teillauf I2: nie still als Teil ohne Lauf weiter
+            raise TeilLaufFehler(stand["code"], stand["text"])
+        if not alle:
+            raise SwkiFehler(f"Kein Bericht für {spec_pfad.name}: {stand['text']}")
+        t = lauf_aus(teil_laeufe_bg, spec_pfad, letzter)
         protokoll = t.protokoll
         erstes = _lies(lauf_datei(t.baugruppe, alle[0]["lauf"], "protokoll"))
         letzter_bericht = {"maengel": [{"knoten": [], "beschreibung": t.grund}]} if t.grund else None
