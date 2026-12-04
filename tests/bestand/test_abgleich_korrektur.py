@@ -555,3 +555,16 @@ def test_9b_schriftfeld_eigenschaften_sind_nicht_neu_und_fehlen_nicht():
     assert _teil(ist)["eigenschaften"] == {"geaendert": [], "fehlen": [], "neu": []}
     ist["eigenschaften"]["datei"]["Allgemeintoleranz"] = "ISO 2768-1 – f"
     assert [g["name"] for g in _teil(ist)["eigenschaften"]["geaendert"]] == ["Allgemeintoleranz"]
+
+
+def test_9b_zeichnungsnummer_nach_dem_bau_gesetzt_ist_keine_aenderung():
+    """Plan 2026-12-04 Aufgabe B: Zeichnungsnummer (und Werkstoff, Ausgabedatum) zeigt die Zeichnung selbst. Wird
+    `zeichnungsnummer` nach dem Bau in die Spec gesetzt, trägt das Teil noch die alte Nummer – keine Handänderung."""
+    from swki.compiler.eigenschaften import eigenschaften_fuer, schriftfeld_eigenschaften
+
+    ist = _ist_teil()
+    ist["eigenschaften"]["datei"] = {**eigenschaften_fuer(SPEC_TEIL, "A"),
+                                     **schriftfeld_eigenschaften(SPEC_TEIL, "01.01.2026")}
+    spec = {**SPEC_TEIL, "zeichnungsnummer": "NR-1", "werkstoff": "S235JR"}
+    assert abgleich_teil(PROTOKOLL_TEIL, spec, ist, auftrag="A")["eigenschaften"] == {"geaendert": [], "fehlen": [],
+                                                                                       "neu": []}

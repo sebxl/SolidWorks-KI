@@ -190,11 +190,14 @@ def _eigenschaften(spec_teil: dict, auftrag: str | None, ist: dict) -> dict[str,
     if auftrag is None:
         del soll["Auftrag"]
     # Z1.5: Felder des Firmen-Schriftfelds setzt `swki bauen` seit 28.11.2026 – ältere Läufe haben sie nicht (fehlen
-    # nicht), das Ausgabedatum ist das Baudatum (nie beurteilt)
+    # nicht), das Ausgabedatum ist das Baudatum (nie beurteilt). Seit Plan 2026-12-04 zeigt die Zeichnung Zeichnungsnummer
+    # und Ausgabedatum selbst (`ZEICHNUNG_FELDER`): eine nach dem Bau gesetzte `zeichnungsnummer` ist keine Handänderung
+    from swki.zeichnung.toleranzangaben import ZEICHNUNG_FELDER  # ohne pywin32
+
     schriftfeld = {n: str(w) for n, w in schriftfeld_eigenschaften(spec_teil, "").items() if n not in soll}
     datei = ist.get("datei") or {}
     geaendert = [{"name": n, "soll": w, "ist": datei[n]} for n, w in {**schriftfeld, **soll}.items()
-                 if n in datei and str(datei[n]) != w and n != "DateCompleted"]
+                 if n in datei and str(datei[n]) != w and not (n in ZEICHNUNG_FELDER and n in schriftfeld)]
     fehlen = [{"name": n, "soll": w} for n, w in soll.items() if n not in datei]
     neu = [{"name": n, "ist": w, "konfiguration": None} for n, w in datei.items()
            if n not in soll and n not in schriftfeld and n != "Auftrag"]

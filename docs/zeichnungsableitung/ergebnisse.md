@@ -1098,7 +1098,9 @@ bleibt gleich); `SCHRIFTFELD_EIGENSCHAFT_FEHLT` fragt die drei Felder im Teil ni
   `teillauf` vergleicht mit `freigabe.gleicher_bau`: Ist die heutige Spec bis auf diese Felder die gebaute, gilt der
   Lauf weiter, auch nach einer Neufreigabe. Stände ohne `geometrie_sha256` (vor dem 04.12.) gelten, wenn die Felder
   nur ergänzt sind. Für lauf-6 der Prüfstation nachgerechnet: Kopie heute = gebaute Spec; mit ergänzter Nummer und
-  Werkstoff gilt der Lauf.
+  Werkstoff gilt der Lauf. Ende-zu-Ende ohne SolidWorks belegt (`test_teil_aus_baugruppe`): Baugruppe bzw. Änderung
+  samt Teil neu freigegeben, `zeichnen` nimmt den alten Lauf und das neue Soll; mit dem alten Vergleich sind beide
+  Tests rot. `swki bestand abgleich` zählt eine nach dem Bau gesetzte Zeichnungsnummer nicht als Handänderung.
   - Grenze: Ein Zeichnungshinweis, der in die Bemerkung passt, steht im Teil (`swki bauen`). Ändert er sich ohne
     Neubau, meldet die Prüfung `SCHRIFTFELD_WERT_FEHLT` (Z-SAM-8), nicht still.
 - **9 – Lochbild.** Die vier Tests fielen nicht am Wiederöffnen: Die Toleranzen „10,50 ±0,10“ und „44,14 ±0,10“
@@ -1129,9 +1131,20 @@ Vorschauwerte `zeichnungsnummer` AP68-KH-R2 / AP68-KS-R2, `werkstoff` EN AW-6061
 - **Kamerahalter** `AP68-KH-R2`: A3 1:1, `zeichnung pruefen` bestanden ohne Mängel und ohne Hinweise. Zeichnungsnummer
   in Standardschrift (kein `SCHRIFTFELD_EINGEPASST` an der Nummer), Werkstoff „EN AW-6061-T6“, Ausgabedatum
   04.12.2026, Dokumentenstatus leer. Eingepasst bleibt die lange Benennung (5 → 2,6 mm).
-- **Kamerasäule** `AP68-KS-R2`: A3 1:2, bestanden, keine Mängel. Felder wie beim Halter. Hinweis Z-LES-1 wie vor
-  Aufgabe B: „200,00“ wird gekreuzt; die Maße 210/200/162,9 der Hauptansicht stehen im Umriss der Säule.
+- **Kamerasäule** `AP68-KS-R2`: A3 1:2, bestanden, keine harten Mängel, ein Hinweis Z-LES-1 (Lesbarkeit `ok`
+  None): „200,00“ wird gekreuzt, die Maße 210/200/162,9 der Hauptansicht stehen im Umriss der Säule. Felder wie beim
+  Halter. Gegen den Stand vor Aufgabe B (Kopie am 04.12., 17:45) unverändert: Maßstab, Maße, Angaben, Meldungen und
+  Prüfergebnis; neu fehlt nur `SCHRIFTFELD_EINGEPASST` an der Zeichnungsnummer.
 - Teil-SHA-256 nach dem Zeichnen = SHA der lauf-6-Teile (1595e2d8…, af4da55a…).
+
+Grenzen und Abweichungen:
+- Nur per Unit-Test belegt, live ohne Fall: Rückfall der Nummer mit `ZEICHNUNGSNUMMER_LANG` und Einpassen an der
+  umgehängten Notiz, `SCHRIFTFELD_VERKNUEPFUNG`, Z-SCH-2 als Negativfall (die Vorlagenreste sind live entfernt).
+- Regeltext Z-SAM-5 erweitert (Werkstoff). „10,50 ±0,10“ der LochbildZ steht 35 mm neben seiner Spanne (rechts der
+  Plattenkante) – frei, aber weit; ein Tausch der Reihen fand keine freie Lage.
+- Der Dateiname folgt der Nummer: Alte Zeichnungen unter dem langen Namen bleiben in den Lauf-Ordnern liegen; für
+  lauf-6 der Prüfstation findet `zeichnung pruefen` erst nach dem neuen Zeichnen eine Zeichnung zur neuen Nummer.
+- Der echte zweite Zeichnungslauf (Aufgabe C) braucht die Freigabe der neuen Felder durch den Nutzer.
 
 ## Offen für Z1.3/Z1.4
 

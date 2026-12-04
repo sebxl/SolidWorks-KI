@@ -783,9 +783,10 @@ def _status_freigegeben(ist: Ist, regeln: list[Regel]) -> list[dict]:
 def _schriftfeld_felder(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, tuple]] | None,
                         satz: fs.Formatsatz, spec: dict | None, auftrag: str = "") -> dict:
     """Pflichtfelder im Firmen-Schriftfeld (krampe): Wert je Feld im PDF (Zelle, ganzer Feldtext). Soll aus der Spec
-    (`schriftfeld_soll`: Benennung, Zeichnungsnummer, Konstrukteur), Ausgabedatum als Datum (Baudatum, Eigenschaft
-    des Teils), Dokumentart und Eigentümer als Aufdruck, Blatt als Zähler „n/m“. „Genehmigt von“ (Eigenschaft
-    `Geprüft von`) bleibt leer (Z-SCH-2). Maßstab wie im Rückfall (Z-SCH-3)."""
+    (`schriftfeld_soll`: Benennung, Zeichnungsnummer, Konstrukteur), Ausgabedatum als Datum (seit 04.12.2026
+    Zeichnungsdatum, Eigenschaft der Zeichnung), Dokumentart und Eigentümer als Aufdruck, Blatt als Zähler „n/m“.
+    „Genehmigt von“ (Eigenschaft `Geprüft von`) bleibt leer, ebenso kein Status „Freigegeben“ (Eigenschaft der
+    Zeichnung oder Feld Dokumentenstatus; Z-SCH-2). Maßstab wie im Rückfall (Z-SCH-3)."""
     ids = ("Z-SCH-1", "Z-SCH-2", "Z-SCH-3")
     maengel, ungeprueft = _status_freigegeben(ist, regeln), []
     ecke = _ecke(ist.format_)

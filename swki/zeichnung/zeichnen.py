@@ -18,6 +18,8 @@ Runde E: IView.GetSection (0, 2000) → IDrSection.GetLabel (0, 2000) – Schnit
 Z1.5 (Formatsatz mit Feldern, `formatsatz`): IDrawingDoc.EditTemplate (0), EditSheet (0); IView.GetFirstNote (0),
 INote.GetNext (0), PropertyLinkedText (get), GetTextFormat (0), GetExtent (0), GetAnnotation; ITextFormat.CharHeight,
 WidthFactor (get/put); IAnnotation.SetTextFormat (3, 2000); ICustomPropertyManager.Get6 (Teil, nur lesen).
+Plan 2026-12-04 Aufgabe B: INote.PropertyLinkedText (put, Feldnotiz auf `$PRP` der Zeichnung);
+ICustomPropertyManager.GetNames (0, 2004), Delete2 (1, 2014; Vorlagenreste der Zeichnung).
 """
 
 import hashlib

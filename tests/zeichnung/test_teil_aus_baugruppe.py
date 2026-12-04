@@ -206,6 +206,59 @@ def test_zeichnen_teil_aus_aenderung_nimmt_freigabe_kopie_und_eigene_uebergabe(t
     assert not (ordner / "zeichnung" / "Deckel2.zeichnung.json").exists()
 
 
+def _halt_vor_sw(monkeypatch) -> list:
+    gesehen = []
+
+    def ansichten(spec):
+        gesehen.append(spec)
+        raise RuntimeError("halt vor SolidWorks")
+    monkeypatch.setattr(z, "waehle_ansichten", ansichten)
+    return gesehen
+
+
+def test_baugruppe_nur_zeichnungsfelder_neu_freigegeben_zeichnet_den_alten_lauf(bg, monkeypatch):
+    """Organizer 04.12.2026 (Plan 2026-12-04 Aufgabe B): Zeichnungsnummer und Werkstoff nach dem Lauf ergänzt, die
+    Baugruppe samt Teilen neu freigegeben wie `swki freigeben <baugruppe>` – `zeichnen` nimmt den alten Lauf als
+    bestanden (kein TEIL_LAUF_VERALTET, kein Neubau) und zeichnet mit dem neuen Soll."""
+    import yaml
+
+    from swki.baugruppe.freigabe import freigeben_baugruppe
+    from swki.baugruppe.laden import lade_baugruppe
+
+    bg.lauf(1)
+    platte = {**bg.platte_spec, "zeichnungsnummer": "SP-1", "werkstoff": "S235JR"}
+    bg.teil.write_text(yaml.safe_dump(platte, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    freigeben_baugruppe(lade_baugruppe(bg.bg))
+    gesehen = _halt_vor_sw(monkeypatch)
+    with pytest.raises(RuntimeError):
+        z.zeichnen(bg.teil)
+    assert gesehen[0]["zeichnungsnummer"] == "SP-1" and gesehen[0]["werkstoff"] == "S235JR"
+
+
+def test_aenderung_nur_zeichnungsfelder_neu_freigegeben_zeichnet_den_alten_lauf(tmp_path, monkeypatch):
+    """Wie oben für ein Teil aus einer Änderung (Prüfstation lauf-6): Teil und Änderung neu freigegeben."""
+    import yaml
+
+    from swki.bestand.spec import freigeben as freigeben_aenderung
+    from swki.spec.freigabe import freigeben
+    from tests.pruefung.teil_auftrag import aenderungs_auftrag
+
+    a = aenderungs_auftrag(tmp_path, monkeypatch)
+    r = SimpleNamespace(arbeitsordner=a.r.arbeitsordner, sw_jahr=2025, zeichnung={"A3quer": Path("v.slddrt")},
+                        zeichnung_formatsatz=None, zeichnung_formatsaetze={})
+    for modul in (tl, z):
+        monkeypatch.setattr(modul, "lade_rechner", lambda: r)
+    a.lauf(1)
+    teil = {**yaml.safe_load(a.teil.read_text(encoding="utf-8")), "zeichnungsnummer": "D2-1", "werkstoff": "S235JR"}
+    a.teil.write_text(yaml.safe_dump(teil, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    freigeben(a.teil, teil)
+    freigeben_aenderung(a.spec)
+    gesehen = _halt_vor_sw(monkeypatch)
+    with pytest.raises(RuntimeError):
+        z.zeichnen(a.teil)
+    assert gesehen[0]["zeichnungsnummer"] == "D2-1"
+
+
 # --- Zeichnung prüfen -------------------------------------------------------------------------------------------------
 
 def _gezeichnet(bg, lauf: int = 1) -> SimpleNamespace:
