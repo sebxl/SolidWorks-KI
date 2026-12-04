@@ -22,7 +22,7 @@ from swki.zeichnung.ansichten import achsvektor, drehachse, elementpunkte, ist_d
 from swki.zeichnung.quader import quadermodell, schnitt_geht_durch
 from swki.zeichnung.toleranzangaben import (FormLage, Toleranz, form_lage_angaben, parameter_toleranzen, rauheitstext,
                                             treibende_parameter)
-from swki.zeichnung.ursprung import entscheide, strecke
+from swki.zeichnung.ursprung import entscheide, strecke, ungepruefte
 
 WEG_ARTEN = {"versatz", "konstruktion", "skript"}
 _ARTEN = {"groesse": "laenge"}
@@ -418,6 +418,8 @@ def massplan_meldungen(spec: dict, protokoll: dict | None = None) -> list[str]:
                 meldung = f"TOLERANZ_MEHRDEUTIG: {m.name or m.merkmal}: {', '.join(m.treiber_alle)}"
                 if meldung not in aus:
                     aus.append(meldung)
+    if protokoll is not None:  # Plan 2026-12-04: Rückfall bei Lagen zum Ursprung nie still
+        aus += ungepruefte(spec, protokoll, quadermodell(spec))
     return aus + _angaben(spec)[1] + anforderung
 
 

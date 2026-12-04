@@ -1009,6 +1009,9 @@ NUR_BERICHT: dict[str, str] = {
     "FORMAT_ERSATZ": "Z1.5: der Formatsatz hat das gewollte Blattformat nicht, das nächstgrößere ist genommen (Hinweis)",
     "SCHRIFTFELD_EINGEPASST": "Z1.5: Schrift eines Felds verkleinert, damit der Wert ins Feld passt (Protokoll); ob er "
                               "passt, prüft SCHRIFTFELD_UEBERLAUF",
+    "MASSBEZUG_UNGEPRUEFT": "Protokoll (Plan 2026-12-04 Punkt 1): das Quadermodell kann die Lage zum Ursprung nicht "
+                            "entscheiden, der Maßplan bleibt wie bisher; ein Maß ohne sichtbaren Bezug meldet am Blatt "
+                            "BEZUG_OHNE_KANTE (Z-ANS-1), eine Maschinenkoordinate beurteilt der Zeichnungsprüfer",
     "ANSICHT_RICHTUNG": "Protokoll (Plan 2026-12-04 Punkt 4): Blickrichtung einer Ansicht nicht an der Ansicht lesbar, "
                         "nach Projektionsmethode 1 angenommen; eine Angabe von der Gegenseite meldet ANGABE_GEGENSEITE",
 }

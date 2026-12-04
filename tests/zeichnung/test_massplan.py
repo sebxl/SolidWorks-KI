@@ -589,3 +589,45 @@ def test_ursprung_z_versatz_von_schenkel_b_und_angaben():
     assert entscheide(spec, m, "f3", lage_b, "f1").art == "weg"     # bündig an der Vorderseite von Schenkel A
     angabe = next(x for x in massplan_fraesteil(spec, {"knoten": []}) if x.merkmal == "f5")
     assert angabe.text == "M4 – 8 tief\nKernloch 10 tief\nSenkung Ø4 × 90°"
+
+
+def test_buendig_nur_an_frueheren_aufsaetzen():
+    """Review 04.12.: Zwei Aufsätze, die nur aneinander liegen, verlieren nicht beide ihre Lage – bündig zählt nur zu
+    einem Feature, das in der Spec davor steht."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [
+        {"id": "f1", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [
+            {"rechteck": {"mitte": [-150, 20], "breite": 40, "hoehe": 20}}]}, "ende": {"typ": "blind", "tiefe": 10}},
+        {"id": "a", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [
+            {"rechteck": {"mitte": [-150, 50], "breite": 10, "hoehe": 10}}]}, "ende": {"typ": "blind", "tiefe": 10}},
+        {"id": "b", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [
+            {"rechteck": {"mitte": [-140, 50], "breite": 10, "hoehe": 10}}]}, "ende": {"typ": "blind", "tiefe": 10}}]}
+    m = quadermodell(spec)
+
+    def lage(fid, i):
+        return {"name": f"D3@{fid}", "pfad": f"features[{i}].skizze.elemente[0].rechteck.mitte[0]", "art": "lage",
+                "bezug": "ursprung", "roh": -155 if fid == "a" else -145, "wert": 1}
+
+    assert entscheide(spec, m, "a", lage("a", 1), "f1").art == "neu"     # a liegt an keinem früheren Aufsatz (x)
+    assert entscheide(spec, m, "b", lage("b", 2), "f1").art == "weg"     # b liegt bündig an a (x = −145)
+
+
+def test_bohrmuster_macht_das_quadermodell_nicht_unvollstaendig():
+    """Review 04.12.: ein Muster nur aus Bohrungen ist kein Aufsatz (sonst fiele jedes Teil mit Lochreihe still auf das
+    alte Verhalten zurück)."""
+    from swki.zeichnung.quader import quadermodell
+
+    spec = _lade_ref("zeichnung/spannplatte_z.yaml")
+    m = quadermodell(spec)
+    assert "m1" not in m.aufsaetze and "s1" not in m.aufsaetze and m.vollstaendig
+
+
+def test_rueckfall_auf_ursprung_wird_gemeldet():
+    spec, protokoll = _rev2("kamerahalter_rev2")
+    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-194.5, 40, -220]}
+    meld = [x for x in massplan_meldungen(spec, protokoll) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+    assert meld and any("D3@f1_skizze" in x for x in meld), meld
+    assert not [x for x in massplan_meldungen(*_spannplatte()) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+    assert not [x for x in massplan_meldungen(*_rev2("kamerahalter_rev2")) if x.startswith("MASSBEZUG_UNGEPRUEFT")]

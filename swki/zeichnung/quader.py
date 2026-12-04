@@ -182,8 +182,9 @@ def quadermodell(spec: dict) -> Modell:
     m = Modell()
     for f in spec.get("features", []):
         fid, typ = f.get("id"), f.get("typ")
-        if typ in ("extrusion", "rotation") or (typ == "austragung" and not f.get("schnitt")) \
-                or typ in ("muster_linear", "muster_kreis", "spiegeln", "verzahnung", "skript"):
+        if typ in ("extrusion", "rotation", "verzahnung", "skript") or (typ == "austragung" and not f.get("schnitt")) \
+                or (typ in ("muster_linear", "muster_kreis", "spiegeln")  # nur Muster/Spiegel eines Aufsatzes
+                    and any(q in m.aufsaetze for q in f.get("features", []))):
             m.aufsaetze.add(fid)
         if typ in ("extrusion", "schnitt"):
             se = ebene_von(f.get("skizze", {}).get("ebene"), m, p)

@@ -94,10 +94,13 @@ def _ursprung_aussen(modell: Modell, achse: int) -> bool:
     return h is not None and (0.0 < h[0] - EPS or 0.0 > h[1] + EPS)
 
 
-def _buendig(modell: Modell, fid: str, achse: int, lagen: list[float]) -> bool:
-    """Liegt eine der Lagen auf einer Fläche eines anderen Aufsatzes (quer zur Achse)?"""
-    andere = [c for q in modell.quader.values() if q.op == "plus" and q.fid != fid for c in (q.lo[achse], q.hi[achse])]
-    return any(abs(x - c) < EPS for x in lagen for c in andere)
+def _buendig(spec: dict, modell: Modell, fid: str, achse: int, lagen: list[float]) -> bool:
+    """Liegt eine der Lagen auf einer Fläche eines Aufsatzes, der in der Spec vor dem Feature steht (quer zur Achse)?
+    Nur frühere: zwei Aufsätze, die nur aneinander liegen, verlören sonst beide ihre Lage."""
+    reihe = {f.get("id"): i for i, f in enumerate(spec.get("features", []))}
+    vorher = [c for q in modell.quader.values() if q.op == "plus" and reihe.get(q.fid, 1 << 30) < reihe.get(fid, -1)
+              for c in (q.lo[achse], q.hi[achse])]
+    return any(abs(x - c) < EPS for x in lagen for c in vorher)
 
 
 def _bezugsflaeche(spec: dict, modell: Modell, achse: int, c: float) -> float | None:
@@ -143,14 +146,19 @@ def entscheide(spec: dict, modell: Modell, fid: str, m: dict, basis: str | None)
         return BEHALTEN
     p = _parameter(spec)
     ort = _ort(spec, modell, fid, m, p)
-    if ort is None:
-        return BEHALTEN
+    if ort is None or modell.huelle(ort[0]) is None:
+        # Rückfall (wie bisher): nur still, wenn der Ursprung sicher im Teil liegt (Hülle auf allen Achsen bekannt)
+        if all((h := modell.huelle(a)) is not None and not _ursprung_aussen(modell, a) for a in range(3)):
+            return BEHALTEN
+        fehlt = ", ".join(f"{k} ({v})" for k, v in modell.fehlt.items() if k in modell.aufsaetze or k == fid) \
+            or "Ebene des Maßes"
+        return Entscheidung("behalten", f"ungeprueft: Quadermodell ohne {fehlt}")
     achse, c, kanten = ort
     if not _ursprung_aussen(modell, achse):
         return BEHALTEN
     if fid == basis:
         return Entscheidung("weg", "Grundkörper: nur Größe")
-    if _buendig(modell, fid, achse, kanten):
+    if _buendig(spec, modell, fid, achse, kanten):
         return Entscheidung("weg", "bündig mit einem anderen Aufsatz")
     r = _bezugsflaeche(spec, modell, achse, c)
     if r is None:
@@ -177,3 +185,21 @@ def strecke(spec: dict, modell: Modell, fid: str, m: dict) -> tuple[int, float, 
     achse, s = uv_modell(q.ebene.orientierung, j)
     lo, hi = sorted((s * g[j], s * g[j + 2]))
     return achse, round(lo, 4), round(hi, 4)
+
+
+def ungepruefte(spec: dict, protokoll: dict, modell: Modell) -> list[str]:
+    """Meldungen MASSBEZUG_UNGEPRUEFT: Lagemaße zum Ursprung und Ebenenversätze, die das Quadermodell nicht entscheiden
+    kann, obwohl der Ursprung außerhalb liegen könnte (Rückfall auf das bisherige Verhalten, nie still)."""
+    from swki.zeichnung.ansichten import ist_drehteil
+
+    if ist_drehteil(spec) and any(f.get("typ") == "rotation" for f in spec.get("features", [])):
+        return []   # Drehteil: Längen ab der Bezugsplanfläche aus dem Profil, Ursprung auf der Achse (massplan_drehteil)
+    basis = spec["features"][0]["id"] if spec.get("features") else None
+    aus = []
+    for knoten in protokoll.get("knoten", []):
+        for m in knoten.get("masse") or []:
+            e = entscheide(spec, modell, knoten.get("id"), m, basis)
+            if e.art == "behalten" and e.grund.startswith("ungeprueft"):
+                aus.append(f"MASSBEZUG_UNGEPRUEFT: {m.get('name')} ({knoten.get('id')}) – {e.grund[len('ungeprueft: '):]}; "
+                           "Lage zum Ursprung wie bisher")
+    return aus
