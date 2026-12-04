@@ -181,7 +181,8 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         assert b["bestanden"] is bestanden, b["maengel"]
         hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
                 if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
-        if spec == "buchse_z.yaml":   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
+        if spec in ("buchse_z.yaml", "lochbild_z.yaml"):   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
+            # (Lochbild bis 04.12.2026 fälschlich unter der Erwartung der Spannplatte Z, Plan 2026-12-04 Punkt 9)
             assert hart == luecke, b["maengel"]
         else:   # Spannplatte Z: nur die Rauheit an einer von zwei Taschen (offene Nutzerentscheidung)
             assert {r for _, r, _ in hart} == {"Z-TOL-4"}, b["maengel"]

@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import shutil
+import time
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
@@ -30,7 +31,7 @@ from swki.zeichnung.blatt import MASSSTAEBE, belegt, zeichenfeld
 from swki.zeichnung.massplan import massplan
 from swki.zeichnung.pruefen import (_huelle_plan, _toleranz_ok, _traegt_huelle, _zusatz_ok, angabentext,
                                     masse_umbenennen, meldungscode, normtext, zuordnen)
-from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte
+from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte, werkstoff, zeichnungsnummer
 from swki.zeichnung.zuordnung import max_je_ansicht
 from tests.live.test_live_zeichnung_pruefen import _krampe_noetig, _offen
 
@@ -181,7 +182,10 @@ def _pruefe_felder(z, spec_daten) -> None:
     assert meldungen == [], meldungen
     je_feld = fs.feldzeilen(zeilen, satz, (x1, y0))
     assert fs.feldtext(je_feld[satz.feld("DateCompleted")]), "Ausgabedatum leer"
-    assert fs.feldtext(je_feld[satz.feld("Material")]) == spec_daten["material"]
+    # Plan 2026-12-04 Aufgabe B: Werkstoff, Zeichnungsnummer und Ausgabedatum zeigt die Zeichnung selbst
+    assert fs.feldtext(je_feld[satz.feld("Material")]) == werkstoff(spec_daten)
+    assert fs.feldtext(je_feld[satz.feld("Zeichnungsnummer")]) == zeichnungsnummer(spec_daten)
+    assert fs.feldtext(je_feld[satz.feld("DateCompleted")]) == time.strftime("%d.%m.%Y")
     text = " ".join(t for t, _ in zeilen)
     for weg in ("Allgemeintoleranzen ISO 2768", "Alle Flächen ohne", "Kanten ISO 13715 −0,1", "Halbzeug: "):
         assert weg not in text, weg
@@ -473,7 +477,8 @@ def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
 # Ursprung außerhalb (Plan 2026-12-04, Aufgabe A): Teil in Maschinenkoordinaten nach dem Kamerahalter Rev2. Erlaubt nur
 # das Protokoll der Ansichtswahl, der fehlende Prüfer und im Krampe-Satz A3 statt A4.
 REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT",
-                 "MASS_ENTFAELLT"}   # Höhe 50 einmal, Langlochtiefe (Review 04.12.: nie still)
+                 "MASS_ENTFAELLT",   # Höhe 50 einmal, Langlochtiefe (Review 04.12.: nie still)
+                 "WERKSTOFF_BIBLIOTHEKSNAME"}   # „6061-T6 (SS)“ ohne `werkstoff`: Rückfall auf `material` (Plan 04.12. Punkt 7)
 # Bekannt offen (live 04.12.2026): die Hilfslinie des Bogenabstands kreuzt den Kennbuchstaben „A“ der Schnittlinie.
 # Seit der Nachbesserung A erledigt und hier nicht mehr erlaubt: Lage zur Langlochmitte ohne Kante (Mittellinie des
 # Langlochs, „12 ±0,1“ dauerhaft an der Bogenmitte), Tiefenmaße im Frässchnitt (umgehängt an die Schnittkanten),

@@ -15,7 +15,10 @@ Bindung an die Teil-Spec (Review Teillauf I1, 29.11.2026): Der Lauf gilt für da
 29.11.2026 den `baustand` (`swki.spec.freigabe.baustand`): SHA-256 der Freigabe-Kopie und der gebauten Spec. Veraltet
 ist der Lauf, wenn die Freigabe-Kopie heute eine andere ist (Teil nach dem Lauf neu freigegeben) oder die Spec, aus der
 heute gezeichnet würde (Baugruppe: Arbeitsdatei, Änderung: Freigabe-Kopie), nicht die gebaute ist (z. B. Bauweg
-geändert). Läufe ohne `baustand`: Freigabezeitpunkt des Teils nach dem Laufbeginn = neu freigegeben (eine Neufreigabe
+geändert). Ausnahme (Organizer 04.12.2026): Unterscheiden sich heutige und gebaute Spec nur in reinen Zeichnungsfeldern
+(`freigabe.ZEICHNUNGSFELDER`: zeichnungsnummer, werkstoff, zeichnungshinweise), gilt der Lauf weiter, auch nach einer
+Neufreigabe (`freigabe.gleicher_bau`; Stand mit `geometrie_sha256`, ältere Stände: Felder nur ergänzt). Läufe ohne
+`baustand`: Freigabezeitpunkt des Teils nach dem Laufbeginn = neu freigegeben (eine Neufreigabe
 der Baugruppe stempelt alle Teile neu; dann gelten alle alten Läufe als veraltet). Ebenso veraltet: Die Baugruppe bzw.
 Änderung nennt das Teil nicht mehr.
 

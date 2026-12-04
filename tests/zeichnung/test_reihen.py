@@ -183,3 +183,23 @@ def test_gleich_lange_versetzte_spannen_zahl_neben_der_hilfslinie():
             if abs(lage[n.schluessel][1] - umriss[2]) > abs(q - umriss[2]):
                 for kante in (n.von, n.bis):
                     assert not lo < kante < hi, (m.schluessel, n.schluessel, kante)
+
+
+def test_aussen_stehende_zahl_jenseits_der_kreuzenden_hilfslinie():
+    """Plan 2026-12-04 Punkt 9 (LochbildZ, Hauptansicht unten, live 04.12.2026): „10,50 ±0,10“ (Spanne 189–199,5, Zahl
+    27,1 mm) passt nicht zwischen die Hilfslinien und steht außen. Rechts kreuzt die Hilfslinie der 21 (210) und weiter
+    außen die der Gesamtbreite 90 (234,5) – 35 mm neben der Spanne, jenseits des Rasters der Außenlagen (15 × 1,5 mm);
+    links liegt in derselben Reihe die Zahl der Stiftlage 12. Die Zahl blieb auf der Hilfslinie der 21. Beim
+    Kamerahalter lag die Außenkante 6 mm neben der Spanne, das Raster reichte. Klemmt eine außen stehende Zahl, kommen
+    Lagen direkt jenseits jeder kreuzenden Hilfslinie dazu."""
+    umriss = (138.6, 178.5, 240.4, 260.4)
+    masse = [_h("90", 144.5, 234.5, 133.5, 14.22), _h("12", 156.5, 144.5, 149.5, 14.22),
+             _h("21", 210.0, 189.0, 141.5, 27.13), _h("10,5", 189.0, 199.5, 149.5, 27.13)]
+    lage = reihen(masse, umriss)
+    for m in masse:
+        mitte, q = lage[m.schluessel]
+        lo, hi = _textintervall(m, mitte)
+        for n in masse:
+            if lage[n.schluessel][1] < q:   # Reihe weiter außen (unter der Ansicht): Hilfslinie läuft durch
+                for kante in (n.von, n.bis):
+                    assert not lo - 0.5 < kante < hi + 0.5, (m.schluessel, n.schluessel, kante, mitte)

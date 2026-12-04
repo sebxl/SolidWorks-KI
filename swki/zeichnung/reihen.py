@@ -64,12 +64,16 @@ def _ausweichlagen(m: LinMass, linien: list[float]) -> list[float]:
     """Plan 2026-12-04, Nachbesserung A: Zahlmitten für eine klemmende Zahl, die zwischen die Hilfslinien passt –
     direkt neben jeder kreuzenden Hilfslinie (0,5 mm Abstand wie `sauber`), solange Platz für die Pfeile bleibt, dann
     außen neben der Spanne (Kamerahalter: „30,00“ der Langlochmitte lag auf der Hilfslinie des gleich langen, um die
-    halbe Spanne versetzten Bogenabstands)."""
+    halbe Spanne versetzten Bogenabstands). Plan 2026-12-04 Punkt 9: Passt die Zahl nicht zwischen die Hilfslinien,
+    steht sie außen; dann direkt jenseits jeder kreuzenden Hilfslinie neben der Spanne, die nächste zuerst (LochbildZ:
+    „10,50 ±0,10“ lag auf der Hilfslinie der 21, die nächste freie Lage hinter der Gesamtbreite 90 lag 35 mm weit und
+    damit außerhalb der Außenlagen von `_textlagen`)."""
     von, bis = min(m.von, m.bis), max(m.von, m.bis)
-    if bis - von < m.text + PFEILE_MM:
-        return []
-    lo, hi = von + PFEILE_MM / 2 + m.text / 2, bis - PFEILE_MM / 2 - m.text / 2
     abstand = m.text / 2 + 0.5 + 0.05
+    if bis - von < m.text + PFEILE_MM:
+        jenseits = [x + abstand for x in linien if x > bis] + [x - abstand for x in linien if x < von]
+        return sorted(jenseits, key=lambda t: abs(t - (von + bis) / 2))
+    lo, hi = von + PFEILE_MM / 2 + m.text / 2, bis - PFEILE_MM / 2 - m.text / 2
     innen = sorted((t for x in linien if von < x < bis for t in (x + abstand, x - abstand) if lo - 1e-6 <= t <= hi + 1e-6),
                    key=lambda t: abs(t - (von + bis) / 2))
     aussen = [bis + AUSSEN_MM + m.text / 2, von - AUSSEN_MM - m.text / 2]
