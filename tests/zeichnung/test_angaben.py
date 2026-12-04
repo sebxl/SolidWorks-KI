@@ -4,8 +4,8 @@ from pathlib import Path
 
 import yaml
 
-from swki.zeichnung.angaben import (Bohrbild, bohrbilder, bohrungsangabe, hinweis_lage, hinweis_lagen, reihenzusatz,
-                                    zahl)
+from swki.zeichnung.angaben import (HINWEIS_LAGEN_ANZAHL, Bohrbild, bohrbilder, bohrungsangabe, hinweis_lage,
+                                    hinweis_lagen, hinweis_lagen_bewertet, reihenzusatz, zahl)
 
 REF = Path(__file__).parents[1] / "referenz"
 
@@ -149,8 +149,31 @@ def test_hinweis_lage_unten_bei_bohrung_unter_der_mitte():
 
 def test_hinweis_lagen_in_fester_reihenfolge_ohne_doppelte():
     lagen = hinweis_lagen(((130.0, 240.0), 1.5), (105.0, 184.0, 217.0, 256.0), [], (30.0, 9.0))
-    assert len(lagen) == 16 and len(set(lagen)) == 16
+    assert len(lagen) == len(set(lagen)) == HINWEIS_LAGEN_ANZAHL and HINWEIS_LAGEN_ANZAHL > 16
     assert lagen[0] == hinweis_lage(((130.0, 240.0), 1.5), (105.0, 184.0, 217.0, 256.0), [], (30.0, 9.0))
+
+
+def test_hinweis_weitere_lagen_nur_wenn_die_ersten_16_nicht_frei_sind():
+    """Plan 2026-12-04, Nachbesserung A (Winkel, Ansicht von −X): Text 51 × 15 mm, links der Rahmen, rechts die
+    Nachbaransicht, darüber Maße – keine der 16 Lagen (4 Richtungen × 12…35 mm, Text auf der Seite der Hinweislinie) war
+    frei, gewählt wurde eine „zu nahe“ (ANGABE_ZU_NAH). Weitere Lagen: steilere Richtungen, 45 mm, Text auch auf der
+    anderen Seite des Hinweislinienendes – sie zählen erst nach allen freien der ersten 16."""
+    kreis, umriss, groesse = ((88.65, 222.08), 3.75), (49.1, 163.2, 110.9, 235.1), (51.4, 15.4)
+    rahmen = [((20.0, 10.0), (20.0, 287.0))]                                  # Zeichenfeld links
+    nachbar = [((149.0, 160.0), (149.0, 290.0))]                              # Nachbaransicht rechts
+    unten = [((10.0, 160.0), (160.0, 160.0))]                                  # Maßreihen unter der Ansicht
+    mass = [((70.0, 241.0), (105.0, 241.0)), ((105.0, 230.0), (105.0, 243.0))]  # Maß über der Ansicht
+    ansicht = [((49.1, 163.2), (49.1, 235.1)), ((110.9, 163.2), (110.9, 235.1)), ((49.1, 235.1), (110.9, 235.1)),
+               ((80.0, 163.2), (80.0, 235.1)), ((49.1, 200.0), (110.9, 200.0))]   # Kanten der Ansicht
+    bewertet = hinweis_lagen_bewertet(kreis, umriss, rahmen + nachbar + unten + mass + ansicht, groesse, mass)
+    alte = [w for w, _ in bewertet if w[1] == 0]
+    assert len(alte) == 16 and all(w[0] > 0 for w in alte)
+    (wert, (x, y)) = bewertet[0]
+    assert wert[0] == 0 and wert[1] == 1
+    assert 20.0 < x - groesse[0] / 2 and x + groesse[0] / 2 < 149.0 and y - groesse[1] / 2 > 243.0
+    # frei unter den ersten 16 → sie bleiben vorn, auch vor einer freien weiteren Lage außerhalb des Umrisses
+    frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)
+    assert frei[0][0][1] == 0
 
 
 def test_hinweis_text_liegt_neben_der_bohrung():

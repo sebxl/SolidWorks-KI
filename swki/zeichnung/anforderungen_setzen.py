@@ -94,6 +94,7 @@ KONZENTRISCH_MM, OFFEN_RAND_MM = 0.3, 0.5           # `Anmerkung._offen_hier`: K
 SCHRAFFUR_BOGEN_STUECKE = 12
 SF_GRUND, OHNE_FUEHRUNG = 0, 0                      # swSFSymType_e.swSFBasic, swLeaderStyle_e.swNO_LEADER
 SCHWARZ = 0                                         # ISketchSegment.Color (COLORREF 0x00BBGGRR)
+BOGEN_MITTE = 1                                     # swArcEndCondition_e.swArcEndConditionCenter (IDimension.SetArcEndCondition)
 
 
 def wert_mm(dd) -> float | None:
@@ -259,6 +260,34 @@ def kante_am_punkt(punkt: tuple[float, float], richtung: str, kanten: list[Kante
     return None
 
 
+def kante_auf_gerade(punkt: tuple[float, float], richtung: str, kanten: list[Kante],
+                     ende: tuple[float, float]) -> Kante | None:
+    """Plan 2026-12-04, Nachbesserung A (Tiefenmaß im Frässchnitt: der Bezugspunkt liegt im Material, die Kante
+    derselben Lage beginnt erst 15 mm weiter): gerade sichtbare Kante quer zur Messrichtung auf derselben Geraden wie
+    `punkt` (gleiche gemessene Koordinate, `PUNKT_TOL_MM`); unter mehreren die der Maßlinie nächste (`ende`: Ende der
+    Hilfslinie an der Maßlinie), damit die neue Hilfslinie kurz bleibt. Nur für Maße, deren Bezugspunkt keine Kante
+    trägt (`kante_am_punkt` None) – dort wählt sonst nichts; der Wert wird beim Ersetzen geprüft."""
+    i = 1 if richtung == "v" else 0              # „v“: Maßlinie senkrecht, gemessen wird y
+    kandidaten = []
+    for k in kanten:
+        if k.kreis or k.punkt or k.laenge() < 1e-6:
+            continue
+        dx, dy = abs(k.e[0] - k.a[0]), abs(k.e[1] - k.a[1])
+        quer = dx < 1e-3 * max(dy, 1e-9) if richtung == "h" else dy < 1e-3 * max(dx, 1e-9)
+        if quer and abs(k.a[i] - punkt[i]) <= PUNKT_TOL_MM:
+            kandidaten.append(k)
+    return min(kandidaten, key=lambda k: _abstand_strecke(ende, k.a, k.e)) if kandidaten else None
+
+
+def bogen_des_langlochs(loch: tuple, kanten: list[Kante], ende: tuple[float, float]) -> Kante | None:
+    """Toleriertes Lagemaß zur Langlochmitte (Nachbesserung A): der Langlochbogen (Mitte auf einer der beiden
+    Bogenmitten von `mittellinien.langloch`), dessen Mitte der Maßlinie am nächsten liegt – er trägt die gemessene
+    Koordinate der Langlochmitte (Lage quer zur Langlochachse)."""
+    m1, m2, _ = loch
+    boegen = [k for k in kanten if k.kreis and min(math.dist(k.kreis[0], m1), math.dist(k.kreis[0], m2)) <= PUNKT_TOL_MM]
+    return min(boegen, key=lambda k: math.dist(k.kreis[0], ende)) if boegen else None
+
+
 def _bezugspunkt(a, e, luecke: float) -> tuple[float, float]:
     """Wie `mittellinien.bezugspunkt`: Anfang der Hilfslinie um die Lücke zum Bezug zurückgesetzt."""
     d = math.dist(a, e) or 1.0
@@ -302,32 +331,41 @@ def _loesche_gezaehlt(drw, view, dd) -> bool:
     return len(_anzeige(view)) == vorher - 1
 
 
-def bezuege_abweichung(richtung: str, alt: list[tuple[float, float]], neu: tuple | None) -> str:
+def bezuege_abweichung(richtung: str, alt: list[tuple[float, float]], neu: tuple | None,
+                       nur_mess: set[int] | frozenset = frozenset()) -> str:
     """Runde D (I2), nach Wirkung: Setzt das neue Zeichnungsmaß an denselben Bezugspunkten an wie das Modellmaß? In
     Messrichtung auf `BEZUG_MESS_TOL_MM`, entlang der Hilfslinie auf `BEZUG_ENTLANG_TOL_MM` (Zuordnung der beiden
-    Punkte in beiden Reihenfolgen). '' wenn ja, sonst der Grund (auch, wenn die Hilfslinien nicht lesbar sind)."""
+    Punkte in beiden Reihenfolgen). '' wenn ja, sonst der Grund (auch, wenn die Hilfslinien nicht lesbar sind).
+    `nur_mess`: Nummern der alten Punkte, für die nur die gemessene Koordinate zählt (Nachbesserung A: umgehängt an
+    eine Kante derselben Lage bzw. an die Bogenmitte eines Langlochs)."""
     if neu is None or len(neu[2]) != 2:
         return "Hilfslinien des neuen Maßes nicht lesbar"
     punkte = neu[2]
     i = 0 if richtung == "h" else 1          # Maßlinie waagrecht: gemessen wird x
 
-    def passt(p, q) -> bool:
-        return abs(p[i] - q[i]) <= BEZUG_MESS_TOL_MM and abs(p[1 - i] - q[1 - i]) <= BEZUG_ENTLANG_TOL_MM
+    def passt(k, p, q) -> bool:
+        return abs(p[i] - q[i]) <= BEZUG_MESS_TOL_MM and (k in nur_mess or abs(p[1 - i] - q[1 - i])
+                                                            <= BEZUG_ENTLANG_TOL_MM)
 
-    if any(all(passt(p, q) for p, q in zip(alt, reihe)) for reihe in (punkte, punkte[::-1])):
+    if any(all(passt(k, p, q) for k, (p, q) in enumerate(zip(alt, reihe))) for reihe in (punkte, punkte[::-1])):
         return ""
     return (f"neues Maß setzt bei {', '.join(f'({p[0]:.1f}, {p[1]:.1f})' for p in punkte)} an statt "
             f"{', '.join(f'({p[0]:.1f}, {p[1]:.1f})' for p in alt)}")
 
 
-def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -> tuple[object | None, str]:
+def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None, umhaengen: bool = False,
+             loecher: dict | None = None) -> tuple[object | None, str]:
     """Ein Modellmaß als Zeichnungsmaß an denselben Bezugspunkten neu setzen. Liefert (neues Anzeigemaß, '') oder
     (None, Grund); das Modellmaß wird nur gelöscht, wenn das neue denselben Wert misst, an denselben Bezugspunkten
     ansetzt (`bezuege_abweichung`, Runde D I2) und das Löschen wirkt. Jedes
     Löschen wird nach Wirkung geprüft; ein stehengebliebenes Maß steht im Grund.
     Misst `AddDimension2` zwischen zwei Kreisen nicht den Wert (versetzte Bohrungen eines Lochbilds: es misst schräg,
     live 29.11.2026 45,37 statt 10,5), wird es gelöscht und das Maß in der Richtung des Modellmaßes gesetzt
-    (`AddHorizontalDimension2`/`AddVerticalDimension2`, „h“: Maßlinie waagrecht)."""
+    (`AddHorizontalDimension2`/`AddVerticalDimension2`, „h“: Maßlinie waagrecht).
+    Nachbesserung A: `umhaengen` – Bezugspunkt ohne Kante (BEZUG_OHNE_KANTE): jeder Punkt an die der Maßlinie nächste
+    Kante derselben Lage (`kante_auf_gerade`); `loecher` (Punktnummer → Langloch aus `mittellinien.langloch`): ein Punkt
+    ohne Kante an die Bogenmitte des Langlochs (`bogen_des_langlochs`, Bogenbedingung Mitte). Für solche Punkte zählt
+    beim Vergleich nur die gemessene Koordinate."""
     if _ruf(dd, "Type2") in RUND:
         return _ersetze_rund(drw, mu, view, dd, kanten)
     b = hilfslinien(dd)
@@ -342,6 +380,16 @@ def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -
     if not massstab > 0:
         return None, "Maßstab der Ansicht nicht lesbar"
     gewaehlt = [kante_am_punkt(p, richtung, kanten, h, massstab) for p, h in zip(punkte, linien)]
+    nur_mess = set()
+    for k, (p, h) in enumerate(zip(punkte, linien)):
+        ersatz = None
+        if umhaengen:
+            ersatz = kante_auf_gerade(p, richtung, kanten, h[1])
+        elif gewaehlt[k] is None and k in (loecher or {}):
+            ersatz = bogen_des_langlochs(loecher[k], kanten, h[1])
+        if ersatz is not None:
+            gewaehlt[k] = ersatz
+            nur_mess.add(k)
     if not all(gewaehlt):
         frei = [f"({p[0]:.1f}, {p[1]:.1f})" for p, k in zip(punkte, gewaehlt) if k is None]
         wort = f"Bezug {bezug} ohne" if bezug in ("mitte", "ursprung") else "keine"
@@ -357,6 +405,14 @@ def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -
     if neu is None:
         return None, "AddDimension2 abgelehnt"
     w = wert_mm(neu)
+    if alt is not None and (w is None or abs(w - alt) > WERT_TOL_MM) and any(
+            k in nur_mess and gewaehlt[k].kreis for k in range(2)):  # Langlochbogen: Bedingung Mitte (Rand misst falsch)
+        for k in (k for k in range(2) if gewaehlt[k].kreis):
+            try:
+                neu.GetDimension2(0).SetArcEndCondition(k + 1, BOGEN_MITTE)
+            except Exception:  # noqa: BLE001 – COM: der Wertvergleich unten meldet es
+                pass
+        w = wert_mm(neu)
     if alt is not None and (w is None or abs(w - alt) > WERT_TOL_MM) and all(k.kreis for k in gewaehlt):
         if not _loesche_gezaehlt(drw, view, neu):
             return None, (f"neues Maß misst {w if w is None else round(w, 3)} statt {round(alt, 3)}; neues Maß nicht "
@@ -372,7 +428,7 @@ def _ersetze(drw, mu, view, dd, kanten: list[Kante] | None = None, bezug=None) -
     if alt is None or w is None or abs(w - alt) > WERT_TOL_MM:
         grund = f"neues Maß misst {w if w is None else round(w, 3)} statt {alt if alt is None else round(alt, 3)}"
     else:
-        grund = bezuege_abweichung(richtung, punkte, hilfslinien(neu))
+        grund = bezuege_abweichung(richtung, punkte, hilfslinien(neu), nur_mess)
     if grund:
         if not _loesche_gezaehlt(drw, view, neu):
             grund += "; neues Maß nicht gelöscht, steht doppelt"
@@ -431,29 +487,40 @@ def _ersetze_rund(drw, mu, view, dd, kanten: list[Kante] | None = None) -> tuple
     return neu, ""
 
 
-def dauerhaft_machen(drw, mu, views: dict, plan: list[Mass]) -> tuple[dict[str, str], list[str]]:
+def dauerhaft_machen(drw, mu, views: dict, plan: list[Mass], umhaengen: set[str] | None = None,
+                     langloch: dict[str, dict[int, tuple]] | None = None) -> tuple[dict[str, str], list[str]]:
     """Jedes Modellmaß des Plans mit Toleranz oder Textzusatz wird ein Zeichnungsmaß (Spike Stufe 4). Liefert alter
     Name → neuer Name (`RD<n>@<Ansicht>`) und Meldungen `MASS_NICHT_DAUERHAFT: <name> – <grund>` (das Modellmaß bleibt
-    dann stehen, mit Toleranz und Zusatz nur bis zum Wiederöffnen)."""
+    dann stehen, mit Toleranz und Zusatz nur bis zum Wiederöffnen).
+    Nachbesserung A (Plan 2026-12-04): `umhaengen` – Maße, deren Bezugspunkt keine Kante trägt (`zeichnen._mittellinien`),
+    werden Zeichnungsmaße an Kanten derselben Lage; gelingt es nicht, `BEZUG_OHNE_KANTE: <name> in <rolle> …`.
+    `langloch` – je Maß die Punkte an einer Langlochmitte (`mittellinien.langloch`): ein toleriertes Maß hängt dort an
+    der Bogenmitte (ein untoleriertes bleibt Modellmaß an der gezeichneten Mittellinie)."""
     bezug = {m.name: m.bezug for m in plan if m.quelle == "modell" and m.name}
-    ziel = {m.name for m in plan if m.quelle == "modell" and m.name and (m.toleranz or m.praefix or m.suffix)}
+    toleriert = {m.name for m in plan if m.quelle == "modell" and m.name and (m.toleranz or m.praefix or m.suffix)}
+    umhaengen = set(umhaengen or ())
+    ziel = toleriert | umhaengen
     namen, meldungen = {}, []
     if not ziel:
         return namen, meldungen
-    for v in views.values():
+    for rolle, v in views.items():
         dds = [dd for dd in _anzeige(v) if kurzname(dd) in ziel and kurzname(dd) not in namen]
         if not dds:
             continue
         kanten = sichtbare_kanten(mu, v)
         for dd in dds:
             name = kurzname(dd)
-            neu, grund = _ersetze(drw, mu, v, dd, kanten, bezug.get(name))
+            neu, grund = _ersetze(drw, mu, v, dd, kanten, bezug.get(name), umhaengen=name in umhaengen,
+                                  loecher=(langloch or {}).get(name))
             if neu is None:
-                meldungen.append(f"MASS_NICHT_DAUERHAFT: {name} – {grund}; Toleranz und Zusatz entfallen")
+                if name in umhaengen:
+                    meldungen.append(f"BEZUG_OHNE_KANTE: {name} in {rolle} setzt an einem Punkt ohne sichtbare Kante an")
+                if name in toleriert:
+                    meldungen.append(f"MASS_NICHT_DAUERHAFT: {name} – {grund}; Toleranz und Zusatz entfallen")
                 namen.setdefault(name, name)
             else:
                 namen[name] = kurzname(neu)
-    for name in sorted(ziel - set(namen)):
+    for name in sorted(toleriert - set(namen)):
         meldungen.append(f"MASS_NICHT_DAUERHAFT: {name} – nicht in der Zeichnung; Toleranz und Zusatz entfallen")
     return {a: n for a, n in namen.items() if a != n}, meldungen
 

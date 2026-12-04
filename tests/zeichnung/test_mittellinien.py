@@ -2,6 +2,8 @@
 Maßes ohne Kante finden, Mittellinien über den Körper legen. Werte nach der Spannplatte (Live, Hauptansicht 1:2,
 Ursprung bei (129,5 | 223,0), spikes/z1_diag_mittellinie.py)."""
 
+import math
+
 from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
 
 KANTEN = [((79.5, 193.0), (179.5, 193.0)), ((179.5, 193.0), (179.5, 253.0)), ((179.5, 253.0), (79.5, 253.0)),
@@ -52,3 +54,27 @@ def test_hilfslinie_beginnt_am_kreis_bezug_ist_die_mitte():
     assert not ohne_kante((131.0, 242.5), [], bohrung, richtung="h")
     assert ohne_kante((133.0, 242.5), [], bohrung, richtung="h")    # neben der Achse
     assert ohne_kante((131.0, 246.0), [], bohrung, richtung="h")    # zu weit weg
+
+
+# Langloch senkrecht, Bogenmitten (187 | 184,12) und (187 | 214,12), Radius 2,75 (Blatt-mm, 1:1): Lagemaße zur
+# Langlochmitte (187 | 199,12) setzen an einem Punkt ohne Kante an (Plan 2026-12-04, Nachbesserung A)
+LANGLOCH = [((187.0, 214.12), 2.75), ((187.0, 184.12), 2.75)]
+
+
+def test_langlochmitte_aus_zwei_gleichen_boegen():
+    from swki.zeichnung.mittellinien import langloch
+    assert langloch((187.0, 199.12), LANGLOCH) == ((187.0, 184.12), (187.0, 214.12), 2.75)
+    assert langloch((187.0, 200.0), LANGLOCH) is None                     # nicht die Mitte
+    assert langloch((187.0, 199.12), [LANGLOCH[0], ((187.0, 184.12), 3.0)]) is None  # ungleiche Radien
+    assert langloch((187.0, 199.12), LANGLOCH[:1]) is None
+
+
+def test_langloch_mittellinie_quer_zur_messrichtung_ueber_das_langloch():
+    """Waagrechtes Maß → senkrechte Linie (Langlochachse), senkrechtes Maß → waagrechte Linie (quer), je über das
+    Langloch und den Überstand hinaus – nicht über den ganzen Körper."""
+    from swki.zeichnung.mittellinien import langloch_linie
+    loch = ((187.0, 184.12), (187.0, 214.12), 2.75)
+    a, e = langloch_linie((187.0, 199.12), "h", loch, 3.0)
+    assert (a[0], e[0]) == (187.0, 187.0) and math.isclose(a[1], 178.37) and math.isclose(e[1], 219.87)
+    a, e = langloch_linie((187.0, 199.12), "v", loch, 3.0)
+    assert (a[1], e[1]) == (199.12, 199.12) and math.isclose(a[0], 181.25) and math.isclose(e[0], 192.75)

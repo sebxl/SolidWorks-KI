@@ -622,3 +622,31 @@ def test_beschriftung_der_einzelheit_nach_massstab():
     assert einzelheit_wort((1, 1), (1, 1)) == "AUSSCHNITT"    # gleicher Maßstab
     assert einzelheit_wort((1, 2), (2, 4)) == "AUSSCHNITT"    # gekürzt gleich
     assert einzelheit_wort("1:2", "1 : 1") == "DETAIL" and einzelheit_wort("2:1", "2:1") == "AUSSCHNITT"
+
+
+def test_bezug_ohne_kante_langlochmitte_oder_umhaengen():
+    """Plan 2026-12-04, Nachbesserung A: Ein Bezugspunkt ohne Kante in der Mitte eines Langlochs bekommt die
+    Mittellinie des Langlochs quer zur Messrichtung (kein BEZUG_OHNE_KANTE); jeder andere wird umgehängt."""
+    from swki.zeichnung.zeichnen import _ohne_kante_einordnen
+    boegen = {"f2": [((187.0, 214.12), 2.75), ((187.0, 184.12), 2.75)], "f3": [((88.65, 222.08), 3.75)]}
+    loecher, linien, umhaengen = _ohne_kante_einordnen("v", [(0, (187.0, 199.12))], boegen, 3.0)
+    assert loecher == {0: ((187.0, 184.12), (187.0, 214.12), 2.75)} and not umhaengen
+    assert linien == [((181.25, 199.12), (192.75, 199.12))]
+    loecher, linien, umhaengen = _ohne_kante_einordnen("v", [(0, (155.0, 70.0))], boegen, 3.0)
+    assert loecher == {} and linien == [] and umhaengen
+    assert _ohne_kante_einordnen("h", [], boegen, 3.0) == ({}, [], False)
+
+
+def test_hilfslinie_durch_ansichtsbeschriftung_wechselt_die_seite():
+    """Plan 2026-12-04, Nachbesserung A (Kamerahalter, Schnitt A-A): die Hilfslinien des Maßes unter dem Schnitt laufen
+    durch „SCHNITT A-A“ – Rücken nach außen hilft nie, das Maß wechselt die Seite. Eine gekreuzte Maßzahl ist kein
+    Grund zum Wechsel (die Reihenanlage regelt sie)."""
+    from swki.zeichnung.zeichnen import _ist_masszahl, _seitenwechsel
+    linien = {("drauf", "D1@f4"): [((177.5, 79.0), (177.5, 32.56)), ((167.5, 79.0), (167.5, 32.56))],
+              ("drauf", "D1@f1"): [((156.0, 70.0), (206.94, 70.0)), ((156.0, 80.0), (206.94, 80.0))]}
+    schnitt = (153.5, 51.4, 196.5, 62.9)
+    assert _seitenwechsel([schnitt], linien) == {("drauf", "D1@f4")}
+    assert _seitenwechsel([(300.0, 51.4, 310.0, 62.9)], linien) == set()
+    platz = [(("drauf", "h", "-"), (158.9, 36.3), 14.2), (("haupt", "v", "+"), (225.6, 177.0), 11.4)]
+    assert not _ist_masszahl(schnitt, platz)
+    assert _ist_masszahl((222.7, 171.3, 228.5, 182.7), platz)      # „30,00“ senkrecht

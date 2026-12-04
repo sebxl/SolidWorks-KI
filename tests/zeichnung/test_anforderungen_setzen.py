@@ -708,7 +708,7 @@ def test_hinweis_haelt_abstand_zu_masszahl():
     from swki.zeichnung.angaben import hinweis_lagen_bewertet
 
     kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
-    lage = next(l for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse) if w[2] == 0)
+    lage = next(l for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse) if w[-1] == 0)
 
     def zahl(x0, y0):
         return z._rechteck_strecken((x0, y0, x0 + 14.0, y0 + 4.0))
@@ -1428,3 +1428,84 @@ def test_fixierte_lage_verfaellt_wenn_umhaengen_scheitert():
     an.instanzen_umhaengen(drw, [a], meld)
     assert a.instanz() is links and a.fixiert is None
     assert any(m.startswith("ANMERKUNG_NICHT_UMGEHAENGT") for m in meld)
+
+
+# --- Nachbesserung A (Plan 2026-12-04): Bezugspunkt ohne Kante ------------------------------------------------------
+# Schnitt durch einen Winkel (Blatt-mm, 1:1): Schenkel 10 dick (y 70 … 80), dahinter eine Stufe 1,5 (y 68,5, nur
+# x 155 … 170), Steg x 167,5 … 177,5 nach oben, Langloch x 184,25 … 189,75. Die Tiefenmaße der Extrusionen setzen
+# bei (155 | 70) an – im Material, weil die Stufe dahinter sitzt; die Kante y 70 beginnt erst bei x 170.
+_WINKELSCHNITT = [_kante((155.0, 68.5), (170.0, 68.5)), _kante((155.0, 80.0), (155.0, 68.5)),
+            _kante((155.0, 80.0), (167.5, 80.0)), _kante((177.5, 80.0), (184.25, 80.0)),
+            _kante((184.25, 70.0), (184.25, 80.0)), _kante((170.0, 70.0), (184.25, 70.0)),
+            _kante((170.0, 70.0), (170.0, 68.5)), _kante((177.5, 80.0), (177.5, 118.5)),
+            _kante((167.5, 80.0), (167.5, 118.5)), _kante((189.75, 70.0), (195.0, 70.0)),
+            _kante((189.75, 80.0), (189.75, 70.0)), _kante((189.75, 80.0), (195.0, 80.0)),
+            _kante((195.0, 70.0), (195.0, 80.0)), _kante((184.25, 70.0), (189.75, 70.0), ((187.0, 70.0), 2.75))]
+_TIEFE = [((156.0, 70.0), (206.94, 70.0)), ((156.0, 80.0), (206.94, 80.0))]   # D1@f1, Maßlinie bei x 207
+
+
+def test_kante_auf_gerade_naechste_zur_masslinie():
+    """Liegt kein Bezugspunkt auf einer Kante, gilt eine sichtbare gerade Kante quer zur Messrichtung auf derselben
+    Geraden (gleiche gemessene Koordinate) – die der Maßlinie nächste, damit die Hilfslinie kurz bleibt."""
+    k = an.kante_auf_gerade((155.0, 70.0), "v", _WINKELSCHNITT, (206.94, 70.0))
+    assert (k.a, k.e) == ((189.75, 70.0), (195.0, 70.0))
+    k = an.kante_auf_gerade((155.0, 80.0), "v", _WINKELSCHNITT, (206.94, 80.0))
+    assert (k.a, k.e) == ((189.75, 80.0), (195.0, 80.0))
+    assert an.kante_auf_gerade((155.0, 75.0), "v", _WINKELSCHNITT, (206.94, 75.0)) is None   # keine Kante auf y 75
+    assert an.kante_auf_gerade((175.0, 70.0), "h", _WINKELSCHNITT, (175.0, 40.0)) is None    # nur Kanten quer zur Messung
+
+
+def test_umhaengen_an_schnittkanten(monkeypatch):
+    """BEZUG_OHNE_KANTE (Tiefe im Frässchnitt): das Modellmaß wird ein Zeichnungsmaß an den Schnittkanten derselben
+    Lage, der neue Name geht in die Zuordnung; entlang der Hilfslinie zählt die Lage dann nicht."""
+    v = _View("Schnittansicht A-A")
+    alt = _DD(v, "D1@f1", 10.0, _TIEFE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=10.0, neu_linien=[((196.0, 70.0), (206.94, 70.0)), ((196.0, 80.0), (206.94, 80.0))])
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _WINKELSCHNITT)
+    plan = [Mass("D1@f1", "modell", "tiefe", 10.0, "f1", name="D1@f1")]
+    namen, meld = an.dauerhaft_machen(drw, None, {"drauf": v}, plan, umhaengen={"D1@f1"})
+    assert meld == [] and namen == {"D1@f1": "RD1@Schnittansicht A-A"} and v.masse == drw.neu
+    assert v.auswahl == [_WINKELSCHNITT[9].obj, _WINKELSCHNITT[11].obj]
+
+
+def test_umhaengen_ohne_kante_bleibt_gemeldet(monkeypatch):
+    v = _View("Schnittansicht A-A")
+    alt = _DD(v, "D1@f1", 10.0, _TIEFE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=10.0)
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: [k for k in _WINKELSCHNITT if k.a[1] != 70.0])
+    plan = [Mass("D1@f1", "modell", "tiefe", 10.0, "f1", name="D1@f1")]
+    namen, meld = an.dauerhaft_machen(drw, None, {"drauf": v}, plan, umhaengen={"D1@f1"})
+    assert namen == {} and v.masse == [alt] and drw.neu == []
+    assert meld == ["BEZUG_OHNE_KANTE: D1@f1 in drauf setzt an einem Punkt ohne sichtbare Kante an"]
+
+
+# Hauptansicht: Langloch wie in test_mittellinien (Bögen um (187 | 184,12) und (187 | 214,12)), Anlagekante x 170
+_LANGLOCH = ((187.0, 184.12), (187.0, 214.12), 2.75)
+_HAUPT = [_kante((170.0, 229.12), (170.0, 169.12)),
+          _kante((189.75, 214.12), (184.25, 214.12), ((187.0, 214.12), 2.75)),
+          _kante((184.25, 184.12), (189.75, 184.12), ((187.0, 184.12), 2.75))]
+_LAGE = [((187.0, 200.12), (187.0, 249.07)), ((170.0, 230.12), (170.0, 249.07))]   # D3: Langlochmitte – Anlagekante
+
+
+def test_langlochmitte_toleriert_an_der_bogenmitte(monkeypatch):
+    """Toleriertes Lagemaß zur Langlochmitte (KA ±0,1): Zeichnungsmaß an der Bogenmitte auf der Seite der Maßlinie
+    (gleiche gemessene Koordinate) und der Anlagekante – die Toleranz bleibt nach dem Wiederöffnen."""
+    v = _View()
+    alt = _DD(v, "D3@f2_skizze", 17.0, _LAGE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=17.0, neu_linien=[((187.0, 218.0), (187.0, 249.07)), ((170.0, 230.12), (170.0, 249.07))])
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _HAUPT)
+    plan = [_plan_mass("D3@f2_skizze", "", "", Toleranz(None, 0.1, -0.1, False))]
+    namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, plan, langloch={"D3@f2_skizze": {0: _LANGLOCH}})
+    assert meld == [] and namen == {"D3@f2_skizze": "RD1@Zeichenansicht1"}
+    assert v.auswahl == [_HAUPT[1].obj, _HAUPT[0].obj]           # obere Bogenmitte (Maßlinie oben), Anlagekante
+
+
+def test_bezuege_abweichung_nur_in_messrichtung():
+    alt = [(187.0, 199.12), (170.0, 229.12)]
+    neu = ("h", [], [(187.0, 217.0), (170.0, 229.12)])
+    assert an.bezuege_abweichung("h", alt, neu).startswith("neues Maß setzt")
+    assert an.bezuege_abweichung("h", alt, neu, nur_mess={0}) == ""
+    assert an.bezuege_abweichung("h", alt, ("h", [], [(187.5, 217.0), (170.0, 229.12)]), nur_mess={0}) != ""

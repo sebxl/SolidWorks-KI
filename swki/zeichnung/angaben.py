@@ -204,6 +204,12 @@ def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list
 
 HINWEIS_RICHTUNGEN_GRAD = (45, 135, 315, 225)
 HINWEIS_ABSTAENDE_MM = (12.0, 18.0, 25.0, 35.0)
+# Weitere Lagen (Plan 2026-12-04, Nachbesserung A: Winkel zwischen Rahmen, Nachbaransicht und Maßen – keine der 16 frei):
+# steilere Richtungen, ein weiterer Abstand, Text auch auf der anderen Seite des Hinweislinienendes
+HINWEIS_WEITERE_RICHTUNGEN_GRAD = (60, 120, 300, 240)
+HINWEIS_WEITERE_ABSTAENDE_MM = (45.0,)
+HINWEIS_LAGEN_ANZAHL = (len(HINWEIS_ABSTAENDE_MM) + len(HINWEIS_WEITERE_ABSTAENDE_MM)) \
+    * (len(HINWEIS_RICHTUNGEN_GRAD) + len(HINWEIS_WEITERE_RICHTUNGEN_GRAD)) * 2
 # Mindestabstand des Hinweistexts zu fremdem Text und Maß-/Hilfslinien (Nachbesserung C: „2 × Ø8 H7 Ⓔ –“ endete
 # 0,6 mm vor „16,00“ und las sich wie „– 16,00“): in Zeilenrichtung eine Schrifthöhe, quer dazu 1 mm
 HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM = 3.5, 1.0
@@ -229,22 +235,31 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     (kreuzt, im Umriss, Rang) – kleiner ist besser (Wahl unter mehreren Bohrungen eines Bohrbilds). `kreuzt`: 2, wenn
     das Rechteck eine Strecke aus `hindernisse` kreuzt; 1, wenn es eine Strecke aus `nah` (fremder Text, Maß- und
     Hilfslinien) näher als `HINWEIS_ABSTAND_ZEILE_MM` in Zeilenrichtung bzw. `HINWEIS_ABSTAND_QUER_MM` quer dazu
-    berührt (Nachbesserung C); sonst 0."""
+    berührt (Nachbesserung C); sonst 0.
+    Plan 2026-12-04, Nachbesserung A: dahinter weitere Lagen (`HINWEIS_WEITERE_*`, Text auch auf der anderen Seite des
+    Hinweislinienendes); Bewertung (kreuzt, weitere, im Umriss, Rang) – eine weitere Lage gewinnt nur, wenn keine der
+    ersten 16 frei ist (sonst wechselten Lagen, die heute frei sind)."""
     (mx, my), _ = kreis
     breite, hoehe = groesse
     oben = my >= (umriss[1] + umriss[3]) / 2
     paare = [(45, 135), (315, 225)] if oben else [(315, 225), (45, 135)]
     richtungen = [w for paar in paare for w in paar]
+    weitere_paare = [(60, 120), (300, 240)] if oben else [(300, 240), (60, 120)]
+    weitere = [w for paar in weitere_paare for w in paar]
+    erste = [(d, w, 1) for d in HINWEIS_ABSTAENDE_MM for w in richtungen]
+    dazu = [(d, w, s) for d in HINWEIS_ABSTAENDE_MM + HINWEIS_WEITERE_ABSTAENDE_MM for w in richtungen + weitere
+            for s in (1, -1) if (d, w, s) not in erste]
     gx, gy = HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM
     lagen = []
-    for i, (d, w) in enumerate((d, w) for d in HINWEIS_ABSTAENDE_MM for w in richtungen):
+    for i, (d, w, s) in enumerate(erste + dazu):
         ex, ey = mx + d * math.cos(math.radians(w)), my + d * math.sin(math.radians(w))
-        cx = ex + breite / 2 if math.cos(math.radians(w)) > 0 else ex - breite / 2
+        rechts = (math.cos(math.radians(w)) > 0) == (s > 0)      # Text rechts vom Ende der Hinweislinie
+        cx = ex + breite / 2 if rechts else ex - breite / 2
         r = (cx - breite / 2, ey - hoehe / 2, cx + breite / 2, ey + hoehe / 2)
         weit = (r[0] - gx, r[1] - gy, r[2] + gx, r[3] + gy)
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
                   else 1 if any(_schneidet(a, b, weit) for a, b in nah) else 0)
-        lagen.append(((kreuzt, _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
+        lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
     return sorted(lagen)
 
 

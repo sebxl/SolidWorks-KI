@@ -165,3 +165,21 @@ def test_radiuszahl_hinweislinie_kreuzt_moeglichst_wenig():
     import math
     assert not any(__import__("swki.zeichnung.reihen", fromlist=["_schnitt"])._schnitt(
         (2 * x / math.hypot(x, y), 2 * y / math.hypot(x, y)), (x, y), p, q) for p, q in sperre), (x, y)
+
+
+def test_gleich_lange_versetzte_spannen_zahl_neben_der_hilfslinie():
+    """Plan 2026-12-04, Nachbesserung A (Kamerahalter, Hauptansicht rechts): Lage der Langlochmitte 30 (169,12–199,12)
+    und Bogenabstand 30 (184,12–214,12) sind gleich lang und um die halbe Spanne versetzt – die Hilfslinie des äußeren
+    Maßes trifft die Mitte der inneren Zahl, das 1-mm-Raster der Lagen verfehlte das freie Fenster („30,00“ gekreuzt).
+    Klemmt die Zahl, kommen Lagen direkt neben den kreuzenden Hilfslinien bzw. außen neben der Spanne dazu."""
+    umriss = (149.1, 163.2, 200.9, 235.1)
+    masse = [_v("lage", 169.12, 199.12, 230.94, 11.4), _v("bogen", 184.12, 214.12, 238.94, 11.4),
+             _v("hoehe", 169.12, 229.12, 246.94, 11.4)]
+    lage = reihen(masse, umriss)
+    for m in masse:
+        mitte, q = lage[m.schluessel]
+        lo, hi = _textintervall(m, mitte)
+        for n in masse:
+            if abs(lage[n.schluessel][1] - umriss[2]) > abs(q - umriss[2]):
+                for kante in (n.von, n.bis):
+                    assert not lo < kante < hi, (m.schluessel, n.schluessel, kante)

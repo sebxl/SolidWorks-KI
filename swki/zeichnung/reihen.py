@@ -60,6 +60,22 @@ def _textlagen(m: LinMass, mitte_ansicht: float, lo_ansicht: float, hi_ansicht: 
     return drin + [t for t in aus if t not in drin]
 
 
+def _ausweichlagen(m: LinMass, linien: list[float]) -> list[float]:
+    """Plan 2026-12-04, Nachbesserung A: Zahlmitten für eine klemmende Zahl, die zwischen die Hilfslinien passt –
+    direkt neben jeder kreuzenden Hilfslinie (0,5 mm Abstand wie `sauber`), solange Platz für die Pfeile bleibt, dann
+    außen neben der Spanne (Kamerahalter: „30,00“ der Langlochmitte lag auf der Hilfslinie des gleich langen, um die
+    halbe Spanne versetzten Bogenabstands)."""
+    von, bis = min(m.von, m.bis), max(m.von, m.bis)
+    if bis - von < m.text + PFEILE_MM:
+        return []
+    lo, hi = von + PFEILE_MM / 2 + m.text / 2, bis - PFEILE_MM / 2 - m.text / 2
+    abstand = m.text / 2 + 0.5 + 0.05
+    innen = sorted((t for x in linien if von < x < bis for t in (x + abstand, x - abstand) if lo - 1e-6 <= t <= hi + 1e-6),
+                   key=lambda t: abs(t - (von + bis) / 2))
+    aussen = [bis + AUSSEN_MM + m.text / 2, von - AUSSEN_MM - m.text / 2]
+    return innen + [t + s * d for d in (1.5 * i for i in range(15)) for s, t in zip((1, -1), aussen)]
+
+
 def _belegung(m: LinMass, t: float) -> tuple[float, float]:
     von, bis = min(m.von, m.bis), max(m.von, m.bis)
     return min(von, t - m.text / 2) - LUECKE_MM / 2, max(bis, t + m.text / 2) + LUECKE_MM / 2
@@ -102,9 +118,9 @@ def _anlage(ordnung: list[LinMass], lagen: dict, drin: dict, mindest: dict):
 
         gut = [t for t in lagen[m.schluessel] if not drin[m.schluessel] or t in drin[m.schluessel]]
         t = next((t for t in gut if sauber(t)), None)
-        if t is None:  # klemmt: zuletzt jede saubere Lage, auch außerhalb der Ansichtsbreite
+        if t is None:  # klemmt: zuletzt jede saubere Lage, auch außerhalb der Ansichtsbreite und neben den Hilfslinien
             klemmt.append(m)
-            t = next((t for t in lagen[m.schluessel] if sauber(t)), erste[m.schluessel])
+            t = next((t for t in lagen[m.schluessel] + _ausweichlagen(m, linien) if sauber(t)), erste[m.schluessel])
         wahl[m.schluessel] = t
     return reihe, wahl, klemmt
 

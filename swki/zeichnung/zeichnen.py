@@ -22,7 +22,7 @@ WidthFactor (get/put); IAnnotation.SetTextFormat (3, 2000); ICustomPropertyManag
 
 import hashlib
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from typing import Callable
 import json
@@ -45,8 +45,8 @@ from swki.spec.freigabe import freigegebene_spec, funktionen_veraltet, pruefe_fr
 from swki.spec.laden import SpecFehler, lade_spec, lade_yaml
 from swki.verbindung import byref_long, callout_leer, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
-from swki.zeichnung.angaben import (HINWEIS_ABSTAENDE_MM, HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM,
-                                    HINWEIS_RICHTUNGEN_GRAD, _enthalten, hinweis_lagen, hinweis_lagen_bewertet)
+from swki.zeichnung.angaben import (HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_LAGEN_ANZAHL,
+                                    _enthalten, hinweis_lagen, hinweis_lagen_bewertet)
 from swki.zeichnung.ansichten import (Ansicht, achsvektor, ansichten_fuer_angabe, blickachsen, blickrichtungen,
                                      eintrittsseiten, hinweise, vorzugsansichten,
                                      waehle_ansichten, weitere_rollen)
@@ -59,7 +59,7 @@ from swki.zeichnung.layout import anordnen_mit_umriss, einzelheit_passt, gewollt
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
 from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
-from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
+from swki.zeichnung.mittellinien import bezugspunkt, langloch, langloch_linie, linien, ohne_kante
 from swki.zeichnung.pflicht import zeichnungspflicht
 from swki.zeichnung.zuordnung import max_je_ansicht
 
@@ -426,15 +426,34 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
     return None
 
 
-def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tuple]], list[str]]:
+def _ohne_kante_einordnen(richtung: str, frei: list[tuple[int, tuple[float, float]]],
+                          boegen: dict[str, list[tuple]], ueberstand: float
+                          ) -> tuple[dict[int, tuple], list[tuple], bool]:
+    """Plan 2026-12-04, Nachbesserung A: freie Bezugspunkte eines Maßes ohne Mittenbezug einordnen. Ein Punkt in der
+    Mitte eines Langlochs (zwei gleiche Bögen eines Features, `mittellinien.langloch`) bekommt die Mittellinie des
+    Langlochs quer zur Messrichtung (`langloch_linie`); bleibt ein anderer freier Punkt, wird das Maß an Kanten
+    derselben Lage umgehängt (`anforderungen_setzen.dauerhaft_machen`, `umhaengen`). Liefert (Punktnummer → Langloch,
+    Linien, umhängen)."""
+    loecher, aus = {}, []
+    for k, p in frei:
+        loch = next((lo for lo in (langloch(p, liste) for liste in boegen.values()) if lo), None)
+        if loch is not None:
+            loecher[k] = loch
+            aus.append(langloch_linie(p, richtung, loch, ueberstand))
+    return loecher, aus, len(loecher) < len(frei)
+
+
+def _mittellinien(drw, mu, views: dict, plan: list
+                  ) -> tuple[dict[str, list[tuple]], list[str], set[str], dict[str, dict[int, tuple]]]:
     """Nutzer 18.11.2026: Maße ab Teilmitte brauchen eine gezeichnete Mittellinie. Je Ansicht: Bezugspunkte ohne Kante
     (`mittellinien.ohne_kante`) von Maßen mit `bezug` ursprung/mitte → Mittellinie über den Körper
-    (`ISketchManager.CreateCenterLine`, spikes/z1_diag_mittellinie.py). Andere Maße mit Bezug ohne Kante (z. B. Tiefe
-    auf einen verdeckten Boden) werden gemeldet, nicht verziert. Liefert die Linien je Rolle (Hindernisse für
-    Radiuszahlen) und Meldungen."""
+    (`ISketchManager.CreateCenterLine`, spikes/z1_diag_mittellinie.py). Andere Maße mit Bezug ohne Kante: an der Mitte
+    eines Langlochs dessen Mittellinie, sonst umhängen an eine Kante derselben Lage (Plan 2026-12-04, Nachbesserung A,
+    `_ohne_kante_einordnen`; vorher nur `BEZUG_OHNE_KANTE`, z. B. Tiefe im Frässchnitt). Liefert die Linien je Rolle
+    (Hindernisse für Radiuszahlen), Meldungen, die umzuhängenden Maße und je Maß die Punkte an einer Langlochmitte."""
     mitten = {m.name for m in plan if m.quelle == "modell" and m.bezug in MITTENBEZUG}
     alle = {m.name for m in plan if m.quelle == "modell"}
-    je, meldungen = {}, []
+    je, meldungen, umhaengen, langloecher = {}, [], set(), {}
     for rolle, v in views.items():
         kanten = _kanten(mu, v)
         strecken = _strecken(kanten, _ruf(v, "ScaleDecimal"))
@@ -443,9 +462,11 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
         kreise = [(b[0], b[1] * _ruf(v, "ScaleDecimal")) for liste in kanten.values() for _, _, b in liste if b]
         gerade = [(a, e) for liste in kanten.values() for a, e, b in liste if not b]
         gebogen = _strecken({k: [x for x in liste if x[2]] for k, liste in kanten.items()}, _ruf(v, "ScaleDecimal"))
+        boegen = {f: [(b[0], b[1] * _ruf(v, "ScaleDecimal")) for a, e, b in liste if b and math.dist(a, e) > 1e-6]
+                  for f, liste in kanten.items()}  # nur Bögen (ein Vollkreis beginnt und endet im selben Punkt)
         xs = [p[0] for s in strecken for p in s]
         ys = [p[1] for s in strecken for p in s]
-        bezuege = []
+        bezuege, extra = [], []
         for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
             name, b = kurzname(dd), _bezuege(dd)
             if name not in alle or not b:
@@ -457,8 +478,16 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
                     if not dd.SetExtensionLineAsCenterline(k, True):
                         meldungen.append(f"HILFSLINIE_NICHT_MITTELLINIE: {name} in {rolle}")
             elif frei:
-                meldungen.append(f"BEZUG_OHNE_KANTE: {name} in {rolle} setzt an einem Punkt ohne sichtbare Kante an")
-        linien_rolle = linien(bezuege, (min(xs), min(ys), max(xs), max(ys)), MITTELLINIE_UEBERSTAND_MM)
+                loecher, neu, haengen = _ohne_kante_einordnen(b[0], frei, boegen, MITTELLINIE_UEBERSTAND_MM)
+                extra += [s for s in neu if s not in extra]
+                for k in loecher:  # Hilfslinie an der Langlochmitte liegt auf der Mittellinie
+                    if not dd.SetExtensionLineAsCenterline(k, True):
+                        meldungen.append(f"HILFSLINIE_NICHT_MITTELLINIE: {name} in {rolle}")
+                if loecher:
+                    langloecher[name] = loecher
+                if haengen:
+                    umhaengen.add(name)
+        linien_rolle = linien(bezuege, (min(xs), min(ys), max(xs), max(ys)), MITTELLINIE_UEBERSTAND_MM) + extra
         if not linien_rolle:
             continue
         _waehle_ansicht(drw, v)
@@ -469,7 +498,7 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
                 meldungen.append(f"MITTELLINIE_NICHT_GEZEICHNET: {rolle} ({ax:.0f}, {ay:.0f})–({bx:.0f}, {by:.0f})")
         drw.ClearSelection2(True)
         je[rolle] = linien_rolle
-    return je, meldungen
+    return je, meldungen, umhaengen, langloecher
 
 
 EINZELHEIT_BUCHSTABEN = "ZYXWVUTSRPNMLKJHGFEDCBA"  # ab Z rückwärts, ohne I, O, Q (recherche.md: TUM, Beleg B)
@@ -587,7 +616,7 @@ class _Hinweis:
         """PDF-Befund: heutige Lage verwerfen; False, wenn alle Lagen verworfen sind."""
         if self.lage is not None and self.lage not in self.verworfen:
             self.verworfen.append(self.lage)
-        return len(self.verworfen) < len(HINWEIS_RICHTUNGEN_GRAD) * len(HINWEIS_ABSTAENDE_MM) * len(self.kreise)
+        return len(self.verworfen) < HINWEIS_LAGEN_ANZAHL * len(self.kreise)
 
 
 def _hinweislinie(kreis: tuple, lage: tuple, groesse: tuple, zeilen: int) -> tuple:
@@ -965,7 +994,7 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
                     # frei vor Form: die dreizeilige Form nur, wenn die zweizeilige keine freie Lage hat (Review I1)
-                    schluessel = (wert[0], v, *wert[1:], j != h.instanz, j)
+                    schluessel = (wert[0], wert[1], v, *wert[2:], j != h.instanz, j)  # weitere Lagen nach Formen
                     if beste is None or schluessel < beste[0]:
                         beste = (schluessel, j, lage, v)
                     break  # Lagen kommen sortiert: die erste nicht verworfene ist die beste dieser Bohrung
@@ -1238,7 +1267,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         for rolle, v in views.items():
             if not ordne_masse_an(drw, v):
                 meldungen.append(f"MASSE_NICHT_ANGEORDNET: {rolle}")
-        mittel, m_meld = _mittellinien(drw, mu, views, plan)
+        mittel, m_meld, umhaengen, langloecher = _mittellinien(drw, mu, views, plan)
         meldungen += m_meld
         notizen: list[_Hinweis] = []  # Bohrungsangaben (Name `hinweise` ist die Ansichtswahl-Funktion)
         richtungen = _blickrichtungen(mu, views, blickrichtungen(ansichten, weitere_rollen(spec)), meldungen)
@@ -1246,7 +1275,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                      richtungen=richtungen, eintritt=eintrittsseiten(spec))
         # Stufe 4: nach allen Schritten, die Maße über `kurzname` suchen, vor der Reihenanlage (Toleranz und Zusatz
         # verbreitern die Zahl). Toleranz und Zusatz nur an Zeichnungsmaßen (Spike Stufe 4: am Modellmaß verloren).
-        namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan)
+        namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan, umhaengen, langloecher)
         meldungen += d_meld + anf.zusaetze_setzen(views, plan, namen, nur=set(namen))
         anmerkungen: list[anf.Anmerkung] = []
         meldungen += anf.anmerkungen_setzen(drw, mu, views, plan, achsen,
@@ -1518,13 +1547,61 @@ def _lineare_masse(view) -> list[tuple[object, LinMass, float]]:
     return aus
 
 
-def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
+def _ist_masszahl(rechteck: tuple, platz: list) -> bool:
+    """Liegt ein PDF-Text auf der Zahl eines linearen Maßes (`platz` aus `_reihen_anlegen`: Seite, Zahlmitte, Länge)?
+    Dann regelt die Reihenanlage ihn, kein Seitenwechsel."""
+    mx, my = (rechteck[0] + rechteck[2]) / 2, (rechteck[1] + rechteck[3]) / 2
+    for (_, richtung, _), (x, y), laenge in platz:
+        dx, dy = (laenge / 2 + 1.0, 3.0) if richtung == "h" else (3.0, laenge / 2 + 1.0)
+        if abs(mx - x) <= dx and abs(my - y) <= dy:
+            return True
+    return False
+
+
+def _seitenwechsel(rechtecke: list[tuple], hilfslinien: dict[tuple, list[tuple]]) -> set[tuple]:
+    """Plan 2026-12-04, Nachbesserung A (Kamerahalter: Hilfslinien des Maßes unter dem Schnitt durch „SCHNITT A-A“):
+    die Maße (Schlüssel aus `hilfslinien`: (Rolle, Name) → Hilfslinien in Blatt-mm), deren Hilfslinie ein festes
+    Textrechteck kreuzt – Rücken nach außen hilft dort nie, das Maß wechselt die Seite der Ansicht."""
+    return {k for k, linien in hilfslinien.items() for r in rechtecke if any(_schneidet(a, b, r) for a, b in linien)}
+
+
+def _hilfslinien_je_mass(views: dict) -> dict[tuple, list[tuple]]:
+    """Hilfslinien (die ersten beiden Linien aus `IDisplayData`) jedes linearen Maßes, Schlüssel (Rolle, Name)."""
+    aus = {}
+    for rolle, v in views.items():
+        for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
+            if _ruf(dd, "Type2") not in LINEAR:
+                continue
+            daten = _ruf(dd, "GetDisplayData")
+            if _ruf(daten, "GetLineCount") < 2:
+                continue
+            linien = []
+            for k in (0, 1):
+                li = list(daten.GetLineAtIndex3(k))
+                linien.append(((li[4] * 1000, li[5] * 1000), (li[7] * 1000, li[8] * 1000)))
+            aus[(rolle, kurzname(dd))] = linien
+    return aus
+
+
+def _gegenseite(m: LinMass, umriss: tuple) -> LinMass:
+    """Dasselbe Maß auf der anderen Seite der Ansicht (`reihen.seite` liest die Seite aus der Lage der Maßlinie)."""
+    lo, hi = (umriss[1], umriss[3]) if m.richtung == "h" else (umriss[0], umriss[2])
+    return replace(m, lage=hi + 1.0 if seite(m, umriss) == "-" else lo - 1.0)
+
+
+def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None,
+                    gewechselt: set | frozenset = frozenset()) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
-    Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm."""
+    Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
+    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`)."""
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
+        if gewechselt:
+            namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+            masse = [(ann, _gegenseite(m, umriss) if (rolle, namen[m.schluessel]) in gewechselt else m, versatz)
+                     for ann, m, versatz in masse]
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         lage = reihen([m for _, m, _ in masse], umriss, eigen)
         for ann, m, versatz in masse:
@@ -1564,11 +1641,12 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     else:
         pruefen = True
     vorlauf: dict[tuple, float] = {}
+    gewechselt: set[tuple] = set()  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
 
     def anlegen_und_pruefen():
-        platz = _reihen_anlegen(views, vorlauf, fest)
+        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
         _ruf(drw, "EditRebuild3")
@@ -1595,7 +1673,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         if fremde_texte is not None:  # Texte, die sich nicht bewegen (Ansichtsbeschriftung, Maßzahlen): Hindernis
             fremde_texte[:] = _fremde_texte(texte(pdf), hinweise or [])
         if beste is None or len(befunde) < beste[0]:  # Review Task 5 (I1): beste Runde merken
-            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []])
+            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []], set(gewechselt))
         if not befunde or runde == runden + 1:
             break
         umgesetzt = False
@@ -1606,6 +1684,14 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         umgesetzt = umgesetzt or bool(vermessen)
         for h in {id(h): h for h in an_hinweis.values() if all(h is not v for v in vermessen)}.values():
             umgesetzt = h.verwerfen() or umgesetzt
+        if runde < runden:  # Nachbesserung A: Hilfslinie durch eine Beschriftung (keine Maßzahl) → Seite wechseln
+            fest_texte = [b.rechteck_mm for b in befunde if b.art == "linie_durch_text" and id(b) not in an_hinweis
+                          and not (kennbuchstabe and kennbuchstabe[0] in (b.text, b.anderes))
+                          and not _ist_masszahl(b.rechteck_mm, platz)]
+            wechsel = _seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - gewechselt if fest_texte else set()
+            if wechsel:
+                gewechselt |= wechsel
+                umgesetzt = True
         seiten = set()
         for b in (b for b in befunde if b.art != "ausserhalb"  # Rücken nach außen hilft da nicht
                   and id(b) not in an_hinweis
@@ -1623,6 +1709,8 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     if beste is not None and len(befunde) > beste[0]:  # letzte Runde schlechter: die beste wiederherstellen
         vorlauf.clear()
         vorlauf.update(beste[1])
+        gewechselt.clear()
+        gewechselt.update(beste[3])
         for h, stand in beste[2]:
             h.fixiert = stand
         platz, befunde = anlegen_und_pruefen()
