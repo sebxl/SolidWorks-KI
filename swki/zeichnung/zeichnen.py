@@ -432,20 +432,23 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
 
 
 def _ohne_kante_einordnen(richtung: str, frei: list[tuple[int, tuple[float, float]]],
-                          boegen: dict[str, list[tuple]], ueberstand: float
-                          ) -> tuple[dict[int, tuple], list[tuple], bool]:
+                          boegen: dict[str, list[tuple]], ueberstand: float, schnitt: bool = True
+                          ) -> tuple[dict[int, tuple], list[tuple], bool, bool]:
     """Plan 2026-12-04, Nachbesserung A: freie Bezugspunkte eines Maßes ohne Mittenbezug einordnen. Ein Punkt in der
     Mitte eines Langlochs (zwei gleiche Bögen eines Features, `mittellinien.langloch`) bekommt die Mittellinie des
     Langlochs quer zur Messrichtung (`langloch_linie`); bleibt ein anderer freier Punkt, wird das Maß an Kanten
-    derselben Lage umgehängt (`anforderungen_setzen.dauerhaft_machen`, `umhaengen`). Liefert (Punktnummer → Langloch,
-    Linien, umhängen)."""
+    derselben Lage umgehängt (`anforderungen_setzen.dauerhaft_machen`, `umhaengen`) – nur in einer Schnittansicht
+    (`schnitt`); in einer ungeschnittenen liegt ein solcher Bezug meist verdeckt (Taschenboden), umhängen an eine fremde
+    kollineare Kante verdeckte den Befund: dort `BEZUG_OHNE_KANTE`. Liefert (Punktnummer → Langloch, Linien, umhängen,
+    melden)."""
     loecher, aus = {}, []
     for k, p in frei:
         loch = next((lo for lo in (langloch(p, liste) for liste in boegen.values()) if lo), None)
         if loch is not None:
             loecher[k] = loch
             aus.append(langloch_linie(p, richtung, loch, ueberstand))
-    return loecher, aus, len(loecher) < len(frei)
+    rest = len(loecher) < len(frei)
+    return loecher, aus, rest and schnitt, rest and not schnitt
 
 
 def _mittellinien(drw, mu, views: dict, plan: list
@@ -472,6 +475,10 @@ def _mittellinien(drw, mu, views: dict, plan: list
         xs = [p[0] for s in strecken for p in s]
         ys = [p[1] for s in strecken for p in s]
         bezuege, extra = [], []
+        try:  # Nachbesserung A: umgehängt wird nur im Schnitt (IView.Type, swDrawingSectionView = 2)
+            schnitt = _ruf(v, "Type") == anf.SCHNITTANSICHT
+        except Exception:  # noqa: BLE001 – COM: dann wie bisher melden
+            schnitt = False
         for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
             name, b = kurzname(dd), _bezuege(dd)
             if name not in alle or not b:
@@ -483,7 +490,8 @@ def _mittellinien(drw, mu, views: dict, plan: list
                     if not dd.SetExtensionLineAsCenterline(k, True):
                         meldungen.append(f"HILFSLINIE_NICHT_MITTELLINIE: {name} in {rolle}")
             elif frei:
-                loecher, neu, haengen = _ohne_kante_einordnen(b[0], frei, boegen, MITTELLINIE_UEBERSTAND_MM)
+                loecher, neu, haengen, melden = _ohne_kante_einordnen(b[0], frei, boegen, MITTELLINIE_UEBERSTAND_MM,
+                                                                      schnitt)
                 extra += [s for s in neu if s not in extra]
                 for k in loecher:  # Hilfslinie an der Langlochmitte liegt auf der Mittellinie
                     if not dd.SetExtensionLineAsCenterline(k, True):
@@ -492,6 +500,8 @@ def _mittellinien(drw, mu, views: dict, plan: list
                     langloecher[name] = loecher
                 if haengen:
                     umhaengen.add(name)
+                if melden:
+                    meldungen.append(f"BEZUG_OHNE_KANTE: {name} in {rolle} setzt an einem Punkt ohne sichtbare Kante an")
         linien_rolle = linien(bezuege, (min(xs), min(ys), max(xs), max(ys)), MITTELLINIE_UEBERSTAND_MM) + extra
         if not linien_rolle:
             continue
@@ -1812,9 +1822,14 @@ def _kreis_quer(kreise: list, achse: int, blick: int, lage: float):
 
 
 def _kantenmass_ansicht(views: dict, m, achsen: dict[str, int], linien_je: dict, kreise_je: dict):
-    """Erste Ansicht (Hauptansicht zuerst), deren Blickachse quer zur Modellachse des neuen Maßes liegt und die beide
-    Bezüge zeigt: gerade Kante quer zur Achse, sonst Kreiskante mit der Mitte dort. (Rolle, von, bis, Kreis?) oder None.
-    `linien_je`/`kreise_je`: Zwischenspeicher je Rolle."""
+    """Erste Ansicht aus `_kantenmass_ansichten` oder None."""
+    return next(_kantenmass_ansichten(views, m, achsen, linien_je, kreise_je), None)
+
+
+def _kantenmass_ansichten(views: dict, m, achsen: dict[str, int], linien_je: dict, kreise_je: dict):
+    """Ansichten (Hauptansicht zuerst), deren Blickachse quer zur Modellachse des neuen Maßes liegt und die beide
+    Bezüge zeigen: gerade Kante quer zur Achse, sonst Kreiskante mit der Mitte dort. Je eine (Rolle, von, bis) mit
+    von/bis = (Kante, Punkt, Kreis?). `linien_je`/`kreise_je`: Zwischenspeicher je Rolle."""
     from swki.zeichnung.bemassen import _linien
 
     g = m.geometrie
@@ -1838,8 +1853,7 @@ def _kantenmass_ansicht(views: dict, m, achsen: dict[str, int], linien_je: dict,
                 k = (*k, False)
             bezuege.append(k)
         if all(bezuege):
-            return rolle, bezuege[0], bezuege[1]
-    return None
+            yield rolle, bezuege[0], bezuege[1]
 
 
 def _kantenmass_rollen(views: dict, plan: list, achsen: dict[str, int]) -> set[str]:
@@ -1864,9 +1878,8 @@ def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int]
         g = m.geometrie
         a = g["modellachse"]
         ok = False
-        wahl = _kantenmass_ansicht(views, m, achsen, linien_je, kreise_je)
-        for rolle, v in ([(wahl[0], views[wahl[0]])] if wahl else []):
-            von, bis = wahl[1], wahl[2]
+        for rolle, von, bis in _kantenmass_ansichten(views, m, achsen, linien_je, kreise_je):  # abgelehnt → nächste
+            v = views[rolle]
             t = _ruf(v, "ModelToViewTransform")
             pa, pb = ([c * 1000 for c in mu.CreatePoint(r8_array([x / 1000 for x in p])).MultiplyTransform(t).ArrayData[:2]]
                       for p in (von[1], bis[1]))

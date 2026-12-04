@@ -121,11 +121,13 @@ def _buendig(spec: dict, modell: Modell, fid: str, achse: int, lagen: list[float
     return any(abs(x - c) < EPS for x in lagen for c in vorher)
 
 
-def _bezugsflaeche(spec: dict, modell: Modell, achse: int, c: float) -> float | None:
+def _bezugsflaeche(spec: dict, modell: Modell, achse: int, c: float, ohne: tuple = ()) -> float | None:
+    """Nächste Bezugs-, sonst Anlage- oder Hüllfläche quer zur Achse; nie c selbst und nie die eigenen Kanten `ohne`
+    (Review-Nachfrage 04.12.: ein überstehender Aufsatz bildet selbst die Hüllfläche)."""
     bezuege, anlagen = _anker_flaechen(spec, modell, achse)
     h = modell.huelle(achse)
     for gruppe in (bezuege, anlagen + (list(h) if h else [])):
-        kandidaten = [x for x in gruppe if abs(x - c) > EPS]
+        kandidaten = [x for x in gruppe if abs(x - c) > EPS and all(abs(x - k) > EPS for k in ohne)]
         if kandidaten:
             return min(kandidaten, key=lambda x: (abs(x - c), x))
     return None
@@ -182,7 +184,7 @@ def entscheide(spec: dict, modell: Modell, fid: str, m: dict, basis: str | None)
         return Entscheidung("weg", "Grundkörper: nur Größe")
     if _buendig(spec, modell, fid, achse, kanten):
         return Entscheidung("weg", "bündig mit einem anderen Aufsatz")
-    r = _bezugsflaeche(spec, modell, achse, c)
+    r = _bezugsflaeche(spec, modell, achse, c, tuple(kanten))
     if r is None:
         return BEHALTEN
     ziel = c

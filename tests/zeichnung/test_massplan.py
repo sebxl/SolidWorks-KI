@@ -856,3 +856,32 @@ def test_ungeprueft_versatz_sagt_entfaellt():
                                               "art": "versatz", "roh": 30, "wert": 30}]}]}
     meld = [x for x in massplan_meldungen(spec, prot) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
     assert meld and all("Ebenenversatz entfällt wie bisher" in x for x in meld), meld
+
+
+def test_ueberstehender_aufsatz_nicht_buendig_mit_sich_selbst():
+    """Review-Nachfrage 04.12.: ein Aufsatz, der über f1 hinausragt, bildet selbst die Hüllfläche – sie ist kein Bezug
+    für seine eigene Lage (sonst „bündig mit der Bezugsfläche“ und die Lage entfiel still)."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [_rechteck_feature("f1", [-150, 20], 40, 20),
+                                         _rechteck_feature("a", [-172.5, 40], 15, 10)]}
+    lage = _lage("D3@a_skizze", "features[1].skizze.elemente[0].rechteck.mitte[0]", -172.5, 172.5)
+    e = entscheide(spec, quadermodell(spec), "a", lage, "f1")
+    assert e.art == "neu" and e.von == pytest.approx(-130.0) and e.bis == pytest.approx(-165.0), e
+
+
+def test_ursprung_im_teil_ganzer_plan_wie_vor_aufgabe_a():
+    """Review 04.12.: der ganze Maßplan der Teile mit Ursprung im Teil bleibt, wie er vor Aufgabe A war (Stand 4c8952c,
+    `daten/plan_vor_aufgabe_a.json`) – einzige gewollte Änderung: die Kernloch-Zeile (Punkt 3) an der M6 der
+    Spannplatte (Bohrtiefe 12 ≠ Gewindetiefe 10)."""
+    soll = json.loads((DATEN / "plan_vor_aufgabe_a.json").read_text(encoding="utf-8"))
+    faelle = {"spannplatte": _spannplatte(),
+              "buchse": (_lade_ref("buchse/buchse.yaml"),
+                         json.loads((DATEN / "buchse.protokoll.json").read_text(encoding="utf-8")))}
+    for name, (spec, protokoll) in faelle.items():
+        ist = sorted([m.id, m.quelle, m.art, m.wert, m.name, None if m.toleranz is None else str(m.toleranz), m.text]
+                     for m in massplan(spec, protokoll))
+        erwartet = [[*z[:6], "5 × M6 – 10 tief\nKernloch 12 tief\nSenkung Ø6 × 90°"]
+                    if z[6] == "5 × M6 – 10 tief\nSenkung Ø6 × 90°" else z for z in soll[name]]
+        assert ist == sorted(erwartet), name

@@ -627,15 +627,17 @@ def test_beschriftung_der_einzelheit_nach_massstab():
 
 def test_bezug_ohne_kante_langlochmitte_oder_umhaengen():
     """Plan 2026-12-04, Nachbesserung A: Ein Bezugspunkt ohne Kante in der Mitte eines Langlochs bekommt die
-    Mittellinie des Langlochs quer zur Messrichtung (kein BEZUG_OHNE_KANTE); jeder andere wird umgehängt."""
+    Mittellinie des Langlochs quer zur Messrichtung (kein BEZUG_OHNE_KANTE); jeder andere wird im Schnitt umgehängt,
+    in einer ungeschnittenen Ansicht gemeldet (dort liegt er meist verdeckt, z. B. Taschenboden)."""
     from swki.zeichnung.zeichnen import _ohne_kante_einordnen
     boegen = {"f2": [((187.0, 214.12), 2.75), ((187.0, 184.12), 2.75)], "f3": [((88.65, 222.08), 3.75)]}
-    loecher, linien, umhaengen = _ohne_kante_einordnen("v", [(0, (187.0, 199.12))], boegen, 3.0)
-    assert loecher == {0: ((187.0, 184.12), (187.0, 214.12), 2.75)} and not umhaengen
+    loecher, linien, umhaengen, melden = _ohne_kante_einordnen("v", [(0, (187.0, 199.12))], boegen, 3.0)
+    assert loecher == {0: ((187.0, 184.12), (187.0, 214.12), 2.75)} and not umhaengen and not melden
     assert linien == [((181.25, 199.12), (192.75, 199.12))]
-    loecher, linien, umhaengen = _ohne_kante_einordnen("v", [(0, (155.0, 70.0))], boegen, 3.0)
-    assert loecher == {} and linien == [] and umhaengen
-    assert _ohne_kante_einordnen("h", [], boegen, 3.0) == ({}, [], False)
+    loecher, linien, umhaengen, melden = _ohne_kante_einordnen("v", [(0, (155.0, 70.0))], boegen, 3.0)
+    assert loecher == {} and linien == [] and umhaengen and not melden
+    assert _ohne_kante_einordnen("v", [(0, (155.0, 70.0))], boegen, 3.0, schnitt=False)[2:] == (False, True)
+    assert _ohne_kante_einordnen("h", [], boegen, 3.0) == ({}, [], False, False)
 
 
 def test_hilfslinie_durch_ansichtsbeschriftung_wechselt_die_seite():
@@ -699,3 +701,52 @@ def test_seitenwechsel_bleibt_ueber_die_runden():
     zwei = z.gewechselte_masse([("ann", replace(m, lage=140.0), v) for _, m, v in masse], ["D2@f4_skizze"], "haupt",
                                umriss, gewechselt)          # nächste Runde: Maß steht schon links
     assert seite(zwei[0][1], umriss) == "-"
+
+
+def test_kantenmass_abgelehnt_naechste_ansicht(monkeypatch):
+    """Review-Nachfrage 04.12.: lehnt SolidWorks das Kantenmaß in der ersten passenden Ansicht ab, kommt die nächste
+    (wie vor der Umstellung auf `_kantenmass_ansichten`)."""
+    m = Mass("a:lage:D1", "neu", "lage", 15.0, "a", geometrie={"modellachse": 0, "von": -170.0, "bis": -155.0},
+             achse=0, modus="quer")
+
+    class _P:
+        ArrayData = (0.1, 0.1, 0.0)
+
+        def MultiplyTransform(self, t):
+            return self
+
+    class _Mu:
+        def CreatePoint(self, a):
+            return _P()
+
+    class _V:
+        def __init__(self, name):
+            self.name, self.ModelToViewTransform = name, None
+
+        def GetOutline(self):
+            return (0.0, 0.0, 0.2, 0.2)
+
+        def SelectEntity(self, k, anhaengen):
+            return True
+
+    class _Drw:
+        def __init__(self):
+            self.aufrufe = 0
+
+        def ClearSelection2(self, alle):
+            return True
+
+        def AddDimension2(self, x, y, zz):
+            self.aufrufe += 1
+            return None if self.aufrufe == 1 else "dd"
+
+    views = {"haupt": _V("haupt"), "seite": _V("seite")}
+    kante = ("k", (-170.0, 0.0, 0.0), False)
+    monkeypatch.setattr(z, "_kantenmass_ansichten",
+                        lambda *a: iter([("haupt", kante, kante), ("seite", kante, kante)]))
+    monkeypatch.setattr(z.anf, "wert_mm", lambda dd: 15.0)
+    monkeypatch.setattr(z.anf, "toleranz_setzen", lambda dd, t: True)
+    meld = []
+    drw = _Drw()
+    assert z._kantenmasse_setzen(drw, _Mu(), views, [m], {"haupt": 2, "seite": 1}, meld) == {"seite": 1}
+    assert meld == [] and drw.aufrufe == 2
