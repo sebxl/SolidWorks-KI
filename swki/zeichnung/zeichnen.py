@@ -55,7 +55,7 @@ from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
-from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
+from swki.zeichnung.layout import anordnen_mit_umriss, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
 from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
@@ -1194,10 +1194,12 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)]:
             if not _loesche_ansicht(drw, views.pop(rolle)):  # Ansicht ohne eigenes Maß entfällt (Design §6.1)
                 meldungen.append(f"ANSICHT_NICHT_GELOESCHT: {rolle} ohne Maß blieb auf dem Blatt")
-        groessen = {rolle: _groesse_1zu1(v, mu) for rolle, v in views.items()}
+        groessen = {rolle: _groesse_1zu1(v, mu) for rolle, v in views.items()}   # Teilgröße (Kanten)
+        umrisse = {rolle: _groesse_1zu1(v) for rolle, v in views.items()}        # mit den eingefügten Maßen
         if "einzelheit" in views:
-            groessen["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand ~12 mm, später veraltet
-        format_, massstab, plaetze = anordnen(groessen, sammel, satz)
+            groessen["einzelheit"] = umrisse["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand
+            #                                                                      ~12 mm, später veraltet
+        format_, massstab, plaetze = anordnen_mit_umriss(groessen, umrisse, sammel, satz)
         gewollt = gewolltes_format(groessen, sammel, satz)[0]
         if gewollt != format_:  # Z1.5: nie still (Krampe-Satz noch ohne A4)
             meldungen.append(f"FORMAT_ERSATZ: {gewollt} → {format_} (Formatsatz {satz.name} hat kein {gewollt})")

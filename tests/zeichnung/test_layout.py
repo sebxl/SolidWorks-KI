@@ -202,3 +202,25 @@ def test_ersatz_ohne_passendes_format_bricht_ab():
     from swki.zeichnung.formatsatz import satz
     with pytest.raises(ValueError):
         anordnen({"haupt": (100, 60)}, satz=satz("krampe", ()))
+
+
+# --- Maßstab nach Teilgröße (Plan 2026-12-04, Aufgabe A, Punkt 5) ------------------------------------------------------
+
+def test_massstab_aus_den_kanten_plaetze_aus_dem_umriss():
+    """Format und Maßstab folgen der Teilgröße (Kanten), die Abstände der Ansichten dem Umriss mit den eingefügten
+    Maßen, solange er bei diesem Maßstab passt (Live 04.12.: nur Kanten → Spannplatte zu eng)."""
+    from swki.zeichnung import formatsatz as fs
+    from swki.zeichnung.layout import anordnen_mit_umriss
+
+    satz = fs.satz("krampe")
+    kanten = {"haupt": (40, 50), "drauf": (40, 42), "seite_rechts": (42, 50)}
+    weit = {"haupt": (50, 58), "drauf": (50, 50), "seite_rechts": (52, 58)}
+    f, m, plaetze = anordnen_mit_umriss(kanten, weit, 0, satz)
+    assert (f, m) == ("A3quer", (1, 1))
+    p = {x.rolle: x for x in plaetze}
+    assert p["haupt"].mitte_mm[0] - p["seite_rechts"].mitte_mm[0] == (50 + 52) / 2 + 2 * MASSRAND_MM
+    # Umriss bis zum Maschinenursprung: passt bei 1:1 nicht → Plätze aus den Kanten, Maßstab bleibt 1:1
+    fern = {"haupt": (260, 120), "drauf": (60, 262), "seite_rechts": (262, 120)}
+    f, m, plaetze = anordnen_mit_umriss(kanten, fern, 0, satz)
+    assert (f, m) == ("A3quer", (1, 1))
+    assert [x.groesse_mm for x in plaetze] == [(40, 50), (40, 42), (42, 50)]

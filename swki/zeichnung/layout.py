@@ -71,8 +71,23 @@ def anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float = 0
                          [(z, m) for f, m in kandidaten() if (z := ersatz(f, satz.formate))])
 
 
+def anordnen_mit_umriss(kanten_1zu1: dict[str, tuple[float, float]], umriss_1zu1: dict[str, tuple[float, float]],
+                        sammel_mm: float = 0.0, satz: Formatsatz = SW_STANDARD
+                        ) -> tuple[str, tuple[int, int], list[Platz]]:
+    """Plan 2026-12-04 Punkt 5: Format und Maßstab nach der Teilgröße (sichtbare Kanten je Ansicht); die Plätze nach
+    dem Umriss mit den eingefügten Maßen (wie bis 03.12.), wenn er bei diesem Format und Maßstab in die erste passende
+    Freifläche passt – sonst nach den Kanten in der Freifläche mit dem meisten Spielraum. Live 04.12.: der Umriss
+    allein kam beim Kamerahalter bis zum Maschinenursprung (1:2) und bei kleinen Teilen nie auf 1:1; die Kanten allein
+    rückten die Ansichten der Spannplatte so eng, dass die Stiftangabe auf Maßlinien lag."""
+    format_, massstab, plaetze = anordnen(kanten_1zu1, sammel_mm, satz)
+    try:
+        return format_, massstab, _anordnen(umriss_1zu1, sammel_mm, satz, [(format_, massstab)], geraeumig=False)[2]
+    except ValueError:
+        return format_, massstab, plaetze
+
+
 def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, satz: Formatsatz,
-              kandidaten_) -> tuple[str, tuple[int, int], list[Platz]]:
+              kandidaten_, geraeumig: bool = True) -> tuple[str, tuple[int, int], list[Platz]]:
     """groessen_1zu1: Umriss je Rolle (haupt, seite, drauf, seite_rechts, unter, einzelheit) in mm bei 1:1. Liefert
     Format, Maßstab und Plätze. Die Einzelheit (Nutzer 18.11.2026) bekommt einen eigenen, vergrößerten Maßstab und
     liegt in der Ecke unter der Seitenansicht oder rechts neben ihr; sie verbreitert dort Spalte und Reihe, ohne die
@@ -97,7 +112,7 @@ def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, s
             passend = [(min(x1 - x0 - breite, y1 - y0 - hoehe), -i, (x0, y0, x1, y1))
                        for i, (x0, y0, x1, y1) in enumerate(freiflaechen(format_, sammel_mm, satz))
                        if breite <= x1 - x0 and hoehe <= y1 - y0]
-            for _, _, (x0, y0, x1, y1) in sorted(passend, reverse=True)[:1]:
+            for _, _, (x0, y0, x1, y1) in (sorted(passend, reverse=True) if geraeumig else passend)[:1]:
                 links = x0 + (x1 - x0 - breite) / 2
                 oben = y1 - (y1 - y0 - hoehe) / 2
                 mx = links + z["seite_rechts"][0] + spalte / 2
