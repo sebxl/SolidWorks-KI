@@ -11,7 +11,7 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 | Z1.0 Spike (API live) | erledigt 17.11. (`spike-z1.md`): alles ohne Dialog außer Bohrungsangaben; Modellmaße nur gefiltert brauchbar |
 | Z1.1 Spec-Erweiterung | umgesetzt (Branch `claude/zeichnungsableitung-recherche`) |
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
-| Z1.3 Zeichnen | umgesetzt: Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
+| Z1.3 Zeichnen | umgesetzt (04.12.: Teile mit Ursprung außerhalb, Abschnitt „Ursprung außerhalb“): Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
 | Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
 | Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
@@ -915,16 +915,77 @@ nicht geprüft; Meldungen `ZEICHNUNGSHINWEIS_FEHLT`/`_NICHT_GESETZT` (Z-SAM-8), 
 - Offen: Wiederholen auf freiem, frisch gestartetem SolidWorks, danach `test_live_normbohrung.py`, die
   Regressions-Suite (`tests/referenz`, mindestens `stil`), `test_live_zeichnen.py` und `test_live_zeichnung_pruefen.py`.
 
+## Ursprung außerhalb (Plan 2026-12-04, Aufgabe A, Punkte 1–5)
+
+Anlass: Urteile des Zeichnungsprüfers zu Kamerahalter und Kamerasäule Rev2 (lauf-6, Maschinenkoordinaten). Plan
+`docs/superpowers/plans/2026-12-04-zeichnung-ursprung-aussen.md`. Referenz `tests/referenz/zeichnung/ursprung_z.yaml`
+(Winkel nach dem Kamerahalter), Live-Test `test_live_zeichnen.test_zeichnen_ursprung_aussen`.
+
+Was jetzt gilt:
+- **Quadermodell** (`swki/zeichnung/quader.py`): Flächenlagen aus der Spec ohne SolidWorks und ohne Schnellbau
+  (Standard-, Versatz-, Flächenebenen; rechteck, polygon, kontur, kreis, langloch; blind, mittig, durch_alles).
+  Was es nicht kennt, steht in `fehlt`; dann bleibt der Maßplan wie bisher.
+- **1 – Lagen nie zum Ursprung** (`ursprung.py`): Liegt der Ursprung auf der Messachse außerhalb des Teils, entfällt
+  jedes Lagemaß zum Ursprung und jeder Ebenenversatz am Grundkörper (nur Größe) und an Elementen, die bündig an einem
+  anderen Aufsatz liegen; sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse/von/bis`) zur nächsten
+  Fläche aus `bezuege`, ohne solche zur nächsten Anlagefläche (Flächenanker eines `bezug`) oder Außenfläche. Die Toleranz
+  des treibenden Parameters geht mit. `zeichnen` setzt es zwischen zwei Kanten quer zur Achse in der ersten Ansicht,
+  die beide zeigt (`_kantenmasse_setzen`, Wert gegen den Plan geprüft). Liegt der Ursprung im Teil (Spannplatte), bleibt
+  alles wie bisher. Kamerahalter: 172, 17,9, 208,3 entfallen, neu 7,5 von der Anlagekante X −187 zu Schenkel B.
+- **2 – Doppelte Maße:** gleiche Strecke (Modellachse, von, bis) aus mehreren Features nur einmal, die Toleranz eines
+  entfallenden geht auf das bleibende über; die Tiefe eines Schnitts, der durch das Material geht, entfällt.
+- **3 – Gewinde mit Bohrtiefe:** bei `tiefe` ≠ `gewindetiefe` die Zeile „Kernloch 16 tief“ unter dem Kopf („2 × M5 – 14
+  tief / Kernloch 16 tief / Senkung Ø5 × 90°“). Wortlaut nach dem Plan; recherche.md Kap. 5 hat dazu nur C („M6 × 12 /
+  Ø5 × 16“, unsicher) – **Nutzer entscheidet**. `pruefe_gewinde` prüft die Zeile gegen die Spec, nicht gegen den
+  Plantext (der Fehlschluss aus „Offen“ entfällt).
+- **4 – Angaben von der Eintrittsseite:** Seiten- bzw. Draufsicht entsteht auf der Seite, von der Bohrungen eintreten
+  (`seite_rechts`/`unter`, Projektionsmethode 1), die weiteren Rollen sind die Gegenseiten. Die Betrachterseite jeder
+  Ansicht liest `zeichnen` an der Ansicht (`ModelToViewTransform`, an der Hauptansicht geeicht; sonst Tabelle und
+  `ANSICHT_RICHTUNG`); eine Angabe nur von der Gegenseite meldet `ANGABE_GEGENSEITE` (Z-ANS-1). Live stimmten Tabelle
+  und Ansicht überein.
+- **5 – Maßstab nach Teilgröße:** der Maßstab aus den sichtbaren Kanten je Ansicht (`GetOutline` umfasst die
+  eingefügten Maße – beim Kamerahalter bis zum Maschinenursprung), Format und Plätze aus dem Umriss, wenn er bei diesem
+  Maßstab auf ein Format des Satzes passt (`layout.anordnen_mit_umriss`); sonst Format und Plätze aus den Kanten in
+  der Freifläche mit dem meisten Spielraum. `FORMAT_ERSATZ` nur, wenn das gewollte Format im Satz fehlt. Vorzugsreihe
+  unverändert (ISO 5455, Vergrößerung nur auf A4, das der Krampe-Satz nicht hat).
+
+Live 04.12.2026 (je Test frisches SolidWorks 2025, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`):
+vorher 14/18, nachher 15/19 (neu `test_zeichnen_ursprung_aussen`: A3 1:1, keine Maschinenkoordinaten, 5,00 im Schnitt,
+„Kernloch 10 tief“, Angabe der M3 in der Ansicht von −X); die vier Lochbild-Fälle sind mit denselben Befunden wie vorher
+rot (Aufgabe B). Drei Zwischenstände waren schlechter und sind behoben: nur Kanten für die Plätze →
+Stiftangabe der Spannplatten auf Maßlinien; Format nach den Kanten → LochbildZ im SW-Rückfall auf A4 mit gekreuzter
+Bohrungsangabe; erste statt geräumigster Freifläche → oberste Maßreihe der UrsprungZ außerhalb des Rahmens.
+
+Kopien der Prüfstation (lauf-6-Teile und freigegebene Specs, Scratch-Auftrag `<arbeitsordner>/Z1-URSPRUNG-PRUEFSTATION`,
+ohne Freigabe über einen Treiber gezeichnet, nur zur Ansicht):
+- Kamerahalter: A3 1:1 (vorher 1:2); keine Maschinenkoordinaten, keine Ursprungs-Mittellinien; Ansicht von −X mit der
+  Angabe „3 × Ø3,4 – durch / Senkung …“ an sichtbaren Senkungen; 60 einmal, keine Langlochtiefe; 7,5 im Schnitt A-A.
+  Maschinell nicht bestanden nur wegen der bekannten Lücken unten.
+- Kamerasäule: A3 1:2 (210 lang); 187 und 256,8 entfallen; Ansicht von +Z mit „M5 – 12 tief / Kernloch 14 tief“,
+  „17,00 ±0,10“ jetzt dauerhaft; Kernloch-Zeilen an allen Gewinden. Maschinell bestanden (Hinweis Z-LES-1: „200,00“
+  in der Lücke zwischen den Ansichten gekreuzt).
+
+Offen:
+- Lagemaße zur Mitte eines Langlochs setzen an einem Punkt ohne Kante an (`BEZUG_OHNE_KANTE`, Z-ANS-1); deshalb wird
+  „17 ±0,1“ (Kamerahalter, KA) kein Zeichnungsmaß (`MASS_NICHT_DAUERHAFT`). Vorschlag: Mittellinien des Langlochs
+  zeichnen und als Bezug nehmen (Nutzerentscheidung 18.11.: keine automatischen Langloch-Marken).
+- Tiefenmaße im Frässchnitt finden ihre Schnittkanten nicht (`BEZUG_OHNE_KANTE` D1@f1/D1@f5, Z-ANS-1) – vor diesem
+  Paket ebenso.
+- Kennbuchstabe bzw. „SCHNITT A-A“ von Hilfslinien gekreuzt (Z-LES-1), Kamerasäule: Maße von Haupt- und Seitenansicht
+  teilen sich die Lücke zwischen beiden.
+- Vergrößerung (2:1) gibt es nur auf A4; der Krampe-Satz hat kein A4, kleine Teile kommen deshalb höchstens auf 1:1.
+
 ## Offen für Z1.3/Z1.4
 
 - **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
   setzen bzw. nicht zeichnen. **Bauweg alter Baugruppen-Läufe ohne `baustand`:** nur der Freigabezeitpunkt wird geprüft.
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
   16 + 4 = 20 über Seitenansicht und Schnitt, Nutlage doppelt (27 und 24 + 6/2), gespiegelte Tasche ohne „2 ד bzw.
-  Symmetrie, Kernlochtiefe der Gewinde (nur „M6 – 10 tief“, Bohrtiefe 12 fehlt). Eigene Folgeaufgabe (Stufe 2/3).
-- **Z-GEW-1 maschinell zu schwach (bekannter Fehlschluss):** `pruefe_gewinde` prüft nur Bezeichnung und „tief“ gegen
-  den Maßplan, nicht die getrennte Bohrtiefe, die der Regeltext verlangt. Die SpannplatteZ besteht Z-GEW-1 deshalb
-  maschinell, obwohl die Kernlochtiefe fehlt; nur der Agent findet es. Mit der Folgeaufgabe oben beheben.
+  Symmetrie. Eigene Folgeaufgabe (Stufe 2/3). (Kernlochtiefe der Gewinde und der Fehlschluss von Z-GEW-1: erledigt
+  04.12.2026, Abschnitt „Ursprung außerhalb“.)
+- **Bauweg-Änderung braucht neue Freigabe (Plan 2026-12-04, offener Punkt):** Änderungsaufträge bauen aus der
+  freigegebenen Kopie – eine reine Bauweg-Änderung braucht deshalb eine neue Freigabe, auch bei gleicher Prüfsumme.
+  Für swki klären: Bauweg aus der Arbeitsdatei, Anforderungen aus der Kopie (wie bei Einzelteilen)?
 - **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet; mit Krampe-Format seit 28.11. erledigt, gilt nur noch im SW-Rückfall):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
   durch, weil die SW-2025-Vorlage Benennung und Dokumentart nicht zeigt (auch an der Prüfstation). Alternative: bis
   Z1.5 nur als Hinweis führen.
