@@ -1201,7 +1201,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             #                                                                      ~12 mm, später veraltet
         format_, massstab, plaetze = anordnen_mit_umriss(groessen, umrisse, sammel, satz)
         gewollt = gewolltes_format(groessen, sammel, satz)[0]
-        if gewollt != format_:  # Z1.5: nie still (Krampe-Satz noch ohne A4)
+        if gewollt != format_ and gewollt not in (satz.formate or FORMATE):  # Z1.5: nie still (Krampe ohne A4); größer
+            #                                                  wegen des Umrisses (Plan 04.12. Punkt 5) ist kein Ersatz
             meldungen.append(f"FORMAT_ERSATZ: {gewollt} → {format_} (Formatsatz {satz.name} hat kein {gewollt})")
         blattformat = blattformate.get(format_)
         if blattformat is None:

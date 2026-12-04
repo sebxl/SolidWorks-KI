@@ -224,3 +224,15 @@ def test_massstab_aus_den_kanten_plaetze_aus_dem_umriss():
     f, m, plaetze = anordnen_mit_umriss(kanten, fern, 0, satz)
     assert (f, m) == ("A3quer", (1, 1))
     assert [x.groesse_mm for x in plaetze] == [(40, 50), (40, 42), (42, 50)]
+
+
+def test_umriss_waehlt_das_format_beim_massstab_der_kanten():
+    """Live 04.12. (LochbildZ, SW-Rückfall): nach den Kanten passte A4 1:1, die Maße lagen dann zu eng. Der Maßstab
+    bleibt der der Kanten, das Format wählt der Umriss (hier A3 quer 1:1 wie bis 03.12.)."""
+    from swki.zeichnung.layout import anordnen_mit_umriss
+
+    kanten = {"haupt": (90, 70), "drauf": (90, 10)}
+    umriss = {"haupt": (150, 120), "drauf": (150, 40)}
+    assert anordnen(kanten)[:2] == ("A4", (1, 1))
+    f, m, _ = anordnen_mit_umriss(kanten, umriss)
+    assert (f, m) == ("A3quer", (1, 1))

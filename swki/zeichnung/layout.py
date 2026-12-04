@@ -8,7 +8,7 @@ Maßstab: der erste Kandidat aus `blatt.kandidaten`, bei dem der Block in eine F
 
 from dataclasses import dataclass
 
-from swki.zeichnung.blatt import MASSSTAEBE, ersatz, freiflaechen, kandidaten
+from swki.zeichnung.blatt import FORMATE, MASSSTAEBE, ersatz, freiflaechen, kandidaten
 from swki.zeichnung.formatsatz import SW_STANDARD, Formatsatz
 
 MASSRAND_MM = 25
@@ -74,14 +74,16 @@ def anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float = 0
 def anordnen_mit_umriss(kanten_1zu1: dict[str, tuple[float, float]], umriss_1zu1: dict[str, tuple[float, float]],
                         sammel_mm: float = 0.0, satz: Formatsatz = SW_STANDARD
                         ) -> tuple[str, tuple[int, int], list[Platz]]:
-    """Plan 2026-12-04 Punkt 5: Format und Maßstab nach der Teilgröße (sichtbare Kanten je Ansicht); die Plätze nach
-    dem Umriss mit den eingefügten Maßen (wie bis 03.12.), wenn er bei diesem Format und Maßstab in die erste passende
-    Freifläche passt – sonst nach den Kanten in der Freifläche mit dem meisten Spielraum. Live 04.12.: der Umriss
-    allein kam beim Kamerahalter bis zum Maschinenursprung (1:2) und bei kleinen Teilen nie auf 1:1; die Kanten allein
-    rückten die Ansichten der Spannplatte so eng, dass die Stiftangabe auf Maßlinien lag."""
+    """Plan 2026-12-04 Punkt 5: der Maßstab nach der Teilgröße (sichtbare Kanten je Ansicht); Format und Plätze nach
+    dem Umriss mit den eingefügten Maßen (wie bis 03.12.), wenn er bei diesem Maßstab auf ein Format des Satzes passt
+    (kleinstes zuerst, erste passende Freifläche) – sonst Format und Plätze nach den Kanten (Freifläche mit dem meisten
+    Spielraum). Live 04.12.: der Umriss allein kam beim Kamerahalter bis zum Maschinenursprung (1:2) und bei kleinen
+    Teilen nie auf 1:1; die Kanten allein rückten die Ansichten der Spannplatte zu eng (Stiftangabe auf Maßlinien) und
+    legten die LochbildZ im SW-Rückfall auf A4 statt A3 (Bohrungsangabe gekreuzt)."""
     format_, massstab, plaetze = anordnen(kanten_1zu1, sammel_mm, satz)
+    formate = list(dict.fromkeys(z for f in FORMATE if (z := ersatz(f, satz.formate))))
     try:
-        return format_, massstab, _anordnen(umriss_1zu1, sammel_mm, satz, [(format_, massstab)], geraeumig=False)[2]
+        return _anordnen(umriss_1zu1, sammel_mm, satz, [(f, massstab) for f in formate], geraeumig=False)
     except ValueError:
         return format_, massstab, plaetze
 
