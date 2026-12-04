@@ -1,6 +1,7 @@
 """Zeichnungsableitung Z1.3 Stufe 4: Texte und Werte der Anforderungen (Toleranzen, Rauheit, Form/Lage, Behandlung,
 Halbzeug, Sammelangaben), ohne SolidWorks."""
 
+import re
 from dataclasses import dataclass
 
 from swki.spec.ausdruck import AusdruckFehler, auswerten, namen
@@ -25,6 +26,12 @@ _ALLGEMEINTOLERANZ = f"Allgemeintoleranzen {ALLGEMEINTOLERANZ}"
 _TOLERIERUNG = f"Tolerierung {TOLERIERUNG}"
 _KANTEN = f"Kanten ISO 13715 {KANTEN}"
 KONSTRUKTEUR = "swki"                        # Feld „Erstellt durch“ (Teil-Eigenschaft `Konstrukteur`)
+# Felder des Firmen-Schriftfelds, die die Zeichnung selbst zeigt (Plan 2026-12-04 Aufgabe B, Organizer 04.12.2026;
+# Design §7: Zeichnungsnummer und Datum setzt `swki zeichnen` an der Zeichnung): `swki zeichnen` hängt ihre Feldnotiz im
+# Blattformat der Zeichnung von `$PRPSHEET` (Teil) auf `$PRP` (Zeichnung) um und setzt die Zeichnungseigenschaft. Das
+# gebaute Teil bleibt unverändert; ein Lauf muss für eine neue Nummer oder einen neuen Werkstoffnamen nicht neu gebaut
+# werden. Ausgabedatum = Zeichnungsdatum (bis 04.12.2026 Baudatum aus dem Teil).
+ZEICHNUNG_FELDER = ("Zeichnungsnummer", "Material", "DateCompleted")
 # Arten der Oberflächenbehandlung (Feld „Oberflächenbehandlung“); die übrigen sind Wärmebehandlungen
 _OBERFLAECHE = ("eloxieren", "hartanodisieren", "verzinken", "bruenieren", "beschichten")
 
@@ -281,18 +288,60 @@ def halbzeug_felder(h: dict) -> dict[str, str]:
     return {"Halbzeug": halbzeug, "Rohmaß": masse + (f" {h['toleranz']}" if "toleranz" in h else "")}
 
 
-def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
+def ohne_auftragspraefix(name: str, auftrag: str) -> str:
+    """Spec-Name ohne Auftragspräfix (Plan 2026-12-04 Punkt 6): Ein Teil, das eine Änderung aus dem Lauf eines früheren
+    Auftrags übernimmt, heißt wie dessen Datei „<Auftrag>_<Name>“ (`auftrag.dateiname`), z. B.
+    „AP68-Pruefstation_Kamerahalter_Rev2“ im Auftrag „AP68-Pruefstation-Rev2“. Abgeschnitten werden führende
+    `_`-Segmente, wenn sie einen Bindestrich tragen (Auftragskürzel wie „AP68-…“; „Formplatte_DS“ bleibt) und der
+    Auftragsname wörtlich mit ihnen beginnt, gefolgt vom Ende, „-“ oder „_“. Der Rest ist nie leer."""
+    teile = name.split("_")
+    for k in range(len(teile) - 1, 0, -1):
+        praefix = "_".join(teile[:k])
+        if "-" in praefix and auftrag.startswith(praefix) and auftrag[len(praefix):len(praefix) + 1] in ("", "-", "_"):
+            return "_".join(teile[k:])
+    return name
+
+
+def zeichnungsnummer(spec: dict, auftrag: str = "") -> str:
+    """Zeichnungsnummer (Feld Zeichnungsnummer, Dateiname der Zeichnung): Spec-Feld `zeichnungsnummer` (Plan 2026-12-04
+    Punkt 6), sonst die Eigenschaft `Zeichnungsnummer` (bisheriger Weg), sonst der Name ohne Auftragspräfix."""
+    if spec.get("zeichnungsnummer"):
+        return spec["zeichnungsnummer"]
+    eig = spec.get("eigenschaften") or {}
+    return eig.get("Zeichnungsnummer") or ohne_auftragspraefix(spec.get("name", ""), auftrag)
+
+
+_BIBLIOTHEKSZUSATZ = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def werkstoff(spec: dict) -> str:
+    """Werkstoffbezeichnung im Schriftfeld (Plan 2026-12-04 Punkt 7): Spec-Feld `werkstoff` (z. B. „EN AW-6061-T6“),
+    sonst `material` (Name in der SolidWorks-Materialdatenbank)."""
+    return spec.get("werkstoff") or spec.get("material") or ""
+
+
+def werkstoff_meldungen(spec: dict) -> list[str]:
+    """WERKSTOFF_BIBLIOTHEKSNAME (nur Bericht), wenn das Schriftfeld den Bibliotheksnamen mit Zusatz zeigt („6061-T6 (SS)“)."""
+    if spec.get("werkstoff") or not _BIBLIOTHEKSZUSATZ.search(spec.get("material") or ""):
+        return []
+    return [f"WERKSTOFF_BIBLIOTHEKSNAME: „{spec['material']}“ – Name der SolidWorks-Materialdatenbank im Feld Werkstoff; "
+            "Normbezeichnung als `werkstoff` in die Spec setzen (z. B. „EN AW-6061-T6“)"]
+
+
+def schriftfeld_soll(spec: dict, auftrag: str = "") -> list[tuple[str, str, str]]:
     """(Regel, Teil-Eigenschaft, Text) für das Firmen-Schriftfeld: Pflichtfelder (Z-SCH-1) und die Sammelangaben in
-    der Reihenfolge des Bands (Z-SAM-1, -2, -6, -4, Sammelrauheit Z-SAM-7, Behandlung und Halbzeug Z-SAM-5). Tolerierung
-    und „Maßgebend“ haben kein eigenes Feld: sie stehen in der Bemerkung, dahinter die Zeichnungshinweise (Z-SAM-8),
-    wenn sie hineinpassen (`hinweise_in_bemerkung`)."""
+    der Reihenfolge des Bands (Z-SAM-1, -2, -6, -4, Sammelrauheit Z-SAM-7, Werkstoff, Behandlung und Halbzeug Z-SAM-5).
+    Tolerierung und „Maßgebend“ haben kein eigenes Feld: sie stehen in der Bemerkung, dahinter die Zeichnungshinweise
+    (Z-SAM-8), wenn sie hineinpassen (`hinweise_in_bemerkung`). `auftrag`: für den Rückfall der Zeichnungsnummer."""
     eig = spec.get("eigenschaften") or {}
     soll = [("Z-SCH-1", "Benennung", eig.get("Benennung", spec.get("name", ""))),
-            ("Z-SCH-1", "Zeichnungsnummer", eig.get("Zeichnungsnummer", spec.get("name", ""))),
+            ("Z-SCH-1", "Zeichnungsnummer", zeichnungsnummer(spec, auftrag)),
             ("Z-SCH-1", "Konstrukteur", KONSTRUKTEUR),
             ("Z-SAM-1", "Allgemeintoleranz", ALLGEMEINTOLERANZ), ("Z-SAM-2", "Bemerkung", TOLERIERUNG),
             ("Z-SAM-6", "Werkstückkanten", KANTEN), ("Z-SAM-4", "Bemerkung", MASSGEBEND),
             ("Z-SAM-7", "Oberflächengüte", SAMMEL_RAUHEIT)]
+    if werkstoff(spec):
+        soll.append(("Z-SAM-5", "Material", werkstoff(spec)))
     for b in spec.get("behandlung", []):
         soll += [("Z-SAM-5", k, v) for k, v in behandlung_felder(b).items()]
     if "halbzeug" in spec:
@@ -302,10 +351,11 @@ def schriftfeld_soll(spec: dict) -> list[tuple[str, str, str]]:
     return soll
 
 
-def schriftfeld_werte(spec: dict) -> dict[str, str]:
-    """Teil-Eigenschaften für das Firmen-Schriftfeld (`swki bauen` schreibt sie ins Teil, `$PRPSHEET` zeigt sie): je
-    Eigenschaft die Texte aus `schriftfeld_soll`, mehrere mit „; “ (Bemerkung, zwei Behandlungen)."""
+def schriftfeld_werte(spec: dict, auftrag: str = "") -> dict[str, str]:
+    """Feldwerte des Firmen-Schriftfelds je Eigenschaft: die Texte aus `schriftfeld_soll`, mehrere mit „; “ (Bemerkung,
+    zwei Behandlungen). `swki bauen` schreibt sie ins Teil (`$PRPSHEET` zeigt sie); die `ZEICHNUNG_FELDER` setzt
+    `swki zeichnen` an der Zeichnung selbst (Feldnotiz auf `$PRP` umgehängt) – `Material` im Teil bleibt `material`."""
     werte: dict[str, list[str]] = {}
-    for _, eigenschaft, text in schriftfeld_soll(spec):
+    for _, eigenschaft, text in schriftfeld_soll(spec, auftrag):
         werte.setdefault(eigenschaft, []).append(text)
     return {k: "; ".join(v) for k, v in werte.items()}

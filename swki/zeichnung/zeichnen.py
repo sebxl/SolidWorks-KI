@@ -58,7 +58,8 @@ from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen,
 from swki.zeichnung.layout import anordnen_mit_umriss, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
-from swki.zeichnung.toleranzangaben import hinweise_als_notiz, sammelangaben, schriftfeld_soll, schriftfeld_werte
+from swki.zeichnung.toleranzangaben import (ZEICHNUNG_FELDER, hinweise_als_notiz, sammelangaben, schriftfeld_soll,
+                                            schriftfeld_werte, werkstoff, werkstoff_meldungen, zeichnungsnummer)
 from swki.zeichnung.mittellinien import bezugspunkt, langloch, langloch_linie, linien, ohne_kante
 from swki.zeichnung.pflicht import zeichnungspflicht
 from swki.zeichnung.zuordnung import max_je_ansicht
@@ -1144,11 +1145,15 @@ def _projektion(drw, haupt, rolle: str):
     return drw.CreateUnfoldedViewAt3(lage[0], lage[1], 0, False)
 
 
-def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int]) -> dict:
+def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int], auftrag: str = "") -> dict:
+    """Eigenschaften der Zeichnung (Design §7). Zeichnungsnummer, Werkstoff (`Material`) und Ausgabedatum
+    (`DateCompleted` = Zeichnungsdatum) zeigt das Krampe-Format über die umgehängten Feldnotizen
+    (`_zeichnungsfelder_umhaengen`, `toleranzangaben.ZEICHNUNG_FELDER`)."""
     eig = spec.get("eigenschaften", {})
+    heute = time.strftime("%d.%m.%Y")
     werte = {"Description": eig.get("Benennung", spec["name"]), "Benennung": eig.get("Benennung", spec["name"]),
-             "Material": spec.get("material", ""), "Zeichnungsnummer": eig.get("Zeichnungsnummer", spec["name"]),
-             "DrawnBy": "swki", "DrawnDate": time.strftime("%d.%m.%Y"),
+             "Material": werkstoff(spec), "Zeichnungsnummer": zeichnungsnummer(spec, auftrag),
+             "DrawnBy": "swki", "DrawnDate": heute, "DateCompleted": heute,
              "Dokumentart": DOKUMENTART}
     cpm = _ruf(drw, "Extension").CustomPropertyManager("")
     for name, wert in werte.items():
@@ -1311,9 +1316,14 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         else:
             band = anf.sammelband(format_, sammel)
             meldungen += anf.sammelangaben_setzen(drw, zeilen_sammel, format_, sammel)
-        eigenschaften = _eigenschaften(drw, spec, format_, massstab)
+        # Plan 2026-12-04 Aufgabe B: nach dem letzten `_blatt` (SetupSheet5 lädt das Format und seine Eigenschaften neu)
+        _vorlagenreste_entfernen(drw, satz)
+        meldungen += _zeichnungsfelder_umhaengen(drw, satz) + zeichnungsnummer_meldungen(spec, auftrag, satz)
+        meldungen += werkstoff_meldungen(spec)
+        eigenschaften = _eigenschaften(drw, spec, format_, massstab, auftrag)
         _ruf(drw, "EditRebuild3")
-        zeichnung, pdf = ausgabe / f"{zeichnungsname(spec)}.slddrw", ausgabe / f"{zeichnungsname(spec)}.pdf"
+        stamm = zeichnungsname(spec, auftrag)
+        zeichnung, pdf = ausgabe / f"{stamm}.slddrw", ausgabe / f"{stamm}.pdf"
         _speichern(ext, zeichnung)  # zuerst: das Schriftfeld zeigt den Dateinamen (sonst „Zeichn1“ im PDF)
         if satz.sammel_in_feldern:
             meldungen += _schriftfeld_einpassen(drw, format_, satz)
@@ -1344,7 +1354,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
                                      hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz)
-        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz) + _hinweise_im_pdf(pdf, notiz, band)
+        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz, auftrag) + _hinweise_im_pdf(pdf, notiz, band)
                                      if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
         if anmerkungen:  # Nachbesserung C: was nach der letzten Runde noch kreuzt, steht in den Meldungen
@@ -1423,12 +1433,13 @@ def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:
 def schriftfeld_eigenschaften_fehlen(teil: dict[str, str], spec: dict) -> list[str]:
     """Z1.5: die Felder des Firmen-Schriftfelds zeigen Eigenschaften des Teils (`swki bauen` schreibt sie). Fehlt eine
     (Lauf vor dem 28.11.2026 gebaut) oder ist sie leer: Meldung SCHRIFTFELD_EIGENSCHAFT_FEHLT (Z-SCH-1), nie still leer.
-    `swki zeichnen` ändert das Teil nicht."""
+    `swki zeichnen` ändert das Teil nicht. Die `ZEICHNUNG_FELDER` setzt die Zeichnung selbst (Plan 2026-12-04)."""
     return [f"SCHRIFTFELD_EIGENSCHAFT_FEHLT: {name} – nicht im Teil (Lauf vor Z1.5 gebaut? neu bauen)"
-            for name in schriftfeld_eigenschaften(spec, "") if not str(teil.get(name) or "").strip()]
+            for name in schriftfeld_eigenschaften(spec, "")
+            if name not in ZEICHNUNG_FELDER and not str(teil.get(name) or "").strip()]
 
 
-def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> list[str]:
+def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz, auftrag: str = "") -> list[str]:
     """`formatsatz.felder_pruefen` am PDF: Pflicht- und Sammelwerte (`schriftfeld_soll`) je in ihrem Feld, nichts ragt
     hinaus. Ohne pymupdf: SCHRIFTFELD_WERT_FEHLT „ungeprüft“."""
     try:
@@ -1436,7 +1447,58 @@ def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> 
     except ImportError:
         return ["SCHRIFTFELD_WERT_FEHLT: Felder im PDF ungeprüft – pymupdf fehlt (Extra pdf) (Z-SAM-1)"]
     _, y0, x1, _ = zeichenfeld(format_)
-    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec), satz, (x1, y0), schriftfeld_werte(spec))
+    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec, auftrag), satz, (x1, y0),
+                             schriftfeld_werte(spec, auftrag))
+
+
+def zeichnungsnummer_meldungen(spec: dict, auftrag: str, satz: fs.Formatsatz) -> list[str]:
+    """ZEICHNUNGSNUMMER_LANG (nur Bericht): Die Zeichnungsnummer passt in der Schrift des Formats nicht ohne
+    Verkleinerung in ihr Feld (Plan 2026-12-04 Punkt 6; `_schriftfeld_einpassen` verkleinert sie dann)."""
+    nr = zeichnungsnummer(spec, auftrag)
+    if not satz.feld("Zeichnungsnummer") or fs.passt_ins_feld(satz, "Zeichnungsnummer", nr):
+        return []
+    return [f"ZEICHNUNGSNUMMER_LANG: „{nr}“ passt nicht ohne Verkleinerung ins Feld Zeichnungsnummer – kurze Nummer als "
+            "`zeichnungsnummer` in die Spec setzen"]
+
+
+def _zeichnungsfelder_umhaengen(drw, satz: fs.Formatsatz) -> list[str]:
+    """Plan 2026-12-04 Aufgabe B (Sonde 04.12.2026): Die Feldnotizen der `ZEICHNUNG_FELDER` zeigen im Krampe-Format
+    `$PRPSHEET` (Eigenschaft des Teils). Im Blattformat dieser Zeichnung (`EditTemplate`, die .slddrt bleibt) zeigen sie
+    danach die Eigenschaft der Zeichnung (`INote.PropertyLinkedText` = `$PRP:"…"`, get/set); das Teil wird nicht
+    geändert. Fehlt eine Notiz oder hält die Verknüpfung nicht: SCHRIFTFELD_VERKNUEPFUNG (Z-SCH-1)."""
+    if not satz.sammel_in_feldern:
+        return []
+    offen = {e for e in ZEICHNUNG_FELDER if satz.feld(e)}
+    meldungen = []
+    _ruf(drw, "EditTemplate")
+    try:
+        for f, note in _feldnotizen(drw, satz):
+            if f.eigenschaft not in offen:
+                continue
+            soll = fs.zeichnungs_link(f.eigenschaft)
+            note.PropertyLinkedText = soll
+            if str(note.PropertyLinkedText or "") == soll:
+                offen.discard(f.eigenschaft)
+            else:
+                meldungen.append(f"SCHRIFTFELD_VERKNUEPFUNG: {f.eigenschaft} – Feldnotiz zeigt „{note.PropertyLinkedText}“ "
+                                 f"statt {soll} (Z-SCH-1)")
+                offen.discard(f.eigenschaft)
+    finally:
+        _ruf(drw, "EditSheet")
+    meldungen += [f"SCHRIFTFELD_VERKNUEPFUNG: {e} – keine Feldnotiz im Blattformat {satz.name} (Z-SCH-1)"
+                  for e in ZEICHNUNG_FELDER if e in offen]
+    return meldungen
+
+
+def _vorlagenreste_entfernen(drw, satz: fs.Formatsatz) -> list[str]:
+    """Plan 2026-12-04 Punkt 8: Eigenschaften, die `SetupSheet5` aus der .slddrt mitbringt und die zu keiner
+    swki-Zeichnung passen (`Formatsatz.vorlagenreste`, darunter „Zeichnungsstatus = Freigegeben“), entfernt
+    `ICustomPropertyManager.Delete2` (1, 2014). Liefert die entfernten Namen."""
+    if not satz.vorlagenreste:
+        return []
+    cpm = _ruf(drw, "Extension").CustomPropertyManager("")
+    vorhanden = set(_ruf(cpm, "GetNames") or ())
+    return [n for n in satz.vorlagenreste if n in vorhanden and cpm.Delete2(n) == 0]
 
 
 def _feldnotizen(drw, satz: fs.Formatsatz) -> list[tuple[fs.Feld, object]]:
@@ -1916,9 +1978,10 @@ def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int]
     return gesetzt
 
 
-def zeichnungsname(spec: dict) -> str:
-    """Dateiname der Zeichnung = Zeichnungsnummer (das ISO-Muster zeigt ihn groß im Schriftfeld; Nutzer 17.11.2026)."""
-    return (spec.get("eigenschaften") or {}).get("Zeichnungsnummer") or spec["name"]
+def zeichnungsname(spec: dict, auftrag: str = "") -> str:
+    """Dateiname der Zeichnung = Zeichnungsnummer (das ISO-Muster zeigt ihn groß im Schriftfeld; Nutzer 17.11.2026),
+    `toleranzangaben.zeichnungsnummer` (Spec-Feld, Eigenschaft, Name ohne Auftragspräfix)."""
+    return zeichnungsnummer(spec, auftrag)
 
 
 def uebergabe_datei(ausgabe: Path, spec_pfad: Path, aus_baugruppe: bool) -> Path:
@@ -1945,15 +2008,16 @@ def spec_aus_baugruppe(spec_pfad: Path, spec: dict, t: TeilLauf) -> tuple[dict, 
         pruefe_freigabe_auftrag(t)
     except SwkiFehler as e:
         meldungen.append(f"FREIGABE_AUFTRAG_VERALTET: {t.baugruppe.name}: {e} – die Teil-Spec selbst ist freigegeben")
-    name = zeichnungsname(spec).casefold()
+    auftrag = auftrag_name(spec_pfad)
+    name = zeichnungsname(spec, auftrag).casefold()
     for andere in t.andere_teile:
         try:
             fremd = lade_yaml(spec_pfad.parent / andere)
         except SpecFehler:
             continue
-        if zeichnungsname(fremd).casefold() == name:
+        if zeichnungsname(fremd, auftrag).casefold() == name:
             raise ZeichnungFehler("ZEICHNUNG_NAME_BELEGT", f"{spec_pfad.name} und {andere} ergäben im Lauf {t.lauf} dieselbe "
-                                  f"Zeichnung {zeichnungsname(spec)}.slddrw (Zeichnungsnummer bzw. Name) – eine überschriebe "
+                                  f"Zeichnung {zeichnungsname(spec, auftrag)}.slddrw (Zeichnungsnummer bzw. Name) – eine überschriebe "
                                   "die andere")
     return (freigegebene_spec(spec_pfad) if t.art == "aenderung" else spec), meldungen
 

@@ -129,11 +129,15 @@ def test_gleichungen_aendert_pruefsumme_nicht():
 def test_baustand_bindet_freigabe_kopie_und_gebaute_spec(tmp_path):
     """Teilprotokoll `baustand` (Review Teillauf I1): Freigabe-Kopie laut freigabe.json und SHA-256 der gebauten Spec;
     eine Neufreigabe ändert die Kopie, ein geänderter Bauweg nur die Spec-Summe."""
-    from swki.spec.freigabe import baustand, spec_sha256
+    from swki.spec.freigabe import baustand, geometrie_sha256, spec_sha256
 
     pfad = tmp_path / "platte.yaml"
     pfad.write_text(yaml.safe_dump(SPEC, allow_unicode=True, sort_keys=False), encoding="utf-8")
-    assert baustand(pfad, SPEC) == {"freigabe_kopie_sha256": None, "spec_sha256": spec_sha256(SPEC)}
+    assert baustand(pfad, SPEC) == {"freigabe_kopie_sha256": None, "spec_sha256": spec_sha256(SPEC),
+                                    "geometrie_sha256": geometrie_sha256(SPEC)}
+    # Organizer 04.12.2026: reine Zeichnungsfelder ändern die Geometrie-Summe nicht
+    zeichnung = {**SPEC, "zeichnungsnummer": "P-1", "werkstoff": "S235JR", "zeichnungshinweise": ["X"]}
+    assert geometrie_sha256(zeichnung) == geometrie_sha256(SPEC) and spec_sha256(zeichnung) != spec_sha256(SPEC)
     eintrag = freigeben(pfad, SPEC)
     vorher = baustand(pfad, SPEC)
     assert vorher["freigabe_kopie_sha256"] == eintrag["kopie_sha256"]

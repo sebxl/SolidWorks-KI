@@ -34,7 +34,8 @@ from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner, proto
 from swki.cli import SwkiFehler
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung import schleife
-from swki.spec.freigabe import FreigabeFehler, freigabe_eintrag, freigegebene_spec, pruefe_freigabe, spec_sha256
+from swki.spec.freigabe import (FreigabeFehler, freigabe_eintrag, freigegebene_spec, gleicher_bau, pruefe_freigabe,
+                                spec_sha256)
 from swki.spec.laden import SpecFehler, art_der_datei, lade_yaml
 
 ARTEN = ("baugruppe", "aenderung")
@@ -145,12 +146,14 @@ def _veraltet(art: str, spec_pfad: Path, bg: Path, bg_spec: dict, tp: dict, prot
         return f"{name}: Freigabe gilt nicht mehr ({e}) {neu}"
     stand = tp.get("baustand")
     if stand:
-        if stand.get("freigabe_kopie_sha256") != eintrag.get("kopie_sha256"):
-            return f"{name} nach dem Lauf neu freigegeben (Freigabe-Kopie ≠ Stand des Baus) {neu}"
         try:
             heute = freigegebene_spec(spec_pfad) if art == "aenderung" else lade_yaml(spec_pfad)
         except (OSError, SpecFehler) as e:
             return f"{name}: Spec für den Vergleich mit dem Bau unlesbar ({e})"
+        if gleicher_bau(stand, heute):   # nur reine Zeichnungsfelder geändert (Organizer 04.12.2026): Lauf gilt
+            return None
+        if stand.get("freigabe_kopie_sha256") != eintrag.get("kopie_sha256"):
+            return f"{name} nach dem Lauf neu freigegeben (Freigabe-Kopie ≠ Stand des Baus) {neu}"
         if stand.get("spec_sha256") != spec_sha256(heute):
             wo = "Freigabe-Kopie" if art == "aenderung" else "Arbeitsdatei, z. B. Bauweg"
             return f"{name} nach dem Lauf geändert ({wo} ≠ gebaute Spec) {neu}"

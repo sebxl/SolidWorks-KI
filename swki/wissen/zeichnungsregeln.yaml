@@ -100,8 +100,8 @@
   herkunft: projekt
 - id: Z-SAM-5
   pruefung: sammelangaben
-  text: Behandlung und Halbzeug stehen wie in der Spec, soweit dort vorhanden.
-  quelle: "Nutzer 16.11.2026 (Design §2, §4.1)"
+  text: Werkstoff, Behandlung und Halbzeug stehen wie in der Spec, soweit dort vorhanden (Werkstoff aus `werkstoff`, sonst `material`).
+  quelle: "Nutzer 16.11.2026 (Design §2, §4.1); Werkstoff: Plan 2026-12-04 Punkt 7 (Organizer 04.12.2026)"
   beleg: C
   art: hart
   herkunft: projekt

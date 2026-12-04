@@ -46,6 +46,7 @@ def test_feldabbildung_buchse():
         "Wärmebehandlung": "Einsatzhärten", "Härte": "60 ± 2 HRC",
         "Härtetiefe": "CHD 0,8 +0,4",
         "Halbzeug": "Rund EN 10060", "Rohmaß": "Ø55",
+        "Material": "1.7131",   # Werkstoff (Plan 2026-12-04 Punkt 7): `material`, kein `werkstoff`
     }
     assert w["Oberflächengüte"] == SAMMEL_RAUHEIT
 

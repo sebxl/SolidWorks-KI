@@ -600,7 +600,9 @@ def test_schriftfeld_eigenschaft_fehlt_nie_still():
     m = z.schriftfeld_eigenschaften_fehlen(alt, spec)
     namen = {x.split(":")[1].split(" – ")[0].strip() for x in m}
     assert all(x.startswith("SCHRIFTFELD_EIGENSCHAFT_FEHLT: ") for x in m)
-    assert {"Allgemeintoleranz", "Bemerkung", "DateCompleted", "Rohmaß", "Halbzeug"} <= namen and "Benennung" not in namen
+    assert {"Allgemeintoleranz", "Bemerkung", "Rohmaß", "Halbzeug"} <= namen and "Benennung" not in namen
+    # Plan 2026-12-04: Zeichnungsnummer und Ausgabedatum setzt die Zeichnung selbst (ZEICHNUNG_FELDER)
+    assert not {"DateCompleted", "Zeichnungsnummer", "Material"} & namen
 
 
 def test_uebergabe_nennt_formatsatz():

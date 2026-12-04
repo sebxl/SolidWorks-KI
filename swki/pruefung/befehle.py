@@ -252,7 +252,8 @@ def bericht(spec_pfad: Path) -> dict:
         erstes = _lies(lauf_datei(t.baugruppe, alle[0]["lauf"], "protokoll"))
         letzter_bericht = {"maengel": [{"knoten": [], "beschreibung": t.grund}]} if t.grund else None
         letztes_urteil = None
-        namen = (uebergabe_datei(Path(), spec_pfad, aus_baugruppe=True).name, zeichnungsname(spec))
+        namen = (uebergabe_datei(Path(), spec_pfad, aus_baugruppe=True).name,
+                 zeichnungsname(spec, spec_pfad.resolve().parent.name))
         ziel = spec_pfad.parent / f"{spec_pfad.stem}.bericht.md"
     else:
         protokoll = _lies(lauf_datei(spec_pfad, letzter, "protokoll")) if letzter else None

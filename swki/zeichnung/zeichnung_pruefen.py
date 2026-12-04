@@ -85,7 +85,7 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
     ordner = lauf_ordner(r, auftrag, lauf)
     ausgabe = ordner / "zeichnung"
     teil = ordner / (aus_bg.datei if aus_bg else f"{dateiname(spec, auftrag, standard)}.sldprt")
-    zeichnung = ausgabe / f"{zeichnungsname(spec)}.slddrw"
+    zeichnung = ausgabe / f"{zeichnungsname(spec, auftrag)}.slddrw"
     pdf, png = zeichnung.with_suffix(".pdf"), zeichnung.with_suffix(".png")
     uebergabe_pfad = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
     daten = json.loads(uebergabe_pfad.read_text(encoding="utf-8")) if uebergabe_pfad.exists() else None
@@ -118,7 +118,8 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
     if kopf and pdf.exists():
         meldungen.append("PDF_VERWORFEN: das PDF gehört nicht sicher zur geprüften Zeichnung")
     bericht = bewerte(ist, plan, spec, standard, lade_regeln(), pdf if pdf_ok else None, meldungen=meldungen,
-                      meldungen_soll=meldungen_soll, formatsatz=daten.get("formatsatz"))  # Z1.5: wie gezeichnet
+                      meldungen_soll=meldungen_soll, formatsatz=daten.get("formatsatz"),  # Z1.5: wie gezeichnet
+                      auftrag=auftrag)
     if kopf:  # Handänderung, veralteter Plan oder Tabellenstand: nie still „bestanden“, die Prüfungen bleiben sichtbar
         bericht["bestanden"] = False
     bericht.update({"lauf": lauf, "kopf": {"ok": not kopf, "meldungen": kopf}, "ist": ist_zu_dict(ist),

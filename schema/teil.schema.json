@@ -40,6 +40,14 @@
     "zeichnungshinweise": {
       "type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[^\\n]*\\S[^\\n]*$", "maxLength": 120},
       "description": "Fertigungsanforderungen als Hinweistext auf der Zeichnung, je Eintrag eine Zeile, z. B. „Innenkanten R ≤ 1“ (Nutzer 29.11.2026). Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden). Firmen-Schriftfeld: im Feld Bemerkung, wenn alles ohne Verkleinerung hineinpasst, sonst als Notiz über dem Schriftfeld; SW-Standardformat: Zeile im Band der Sammelangaben."
+    },
+    "zeichnungsnummer": {
+      "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "maxLength": 40,
+      "description": "Zeichnungsnummer im Schriftfeld und Dateiname der Zeichnung, z. B. „AP68-KH-R2“ (Plan 2026-12-04 Punkt 6). Ohne das Feld: Eigenschaft Zeichnungsnummer, sonst der Name ohne Auftragspräfix. Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden); ändert das gebaute Teil nicht (die Zeichnung setzt sie selbst)."
+    },
+    "werkstoff": {
+      "type": "string", "pattern": "^[^\\n]*\\S[^\\n]*$", "maxLength": 60,
+      "description": "Werkstoffbezeichnung im Schriftfeld, z. B. „EN AW-6061-T6“, statt des Namens der SolidWorks-Materialdatenbank in `material` (Plan 2026-12-04 Punkt 7). Ohne das Feld: `material`. Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden); ändert das gebaute Teil nicht."
     }
   },
   "$defs": {

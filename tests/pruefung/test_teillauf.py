@@ -303,3 +303,61 @@ def test_baustand_der_fixture_kommt_aus_dem_laderweg_von_swki_bauen(bg):
     geladen = lade_baugruppe(bg.bg).teile
     for datei in ("spannplatte_z.yaml", "deckel.yaml"):
         assert spec_sha256(geladen[datei]) == spec_sha256(lade_yaml(bg.ordner / datei))
+
+
+# --- Reine Zeichnungsfelder ändern die Geometrie nicht (Organizer 04.12.2026, Plan 2026-12-04 Aufgabe B) -------------
+
+ZEICHNUNG = {"zeichnungsnummer": "DK-1", "werkstoff": "S235JR", "zeichnungshinweise": ["Kanten gebrochen"]}
+
+
+def test_nur_zeichnungsfelder_neu_freigegeben_lauf_bleibt_gueltig(bg):
+    """`zeichnungsnummer`, `werkstoff`, `zeichnungshinweise` nach dem Lauf ergänzt und neu freigegeben: das gebaute Teil
+    ist dasselbe – der Lauf gilt weiter (kein TEIL_LAUF_VERALTET, kein Neubau)."""
+    bg.lauf(1)
+    deckel = {**bg.deckel_spec, **ZEICHNUNG}
+    _schreibe_yaml(bg.deckel, deckel)
+    freigeben(bg.deckel, deckel)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.veraltet is None and d.bestanden is True, d.grund
+
+
+def test_zeichnungsfeld_und_parameter_geaendert_bleibt_veraltet(bg):
+    bg.lauf(1)
+    deckel = {**bg.deckel_spec, **ZEICHNUNG, "parameter": {**bg.deckel_spec["parameter"], "H": 16}}
+    _schreibe_yaml(bg.deckel, deckel)
+    freigeben(bg.deckel, deckel)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.bestanden is False and "neu freigegeben" in d.veraltet
+
+
+def test_alter_baustand_ohne_geometrie_summe_zeichnungsfelder_ergaenzt(bg):
+    """Läufe vor dem 04.12.2026 tragen nur `spec_sha256`: gültig, wenn die heutige Spec ohne einige Zeichnungsfelder
+    genau die gebaute ist (Felder nur ergänzt); ein geänderter Parameter bleibt veraltet."""
+    bg.lauf(1)
+    p = json.loads(lauf_datei(bg.bg, 1, "protokoll").read_text(encoding="utf-8"))
+    for t in p["teile"].values():
+        t["baustand"].pop("geometrie_sha256")
+    lauf_datei(bg.bg, 1, "protokoll").write_text(json.dumps(p), encoding="utf-8")
+    deckel = {**bg.deckel_spec, "zeichnungsnummer": "DK-1", "werkstoff": "S235JR"}
+    _schreibe_yaml(bg.deckel, deckel)
+    freigeben(bg.deckel, deckel)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.veraltet is None and d.bestanden is True, d.grund
+    deckel = {**deckel, "parameter": {**deckel["parameter"], "H": 16}}
+    _schreibe_yaml(bg.deckel, deckel)
+    freigeben(bg.deckel, deckel)
+    (d,) = tl.teil_laeufe(bg.deckel)
+    assert d.bestanden is False and "neu freigegeben" in d.veraltet
+
+
+def test_aenderung_nur_zeichnungsfelder_neu_freigegeben(tmp_path, monkeypatch):
+    from swki.spec.laden import lade_yaml
+
+    a = aenderungs_auftrag(tmp_path, monkeypatch)
+    monkeypatch.setattr(tl, "lade_rechner", lambda: a.r)
+    a.lauf(1)
+    teil = {**lade_yaml(a.teil), **ZEICHNUNG}
+    _schreibe_yaml(a.teil, teil)
+    freigeben(a.teil, teil)
+    (t,) = tl.teil_laeufe(a.teil)
+    assert t.veraltet is None and t.bestanden is True, t.grund

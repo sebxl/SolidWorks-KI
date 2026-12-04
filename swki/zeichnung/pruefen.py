@@ -773,14 +773,21 @@ _DATUM = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
 _BLATT = re.compile(r"^\d+\s*/\s*\d+$")
 
 
+def _status_freigegeben(ist: Ist, regeln: list[Regel]) -> list[dict]:
+    """Plan 2026-12-04 Punkt 8: eine Eigenschaft der Zeichnung mit dem Wert „Freigegeben“ (Vorlagenrest
+    „Zeichnungsstatus = Freigegeben“ der Krampe-.slddrt) gibt die Zeichnung vor der Abnahme frei – Mangel Z-SCH-2."""
+    return [_mangel(regeln, "Z-SCH-2", name, f"Eigenschaft {name} = „{wert}“ vor der Abnahme")
+            for name, wert in ist.eigenschaften.items() if normtext(str(wert or "")).casefold() == "freigegeben"]
+
+
 def _schriftfeld_felder(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, tuple]] | None,
-                        satz: fs.Formatsatz, spec: dict | None) -> dict:
+                        satz: fs.Formatsatz, spec: dict | None, auftrag: str = "") -> dict:
     """Pflichtfelder im Firmen-Schriftfeld (krampe): Wert je Feld im PDF (Zelle, ganzer Feldtext). Soll aus der Spec
     (`schriftfeld_soll`: Benennung, Zeichnungsnummer, Konstrukteur), Ausgabedatum als Datum (Baudatum, Eigenschaft
     des Teils), Dokumentart und Eigentümer als Aufdruck, Blatt als Zähler „n/m“. „Genehmigt von“ (Eigenschaft
     `Geprüft von`) bleibt leer (Z-SCH-2). Maßstab wie im Rückfall (Z-SCH-3)."""
     ids = ("Z-SCH-1", "Z-SCH-2", "Z-SCH-3")
-    maengel, ungeprueft = [], []
+    maengel, ungeprueft = _status_freigegeben(ist, regeln), []
     ecke = _ecke(ist.format_)
     if pdf_texte is None or ecke is None:
         ungeprueft.append("kein PDF: Pflichtfelder nicht geprüft" if pdf_texte is None
@@ -796,7 +803,7 @@ def _schriftfeld_felder(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str
                                        f"Pflichtfeld {bezeichnung} nicht auf dem Blatt: {soll} im Feld "
                                        f"„{feld.beschriftung}“ erwartet, {wo}"))
 
-        soll = {e: t for r, e, t in schriftfeld_soll(spec or {}) if r == "Z-SCH-1"}
+        soll = {e: t for r, e, t in schriftfeld_soll(spec or {}, auftrag) if r == "Z-SCH-1"}
         for eigenschaft, bezeichnung in (("Zeichnungsnummer", "Sachnummer"), ("Benennung", "Benennung"),
                                          ("Konstrukteur", "Ersteller")):
             w = normtext(soll.get(eigenschaft) or (KONSTRUKTEUR if eigenschaft == "Konstrukteur" else ""))
@@ -811,6 +818,9 @@ def _schriftfeld_felder(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str
         genehmigt = fs.feldtext(zeilen[satz.feld(fs.KRAMPE_PFLICHT["freigegeben"])])
         if genehmigt:
             maengel.append(_mangel(regeln, "Z-SCH-2", "Freigegeben", f"Feld Genehmigt von ist gefüllt: {genehmigt}"))
+        status = fs.feldtext(zeilen[satz.feld("Status")]) if satz.feld("Status") else ""
+        if status.casefold() == "freigegeben":
+            maengel.append(_mangel(regeln, "Z-SCH-2", "Dokumentenstatus", f"Feld Dokumentenstatus: {status}"))
     massstab = re.sub(r"\s+", "", ist.massstab or "")
     if not massstab:
         maengel.append(_mangel(regeln, "Z-SCH-3", "Maßstab", "Maßstab des Blatts fehlt"))
@@ -839,7 +849,7 @@ def _auf_dem_blatt(werte: list[tuple[str, str, str]], pdf_texte: list[tuple[str,
 
 def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
                        pdf_texte: list[tuple[str, tuple]] | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
-                       spec: dict | None = None) -> dict:
+                       spec: dict | None = None, auftrag: str = "") -> dict:
     """Pflichtfelder (Z-SCH-1), „Freigegeben“ leer (Z-SCH-2), Blattmaßstab aus der Vorzugsreihe (Z-SCH-3). Die Werte
     stehen in `ist.eigenschaften` unter den Namen aus `standard["zeichnung"]["schriftfeld"]`. Eigentümer leer ist nur
     ein Hinweis (`ok` None) bis Z1.5. Blatt (Review 4b, M5): den Blattzähler füllt SolidWorks aus dem Blatt selbst
@@ -850,7 +860,7 @@ def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
     nicht jedes Feld) – sonst Z-SCH-1 „nicht auf dem Blatt“; ohne PDF nicht geprüft (Grund). Formatsatz mit Feldern
     (krampe): `_schriftfeld_felder`."""
     if satz.sammel_in_feldern:
-        return _schriftfeld_felder(ist, regeln, pdf_texte, satz, spec)
+        return _schriftfeld_felder(ist, regeln, pdf_texte, satz, spec, auftrag)
     sf = (standard.get("zeichnung") or {}).get("schriftfeld") or {}
 
     def wert(feld: str) -> str:
@@ -880,6 +890,7 @@ def pruefe_schriftfeld(ist: Ist, standard: dict, regeln: list[Regel],
                                    "steht nicht im Schriftfeld des PDFs)"))
     if wert("freigegeben"):
         maengel.append(_mangel(regeln, "Z-SCH-2", "Freigegeben", f"Feld Freigegeben ist gefüllt: {wert('freigegeben')}"))
+    maengel += [m for m in _status_freigegeben(ist, regeln) if m["merkmal"] != sf.get("freigegeben")]
     massstab = re.sub(r"\s+", "", ist.massstab or "")
     if not massstab:
         maengel.append(_mangel(regeln, "Z-SCH-3", "Maßstab", "Maßstab des Blatts fehlt"))
@@ -966,6 +977,9 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     # (`_regel_der_meldung`); fehlt eine Eigenschaft im Teil (Lauf vor dem 28.11.2026 gebaut), Z-SCH-1 (Auftrag)
     "SCHRIFTFELD_WERT_FEHLT": ("sammelangaben", "Z-SAM-1"), "SCHRIFTFELD_UEBERLAUF": ("sammelangaben", "Z-SAM-1"),
     "SCHRIFTFELD_EIGENSCHAFT_FEHLT": ("schriftfeld", "Z-SCH-1"),
+    # Plan 2026-12-04 Aufgabe B: Feldnotiz der Zeichnungsnummer, des Werkstoffs oder Ausgabedatums nicht auf die
+    # Zeichnung umgehängt – das Feld zeigt dann die Eigenschaft des Teils
+    "SCHRIFTFELD_VERKNUEPFUNG": ("schriftfeld", "Z-SCH-1"),
     # Zeichnungshinweise als Notiz über dem Firmen-Schriftfeld (Nutzer 29.11.2026): fehlt bzw. nicht gesetzt = Mangel der
     # Hinweisregel, außerhalb des Bands ein Lesbarkeitshinweis (wie SAMMELANGABE_UEBERLAUF; die Lage prüft Z-SAM-8 selbst)
     "ZEICHNUNGSHINWEIS_FEHLT": ("sammelangaben", "Z-SAM-8"), "ZEICHNUNGSHINWEIS_NICHT_GESETZT": ("sammelangaben", "Z-SAM-8"),
@@ -1010,6 +1024,10 @@ NUR_BERICHT: dict[str, str] = {
     "FORMAT_ERSATZ": "Z1.5: der Formatsatz hat das gewollte Blattformat nicht, das nächstgrößere ist genommen (Hinweis)",
     "SCHRIFTFELD_EINGEPASST": "Z1.5: Schrift eines Felds verkleinert, damit der Wert ins Feld passt (Protokoll); ob er "
                               "passt, prüft SCHRIFTFELD_UEBERLAUF",
+    "ZEICHNUNGSNUMMER_LANG": "Hinweis an die Spec (Plan 2026-12-04 Punkt 6): `zeichnungsnummer` setzen; die Nummer steht "
+                             "eingepasst im Feld (SCHRIFTFELD_EINGEPASST), ob sie passt, prüft SCHRIFTFELD_UEBERLAUF",
+    "WERKSTOFF_BIBLIOTHEKSNAME": "Hinweis an die Spec (Plan 2026-12-04 Punkt 7): `werkstoff` setzen; das Feld zeigt "
+                                 "`material` wie in der Spec, geprüft unter Z-SAM-5",
     "MASSBEZUG_UNGEPRUEFT": "Protokoll (Plan 2026-12-04 Punkt 1): das Quadermodell kann die Lage zum Ursprung nicht "
                             "entscheiden, der Maßplan bleibt wie bisher; ein Maß ohne sichtbaren Bezug meldet am Blatt "
                             "BEZUG_OHNE_KANTE (Z-ANS-1), eine Maschinenkoordinate beurteilt der Zeichnungsprüfer",
@@ -1135,7 +1153,7 @@ def _nachtragen(p: dict, regeln: list[Regel], neu: list[dict]) -> None:
 
 
 def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list[Regel], pdf: Path | None = None,
-            meldungen=(), meldungen_soll=(), formatsatz: str | None = None) -> dict:
+            meldungen=(), meldungen_soll=(), formatsatz: str | None = None, auftrag: str = "") -> dict:
     """Alle neun Prüfungen und das Gesamturteil. `bestanden`: keine harte Prüfung mit `ok is False`; Hinweise und
     „nicht prüfbar“ (`ok` None) stehen im Bericht, machen aber nie `ok False`. `meldungen_soll` (aus
     `massplan_meldungen(spec, protokoll)`), `meldungen` (Übergabe von `swki zeichnen`, Kopfprüfung) und die Meldungen
@@ -1157,7 +1175,8 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
     pruefungen = {p["id"]: p for p in (
         pruefe_vollstaendig(ist, plan, regeln), pruefe_ueberbestimmt(ist, regeln),
         pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
-        pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec), pruefe_ansichten(ist, regeln, pdf_texte),
+        pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec, auftrag),
+        pruefe_ansichten(ist, regeln, pdf_texte),
         pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln, spec),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))

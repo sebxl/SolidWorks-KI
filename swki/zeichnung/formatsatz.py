@@ -33,6 +33,7 @@ class Formatsatz:
     logo: tuple[float, float, float, float] | None = None   # belegt, relativ wie die Felder
     felder: tuple[Feld, ...] = ()
     formate: tuple[str, ...] | None = None   # vorhandene Blattformate (aus config/rechner.yaml); None: alle
+    vorlagenreste: tuple[str, ...] = ()      # Zeichnungseigenschaften aus der .slddrt, die `swki zeichnen` entfernt
 
     @property
     def sammel_in_feldern(self) -> bool:
@@ -73,7 +74,18 @@ KRAMPE = Formatsatz("krampe", (180, 63), logo=(-51, 63, 0, 86), felder=(
     Feld("DateCompleted", "Ausgabedatum", (-52, 0, -24, 9)),
     Feld(None, "Spr.", (-24, 0, -16, 9), fest="de"),
     Feld(None, "Blatt", (-16, 0, 0, 9)),
-))
+),
+    # Sonde 04.12.2026: `SetupSheet5` mit der .slddrt bringt Eigenschaften der Nutzerzeichnung (Auspresscheibe) mit –
+    # „Zeichnungsstatus = Freigegeben“ (Plan 2026-12-04 Punkt 8, Z-SCH-2), dazu Werte eines Messers. Entfernt werden die,
+    # die zu keiner swki-Zeichnung passen; Firmenname und Abteilung bleiben, Material und Description überschreibt
+    # `zeichnen._eigenschaften`.
+    vorlagenreste=("Zeichnungsstatus", "Brennfläche", "Kunde", "Punch-ID", "Auslenktyp"))
+
+
+def zeichnungs_link(eigenschaft: str) -> str:
+    """Verknüpfung einer Feldnotiz, die eine Eigenschaft der Zeichnung zeigt (statt `$PRPSHEET`, Eigenschaft des
+    Teils; Sonde 04.12.2026: bleibt nach dem Wiederöffnen)."""
+    return f'$PRP:"{eigenschaft}"'
 
 SAETZE: dict[str, Formatsatz] = {"sw": SW_STANDARD, "krampe": KRAMPE}
 
