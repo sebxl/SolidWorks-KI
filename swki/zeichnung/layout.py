@@ -91,9 +91,13 @@ def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, s
             rechts, unten = max(z["seite"][0], ecke[0]), max(z["drauf"][1], ecke[1])
             breite = z["seite_rechts"][0] + spalte + rechts + daneben[0]
             hoehe = z["unter"][1] + reihe + unten
-            for x0, y0, x1, y1 in freiflaechen(format_, sammel_mm, satz):
-                if breite > x1 - x0 or hoehe > y1 - y0:
-                    continue
+            # Plan 2026-12-04 Punkt 5: unter den passenden Freiflächen die mit dem meisten Spielraum (kleinerer der
+            # beiden Überstände); Live 04.12. (UrsprungZ 1:1): in der ersten passenden Fläche blieben 11 mm, die
+            # oberste Maßreihe über der Hauptansicht lag außerhalb des Rahmens
+            passend = [(min(x1 - x0 - breite, y1 - y0 - hoehe), -i, (x0, y0, x1, y1))
+                       for i, (x0, y0, x1, y1) in enumerate(freiflaechen(format_, sammel_mm, satz))
+                       if breite <= x1 - x0 and hoehe <= y1 - y0]
+            for _, _, (x0, y0, x1, y1) in sorted(passend, reverse=True)[:1]:
                 links = x0 + (x1 - x0 - breite) / 2
                 oben = y1 - (y1 - y0 - hoehe) / 2
                 mx = links + z["seite_rechts"][0] + spalte / 2
