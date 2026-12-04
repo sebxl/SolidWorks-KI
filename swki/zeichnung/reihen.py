@@ -31,6 +31,7 @@ class LinMass:
     bis: float
     lage: float          # heutige Lage der Maßlinie quer zur Messrichtung (bestimmt die Seite)
     text: float          # Länge der Zahl entlang der Maßlinie
+    fuss: tuple[float, float] | None = None  # Anfang beider Hilfslinien quer zur Messrichtung (am Teil); None: unbekannt
 
 
 def seite(m: LinMass, umriss) -> str:

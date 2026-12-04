@@ -57,6 +57,7 @@ from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
+from swki.zeichnung import seiten as seitenwahl
 from swki.zeichnung.layout import anordnen_mit_umriss, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
@@ -855,6 +856,20 @@ def _dreizeilig(text: str) -> str | None:
     return ZEILENUMBRUCH.join([zeilen[0][:i], zeilen[0][i + 3:]] + zeilen[1:])
 
 
+def huellring_stoesst(zeilen: tuple[str, ...]) -> bool:
+    """Reicht der Ring des Hüllsymbols (im PDF ein alleinstehendes „E“) in die Zeile darüber oder darunter? Live
+    04.12.2026 (Kamerasäule): der Ring ist größer als die Zeilenhöhe; in „2 × Ø4 H7 Ⓔ – 9 tief“ / „Fase 0,5 × 45°“ lag
+    er auf „45°“. Maß ist die Zeichenzahl: Die Nachbarzeile stößt an, wenn sie bis unter das E reicht (linksbündig)."""
+    for i, z in enumerate(zeilen):
+        woerter = z.split(" ")
+        if "E" not in woerter:
+            continue
+        stelle = len(" ".join(woerter[:woerter.index("E")]))
+        if any(0 <= j < len(zeilen) and len(zeilen[j].rstrip()) > stelle for j in (i - 1, i + 1)):
+            return True
+    return False
+
+
 def _notiztext(text: str) -> tuple[str, tuple[str, ...]]:
     """Text für `InsertNote` und die Zeilen, wie das PDF sie zeigt. Live 27.11.: Das Unicode-Zeichen „Ⓔ“ lässt auch
     einen Hinweis verschwinden; das Symbol `<MOD-EP>` erscheint als umkreistes E, pymupdf liest „E“."""
@@ -1001,7 +1016,9 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
     texte_gelegt: list[tuple] = []
     for h in hinweise:
         nah = masslinien + list(nah_texte) + texte_gelegt
-        formen = range(len(h.varianten)) if h.varianten else [h.variante]
+        # Live 04.12.2026: eine Form, deren Hüllring in die Nachbarzeile reicht, kreuzt an jeder Lage – nur ohne Wahl
+        formen = ([i for i, (_, z) in enumerate(h.varianten) if not huellring_stoesst(z)]
+                  or list(range(len(h.varianten)))) if h.varianten else [h.variante]
         beste = None
         if h.fixiert is not None:  # beste Runde wiederherstellen
             beste = (None, h.fixiert[0], h.fixiert[1], h.fixiert[2])
@@ -1291,6 +1308,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         for rolle, v in views.items():
             if not ordne_masse_an(drw, v):
                 meldungen.append(f"MASSE_NICHT_ANGEORDNET: {rolle}")
+        # Nutzer 04.12.2026: vor Mittellinien und Angaben (Blatt-mm), damit nichts Gesetztes veraltet
+        meldungen += _abstaende_anpassen(views, fest, format_, satz, {"haupt", "einzelheit", bereich.get("eltern")})
         mittel, m_meld, umhaengen, langloecher = _mittellinien(drw, mu, views, plan)
         meldungen += m_meld
         notizen: list[_Hinweis] = []  # Bohrungsangaben (Name `hinweise` ist die Ansichtswahl-Funktion)
@@ -1355,7 +1374,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         meldungen += _lesbar_anlegen(drw, ext, views, pdf, format_, fest, nach_reihen,
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
-                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz)
+                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz,
+                                     koerper=_koerper_je_ansicht(mu, views, fest))
         meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz, auftrag) + _hinweise_im_pdf(pdf, notiz, band)
                                      if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
@@ -1621,10 +1641,10 @@ def _lineare_masse(view) -> list[tuple[object, LinMass, float]]:
         tx, ty = (v * 1000 for v in list(daten.GetTextPositionAtIndex(0))[:2])
         waagrecht = abs(h1[7] - h1[4]) < abs(h1[8] - h1[5])  # Hilfslinie senkrecht → Maßlinie waagrecht
         if waagrecht:
-            m = LinMass(i, "h", h1[4] * 1000, h2[4] * 1000, ty, 2 * abs(ax - tx))
+            m = LinMass(i, "h", h1[4] * 1000, h2[4] * 1000, ty, 2 * abs(ax - tx), (h1[5] * 1000, h2[5] * 1000))
             aus.append((ann, m, ay - ty))
         else:
-            m = LinMass(i, "v", h1[5] * 1000, h2[5] * 1000, tx, 2 * abs(ay - ty))
+            m = LinMass(i, "v", h1[5] * 1000, h2[5] * 1000, tx, 2 * abs(ay - ty), (h1[4] * 1000, h2[4] * 1000))
             aus.append((ann, m, ax - tx))
     return aus
 
@@ -1672,13 +1692,17 @@ def _auf_seite(m: LinMass, umriss: tuple, ziel: str) -> LinMass:
     return replace(m, lage=hi + 1.0 if ziel == "+" else lo - 1.0)
 
 
-def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, gewechselt: dict) -> list:
+def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, gewechselt: dict,
+                      vorwahl: dict | None = None) -> list:
     """Maße aus `_lineare_masse` mit Seitenwechsel (`gewechselt`: (Rolle, Name) → Zielseite; None = beim ersten Mal
     die Gegenseite der heutigen Lage festhalten). Die Zielseite bleibt über die Runden (Live 04.12.: relativ zur
-    heutigen Lage pendelte das Maß jede Runde zwischen den Seiten)."""
+    heutigen Lage pendelte das Maß jede Runde zwischen den Seiten). `vorwahl` (Nutzer 04.12.2026, `seiten.vorwahl`):
+    (Rolle, Name) → Seite weg von der Nachbaransicht; ein Seitenwechsel aus `gewechselt` geht ihr vor."""
     aus = []
     for ann, m, versatz in masse:
         k = (rolle, namen[m.schluessel])
+        if vorwahl and k in vorwahl:
+            m = _auf_seite(m, umriss, vorwahl[k])
         if k in gewechselt:
             if gewechselt[k] is None:
                 gewechselt[k] = "+" if seite(m, umriss) == "-" else "-"
@@ -1687,8 +1711,8 @@ def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, 
     return aus
 
 
-def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None,
-                    gewechselt: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
+def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewechselt: dict | None = None,
+                    vorwahl: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
     Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
@@ -1696,9 +1720,10 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None,
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
-        if gewechselt:
+        if gewechselt or vorwahl:
             namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
-            masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt)
+            masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
+                                      vorwahl)
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         lage = reihen([m for _, m, _ in masse], umriss, eigen)
         for ann, m, versatz in masse:
@@ -1715,11 +1740,65 @@ def _rand(fest: dict | None, rolle: str):
     return (r[0] - 6, r[1] - 6, r[2] + 6, r[3] + 6) if r else None
 
 
+def _umrisse(views: dict, fest: dict | None) -> dict[str, tuple]:
+    return {r: _rand(fest, r) or _umriss_mm(v) for r, v in views.items()}
+
+
+def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[tuple, bool]]:
+    return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
+
+
+def _vorwahl(views: dict, fest: dict | None, feld: tuple, sperren: list[tuple]) -> dict[tuple[str, str], str]:
+    """Nutzer 04.12.2026 (Kamerasäule): Seite je Maß weg von der Nachbaransicht (`seiten.vorwahl`), Schlüssel (Rolle,
+    Name) wie `gewechselt`."""
+    umrisse, aus = _umrisse(views, fest), {}
+    for rolle, v in views.items():
+        namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+        masse = [m for _, m, _ in _lineare_masse(v)]
+        for k, s in seitenwahl.vorwahl(masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren), feld).items():
+            aus[(rolle, namen[k])] = s
+    return aus
+
+
+def _abstaende_anpassen(views: dict, fest: dict | None, format_: str, satz: fs.Formatsatz,
+                        fix: set[str]) -> list[str]:
+    """Nutzer 04.12.2026: reicht die Lücke zwischen Haupt- und Nachbaransicht für die Maße beider nicht, rückt die
+    Nachbaransicht weg (`seiten.abstaende`), bevor Mittellinien, Angaben und Reihen auf dem Blatt liegen. Hauptansicht,
+    Einzelheit und ihre Elternansicht (`fix`) bleiben."""
+    masse = {r: [m for _, m, _ in _lineare_masse(v)] for r, v in views.items()}
+    schiebe, meldungen = seitenwahl.abstaende(_umrisse(views, fest), masse, fix, zeichenfeld(format_),
+                                          belegt(format_, satz))
+    for rolle, (dx, dy) in schiebe.items():
+        px, py = (c * 1000 for c in list(_ruf(views[rolle], "Position"))[:2])
+        _setze_lage(views[rolle], (px + dx, py + dy))
+    return meldungen
+
+
+def _koerper_je_ansicht(mu, views: dict, fest: dict | None) -> dict[str, tuple | None]:
+    """Rechteck der sichtbaren Kanten je Ansicht (Einzelheit: ihr Rahmen) für `seiten.hilfslinien_fremd`."""
+    aus = {}
+    for rolle, v in views.items():
+        if rolle == "einzelheit":
+            aus[rolle] = (fest or {}).get("einzelheit")
+            continue
+        strecken = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
+        aus[rolle] = _koerper(strecken) if strecken else None
+    return aus
+
+
+def hilfslinien_meldungen(views: dict, koerper: dict) -> list[str]:
+    """LESBARKEIT (Z-LES-1) je Maß, dessen Hilfslinie in eine fremde Ansicht reicht (wie die Zeichnungsprüfung)."""
+    masse = [(rolle, name, linien) for (rolle, name), linien in _hilfslinien_je_mass(views).items()]
+    return [f"LESBARKEIT: hilfslinie_in_fremder_ansicht „{name}“ ({rolle}) reicht in {fremd}"
+            for rolle, name, fremd in seitenwahl.hilfslinien_fremd(masse, koerper)]
+
+
 def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict | None = None,
                     nach_reihen: Callable[[], None] | None = None,
                     kennbuchstabe: tuple[str, Callable[[], bool]] | None = None, runden: int = 3,
                     hinweise: list | None = None, band: tuple | None = None,
-                    fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[str]:
+                    fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
+                    koerper: dict | None = None) -> list[str]:
     """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
@@ -1730,7 +1809,9 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     zählen nicht für den Kennbuchstaben („A“, „B“ gibt es als Bezug und als Kennbuchstabe). `band`: Sammelangaben, für
     Maßzahlen und Hinweise gesperrt wie das Schriftfeld. Endet die letzte Runde mit mehr Befunden als die beste, wird
     die beste wiederhergestellt (Reihenabstände und `fixiert` je Hinweis/Anmerkung, Review Task 5 I1). Was bleibt,
-    wird gemeldet."""
+    wird gemeldet. Nutzer 04.12.2026: die Seite je Maß wählt vorab `_vorwahl` (weg von der Nachbaransicht); ein
+    Reihenabstand nach außen unterbleibt, wo die Reihen dann an eine andere Ansicht, das Zeichenfeld oder das Schriftfeld
+    stießen. Mit `koerper` (Rechteck je Ansicht): Hilfslinien in einer fremden Ansicht als LESBARKEIT."""
     try:
         import pymupdf  # noqa: F401
     except ImportError:
@@ -1741,9 +1822,11 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     gewechselt: dict[tuple, str | None] = {}  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
+    vorwahl = _vorwahl(views, fest, zeichenfeld(format_), sperren)
+    umrisse = _umrisse(views, fest)
 
     def anlegen_und_pruefen():
-        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt)
+        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
         _ruf(drw, "EditRebuild3")
@@ -1799,6 +1882,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
                 seiten.add(nah[0])
         if runde >= runden:
             seiten = set()
+        seiten = {s for s in seiten if _rueckt_frei(s, platz, umrisse, sperren, zeichenfeld(format_))}
         if not seiten and not umgesetzt:
             break
         for s in seiten:
@@ -1814,7 +1898,24 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         for h, _ in beste[2]:
             h.fixiert = None
     return [f"LESBARKEIT: {b.art} „{b.text}“{' / „' + b.anderes + '“' if b.anderes else ''} bei "
-            f"({b.rechteck_mm[0]:.0f}, {b.rechteck_mm[1]:.0f}) mm" for b in befunde]
+            f"({b.rechteck_mm[0]:.0f}, {b.rechteck_mm[1]:.0f}) mm" for b in befunde] + (
+        hilfslinien_meldungen(views, koerper) if koerper else [])
+
+
+def _rueckt_frei(s: tuple, platz: list, umrisse: dict, sperren: list[tuple], feld: tuple) -> bool:
+    """Darf die Ansichtsseite `s` (Rolle, Richtung, Seite) einen Reihenabstand nach außen rücken? Nur wenn ihre Reihen
+    danach (samt Zahl) noch vor der nächsten Ansicht, dem Zeichenfeld oder dem Schriftfeld enden (Live 04.12.,
+    Kamerasäule: zwei Runden schoben die senkrechten Maße der Hauptansicht 16 mm weiter in die Seitenansicht)."""
+    rolle, richtung, seite_ = s
+    umriss = umrisse.get(rolle)
+    if umriss is None:
+        return True
+    q = 0 if richtung == "v" else 1
+    kante = umriss[q + 2] if seite_ == "+" else umriss[q]
+    lagen = [xy[q] for k, xy, _ in platz if k == s]
+    tiefe = max((abs(c - kante) for c in lagen), default=0.0) + seitenwahl.ZAHL_MM + ABSTAND_MM
+    frei, _ = seitenwahl.platz(umriss, richtung, seite_, _hindernisse(umrisse, rolle, sperren), feld)
+    return tiefe <= frei
 
 
 def _loesche_ansicht(drw, view) -> bool:

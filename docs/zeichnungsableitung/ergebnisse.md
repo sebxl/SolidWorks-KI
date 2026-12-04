@@ -385,7 +385,7 @@ Meldungscode → Regel (`MELDUNG_REGEL` in `pruefen.py`):
 | `SAMMELANGABE_FEHLT`, `SAMMELANGABEN_NICHT_GESETZT` | Z-SAM-1 (Zeile der Sammelrauheit: Z-SAM-7) |
 | `EINZELHEIT_BUCHSTABE`, `SCHNITT_BUCHSTABE` | Z-ANS-2 |
 | `BEZUG_OHNE_KANTE`, `MITTELLINIE_NICHT_GEZEICHNET` | Z-ANS-1 |
-| `ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`, `ANGABE_ZU_NAH`, `ANSATZ_NICHT_FREI`, `LESBARKEIT`, `LESBARKEIT_UNGEPRUEFT`, `SCHRAFFUR_UNGELESEN`, `ANMERKUNG_NICHT_UMGEHAENGT`, `MASSE_NICHT_ANGEORDNET`, `HILFSLINIE_NICHT_MITTELLINIE`, `SAMMELANGABE_UEBERLAUF` | Z-LES-1 (Hinweis); Überlauf der Sammelrauheit: Z-SAM-7 |
+| `ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`, `ANGABE_ZU_NAH`, `ANSATZ_NICHT_FREI`, `LESBARKEIT`, `LESBARKEIT_UNGEPRUEFT`, `SCHRAFFUR_UNGELESEN`, `ANMERKUNG_NICHT_UMGEHAENGT`, `MASSE_NICHT_ANGEORDNET`, `HILFSLINIE_NICHT_MITTELLINIE`, `SAMMELANGABE_UEBERLAUF`, `ANSICHTEN_ENG` (seit 04.12.2026) | Z-LES-1 (Hinweis); Überlauf der Sammelrauheit: Z-SAM-7 |
 | `FUNKTION_UNBESTAETIGT`, `LAUF_NICHT_BESTANDEN`, `ANSICHT_DICHT`/`_VOLL`, `EINZELHEIT*` (Ansichtswahl), `ANSICHT_GERATEN`, `ANSICHT_NICHT_GELOESCHT`, `SCHNITT_NICHT_*`, `RUECKLESEN_NICHT_GESCHLOSSEN`, `ZEICHNUNG_GEAENDERT`, `ZEICHNUNG_PLAN_VERALTET`, `PDF_VERWORFEN` | nur Bericht, mit Begründung (`NUR_BERICHT`); Kopfmeldungen setzen bestanden False |
 
 Live 28.11.2026 (frisches SolidWorks 2025): `swki zeichnung pruefen <spec> --lauf 1` auf den Läufen der Stufe 4
@@ -969,8 +969,8 @@ ohne Freigabe über einen Treiber gezeichnet, nur zur Ansicht):
 
 Offen (Stand nach der Nachbesserung unten):
 - ~~Lagemaß zur Langlochmitte ohne Kante~~, ~~Tiefenmaße im Frässchnitt~~, ~~„SCHNITT A-A“ von Hilfslinien gekreuzt~~:
-  erledigt (Nachbesserung A). Kamerasäule: „200,00“ in der Lücke zwischen Haupt- und Seitenansicht gekreuzt (Hinweis
-  Z-LES-1, unverändert).
+  erledigt (Nachbesserung A). ~~Kamerasäule: „200,00“ in der Lücke zwischen Haupt- und Seitenansicht gekreuzt (Hinweis
+  Z-LES-1)~~: erledigt (Abschnitt „Maße außen an der eigenen Ansicht“, 04.12.2026).
 - Vergrößerung (2:1) gibt es nur auf A4; der Krampe-Satz hat kein A4, kleine Teile kommen deshalb höchstens auf 1:1.
 
 ### Nachbesserung A (04.12.2026): Kamerahalter maschinell bestanden
@@ -1145,6 +1145,81 @@ Grenzen und Abweichungen:
 - Der Dateiname folgt der Nummer: Alte Zeichnungen unter dem langen Namen bleiben in den Lauf-Ordnern liegen; für
   lauf-6 der Prüfstation findet `zeichnung pruefen` erst nach dem neuen Zeichnen eine Zeichnung zur neuen Nummer.
 - Der echte zweite Zeichnungslauf (Aufgabe C) braucht die Freigabe der neuen Felder durch den Nutzer.
+
+## Maße außen an der eigenen Ansicht (Nutzer 04.12.2026, Kamerasäule AP68-KS-R2)
+
+Befund des Nutzers an der Vorschau `Z1-URSPRUNG-PRUEFSTATION/lauf-1/zeichnung/AP68-KS-R2.png` (A3 1:2): Haupt- und
+Seitenansicht stehen als schmale Streifen nebeneinander. Die Maße der Hauptansicht (210, 200, 55, 15 ±0,02, 12,5, 5)
+standen in der Lücke zur Seitenansicht. Ihre Hilfslinien liefen bis in die Seitenansicht und verbanden oben und unten
+beide Ansichten zu einem Rechteck, das sich als ein etwa 87 mm breites Teil lesen ließ. Dazu kam Z-LES-1 an „200,00“.
+
+**Ursache** (Diagnose am Live-Stand, `IDisplayData` je Maß vor und nach der Reihenanlage):
+- Die Reihenanlage behielt die Seite, die SolidWorks gewählt hatte (`reihen.seite`), und kannte die Nachbaransicht
+  nicht. Alle sechs senkrechten Maße der Hauptansicht lagen links, also in der 50-mm-Lücke.
+- Zwei Lesbarkeitsrunden rückten die Reihen um weitere 16 mm nach außen. Die 210 stand danach innerhalb der
+  Seitenansicht (Maßlinie bei x 89,3, Seitenansicht 81,8–94,3).
+- Die 162,9 der Seitenansicht stand rechts, also ebenfalls in der Lücke. Sie lag auf derselben Linie wie die 55 der
+  Hauptansicht (beide x 105,2).
+
+Was jetzt gilt (`swki/zeichnung/seiten.py`):
+- **Seitenwahl** (`vorwahl`): Zeigt genau eine Seite einer Ansicht zu einer Nachbaransicht, kommen die Maße dieser
+  Richtung auf die andere Seite. Voraussetzung: Dort ist Platz für die Reihen samt Zahl, bis zur nächsten Ansicht, zum
+  Zeichenfeld oder zum Schriftfeld (`platz`, `tiefen`). Kurze Spannen kommen zuerst, und nur so viele, wie hinpassen.
+  Zeigen beide oder keine Seite zu einer Nachbaransicht, bleibt die Seite von SolidWorks.
+- **Bedingung, Abweichung vom Wortlaut:** Ein Maß wechselt nur, wenn seine Hilfslinien dadurch höchstens `UMWEG_MM` =
+  30 mm länger werden. Grund: DIN 406-11 verlangt kurze Hilfslinien und das Maß nahe am Formelement. Bei der Säule
+  messen 6,2 / 18,2 / 12 Bohrungen am unteren Ende. Oben wären ihre Hilfslinien über 100 mm durch das Teil gelaufen.
+  Sie bleiben unten zwischen Haupt- und Draufsicht. Dort reicht die Lücke, und die Draufsicht bemaßt nicht dorthin.
+  **Nutzer entscheidet**, ob das so bleiben soll.
+- Die Fußpunkte der Hilfslinien liefert `IDisplayData` (`LinMass.fuss`).
+- `_lesbar_anlegen` wählt die Seiten einmal vorab (`_vorwahl`). Ein Seitenwechsel aus Nachbesserung A (Hilfslinie
+  durch „SCHNITT A-A“) geht der Vorwahl vor.
+- Ein Reihenabstand nach außen (Befund an einer Maßzahl) unterbleibt, wenn die Reihen danach an eine andere Ansicht,
+  das Zeichenfeld oder das Schriftfeld stießen (`_rueckt_frei`).
+- **Abstand der Ansichten** (`abstaende`, `_abstaende_anpassen`): Bleiben Maße beider Ansichten in ihrer gemeinsamen
+  Lücke und reicht sie samt 4 mm nicht, rückt die Nachbaransicht entlang ihrer Flucht vom Anker weg. Das geschieht
+  nach dem Anordnen der Maße und vor Mittellinien, Angaben und Reihen, damit nichts Gesetztes veraltet. Die
+  Hauptansicht, die Einzelheit und ihre Elternansicht rücken nie. Gerückt wird nur so weit, wie vor der abgewandten
+  Seite Platz für die Ansicht samt ihren Maßen bleibt; sonst `ANSICHTEN_ENG` (Z-LES-1).
+- **Prüfung** (Z-LES-1, `pruefen.hilfslinien_in_fremder_ansicht`, `seiten.hilfslinien_fremd`): Der Rückleser liest je
+  Ansicht den Körper (Rechteck der sichtbaren Kanten, `rueckleser.koerper`, `IstAnsicht.koerper`) und je lineares Maß
+  beide Hilfslinien (`IstMass.hilfslinien`). Reicht eine Hilfslinie in den Körper einer anderen Ansicht samt 3 mm
+  (`FREMD_RAND_MM`), ist das ein Hinweis Z-LES-1 („hilfslinie_in_fremder_ansicht“). `swki zeichnen` meldet dasselbe
+  als `LESBARKEIT` (an den Live-Tests ein Fehler).
+- **Hüllring** (Live-Befund beim Nachfahren): Die Angabe der Passbohrung stand jetzt links der Hauptansicht. Dort war
+  die zweizeilige Form „2 × Ø4 H7 Ⓔ – 9 tief / Fase 0,5 × 45°“ frei. Der Ring um das E ist aber höher als die Zeile
+  und lag auf „45°“ (LESBARKEIT „Fase 0,5 × 45°“). Das passiert an jeder Lage. Eine Textform, deren Hüllring in die
+  Nachbarzeile reicht (`huellring_stoesst`, nach Zeichenzahl), wird nur noch gewählt, wenn es keine andere gibt; hier
+  gilt dann die dreizeilige Form.
+
+Ältere Prüfberichte ohne die neuen Felder lesen sich weiter (Defaults None, keine Prüfung).
+
+Belege ohne SolidWorks: `tests/zeichnung/test_seiten.py` (Werte des Live-Stands der Säule),
+`test_pruefen_hilfslinien.py`, `test_zeichnen_ohne_sw.py` (Vorwahl gegen Seitenwechsel, Hüllring). Die neue Prüfung
+meldet am alten Blatt der Säule genau 210 (D1@f1) und 200 (D2@f5) „reicht in Zeichenansicht3“.
+
+**Live 04.12.2026** (frisches SolidWorks 2025, vor jedem Lauf ohne fremde Dokumente):
+- **Kamerasäule** `AP68-KS-R2` (Kopie über den Scratch-Treiber, A3 1:2): `zeichnung pruefen` bestanden ohne Mängel und
+  ohne Z-LES-1. Vorher gab es zwei Hinweise an „200,00“.
+  - 210, 200, 55, 15 ±0,02, 12,5 und 5 stehen rechts der Hauptansicht, außen; 162,9 steht links der Seitenansicht.
+  - Zwischen den beiden Ansichten stehen keine Maße mehr. Keine Hilfslinie reicht in eine andere Ansicht.
+  - Die Bohrungsangaben der Hauptansicht stehen jetzt links, in der Lücke. Sie sind frei und kreuzen nichts.
+  - Die Angabe der Passbohrung ist dreizeilig.
+- **Kamerahalter** `AP68-KH-R2` (A3 1:1): bestanden ohne Mängel und ohne Hinweise. Einzige Änderung: „44,14 ±0,10“
+  steht links der Seitenansicht statt in der Lücke zur Hauptansicht.
+- Teil-SHA-256 beider Teile nach dem Zeichnen unverändert (1595e2d8…, af4da55a…).
+- `test_live_zeichnen.py` und `test_live_zeichnung_pruefen.py`: 19/19 wie vorher. Ohne SolidWorks 4679 grün;
+  `swki api pruefe-code` ohne Befund (keine neuen API-Aufrufe, `IView.Position` wie bisher).
+
+Grenzen:
+- **Rücken der Nachbaransicht** ist nur per Unit-Test belegt; live gab es keinen Fall. Bei Säule und Halter reichte die
+  Lücke nach der Seitenwahl. Ein Grenzfall beim Halter: Die Schätzung der Tiefen dort kam auf keine Verschiebung,
+  obwohl die Schätzung nach den Endlagen 1,2 mm verlangt hätte. Am Blatt liegen die Zahlen 8 mm auseinander.
+- Die Lücke wird nur zwischen der Hauptansicht und ihren direkten Nachbarn betrachtet.
+- `huellring_stoesst` schätzt nach Zeichenzahl, nicht nach der Schriftbreite.
+- Die Einzelheit hat im Rückleser keinen Körper (ihre Kanten sind die ganzen Modellkanten). Hilfslinien in eine
+  Einzelheit prüft deshalb nur `swki zeichnen` (Rahmen aus dem Layout).
+- Angaben (Bohrungsangaben) dürfen weiter in einer Lücke stehen. Die Regel gilt für Maße.
 
 ## Offen für Z1.3/Z1.4
 

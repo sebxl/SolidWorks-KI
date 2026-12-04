@@ -24,6 +24,9 @@ class IstMass:
     richtung: str | None  # "h" | "v", nur bei laenge
     punkte: tuple[tuple[float, float], tuple[float, float]] | None  # zwei Bezugspunkte
     verdeckt: bool | None  # None: nicht ermittelbar
+    # beide Hilfslinien ((Anfang), (Ende)) in Blatt-mm, nur bei linearen Maßen; None: nicht gelesen (Prüfberichte vor dem
+    # 04.12.2026). Z-LES-1: Hilfslinie in einer fremden Ansicht (`seiten.hilfslinien_fremd`)
+    hilfslinien: tuple[tuple[tuple[float, float], tuple[float, float]], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,8 @@ class IstAnsicht:
     art: str  # ansicht | schnitt | einzelheit
     massstab: str
     beschriftung: str | None
+    koerper: tuple[float, float, float, float] | None = None  # Rechteck der sichtbaren Kanten in Blatt-mm; None: nicht
+    #                                                            gelesen (Einzelheit, Prüfberichte vor dem 04.12.2026)
 
 
 @dataclass(frozen=True)
@@ -68,15 +73,17 @@ def ist_zu_dict(ist: Ist) -> dict:
 
 
 def _mass(d: dict) -> IstMass:
-    punkte = d["punkte"]
+    punkte, linien = d["punkte"], d.get("hilfslinien")
     return IstMass(**{**d, "toleranz": IstToleranz(**d["toleranz"]),
-                      "punkte": None if punkte is None else tuple(tuple(p) for p in punkte)})
+                      "punkte": None if punkte is None else tuple(tuple(p) for p in punkte),
+                      "hilfslinien": None if linien is None else tuple(tuple(tuple(p) for p in s) for s in linien)})
 
 
 def ist_aus_dict(d: dict) -> Ist:
     return Ist(
         format_=d["format_"], massstab=d["massstab"],
-        ansichten=tuple(IstAnsicht(**a) for a in d["ansichten"]),
+        ansichten=tuple(IstAnsicht(**{**a, "koerper": tuple(a["koerper"]) if a.get("koerper") is not None else None})
+                        for a in d["ansichten"]),
         masse=tuple(_mass(m) for m in d["masse"]),
         angaben=tuple(IstAngabe(**{**a, "bezug": tuple(a["bezug"]), "features": tuple(a.get("features") or ()),
                                    "lage": tuple(a["lage"]) if a.get("lage") is not None else None})

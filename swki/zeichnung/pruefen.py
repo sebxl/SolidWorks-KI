@@ -13,6 +13,7 @@ from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, schriftfeld, zeichenfeld
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
+from swki.zeichnung.seiten import hilfslinien_fremd
 from swki.zeichnung.massplan import Mass, kantenmass
 from swki.zeichnung.regeln import Regel, regel
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweise_pruefen, sammel_zeilenzahl, sammelband
@@ -921,23 +922,39 @@ def rahmen_texte(ist: Ist) -> tuple[str, ...]:
     return tuple(aus)
 
 
+def hilfslinien_in_fremder_ansicht(ist: Ist, regeln: list[Regel]) -> list[dict]:
+    """Z-LES-1 (Nutzer 04.12.2026, Kamerasäule: Hilfslinien der Hauptansicht liefen quer durch die Lücke bis in die
+    Seitenansicht und verbanden beide zu einem Rechteck): je Maß, dessen Hilfslinie in den Körper einer anderen Ansicht
+    reicht (`seiten.hilfslinien_fremd`). Ansichten ohne gelesenen Körper (Einzelheit, ältere Prüfberichte) zählen
+    nicht."""
+    koerper = {a.name: a.koerper for a in ist.ansichten}
+    masse = [(m.ansicht, m.name, m.hilfslinien) for m in ist.masse if m.hilfslinien]
+    return [_mangel(regeln, "Z-LES-1", "hilfslinie_in_fremder_ansicht",
+                    f"hilfslinie_in_fremder_ansicht: {name} ({ansicht}) reicht in {fremd}")
+            for ansicht, name, fremd in hilfslinien_fremd(masse, koerper)]
+
+
 def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
-                      satz: fs.Formatsatz = fs.SW_STANDARD) -> dict:
+                      satz: fs.Formatsatz = fs.SW_STANDARD, ist: Ist | None = None) -> dict:
     """Z-LES-1 (Hinweis): Befunde der PDF-Prüfung stehen in `maengel`, `ok` ist dann None. Ohne PDF, mit unbekanntem
     Format oder ohne pymupdf ist die Lesbarkeit nicht geprüft (`ok` None, mit Grund). `rahmen_texte` (Task 4b): Texte
     der Toleranzrahmen; ihre Zeilen im PDF gehen als gelegte Rahmen an `pruefe_pdf` (`rahmen=`), sonst gälte jede
-    Zelltrennlinie als Linie durch den Text."""
+    Zelltrennlinie als Linie durch den Text. Mit `ist`: auch Hilfslinien in einer fremden Ansicht (unabhängig vom
+    PDF, aus dem Rückleser)."""
     ids = ("Z-LES-1",)
+    fremd = hilfslinien_in_fremder_ansicht(ist, regeln) if ist is not None else []
     if pdf is None:
-        return _pruefung("lesbarkeit", regeln, ids, [], unpruefbar="kein PDF: Lesbarkeit nicht geprüft")
+        return _pruefung("lesbarkeit", regeln, ids, fremd, unpruefbar="kein PDF: Lesbarkeit nicht geprüft")
     if format_ not in FORMATE:
-        return _pruefung("lesbarkeit", regeln, ids, [], unpruefbar=f"Format {format_} unbekannt: Lesbarkeit nicht geprüft")
+        return _pruefung("lesbarkeit", regeln, ids, fremd,
+                         unpruefbar=f"Format {format_} unbekannt: Lesbarkeit nicht geprüft")
     try:
         rahmen = tuple((t, r) for t, r in texte(pdf) if t in set(rahmen_texte)) if rahmen_texte else ()
         befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen)
     except ImportError:
-        return _pruefung("lesbarkeit", regeln, ids, [], unpruefbar="pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft")
-    maengel = []
+        return _pruefung("lesbarkeit", regeln, ids, fremd,
+                         unpruefbar="pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft")
+    maengel = list(fremd)
     for b in befunde:
         text = f"{b.art}: {b.text}" + (f" mit {b.anderes}" if b.anderes else "")
         maengel.append(_mangel(regeln, "Z-LES-1", b.art, f"{text} (bei {b.rechteck_mm[0]:.0f}/{b.rechteck_mm[1]:.0f} mm)"))
@@ -954,6 +971,7 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     "ANMERKUNG_KREUZT": _LES, "ANMERKUNG_ZU_NAH": _LES, "ANGABE_ZU_NAH": _LES, "ANSATZ_NICHT_FREI": _LES,
     "LESBARKEIT": _LES, "LESBARKEIT_UNGEPRUEFT": _LES, "SCHRAFFUR_UNGELESEN": _LES, "ANMERKUNG_NICHT_UMGEHAENGT": _LES,
     "MASSE_NICHT_ANGEORDNET": _LES, "HILFSLINIE_NICHT_MITTELLINIE": _LES,
+    "ANSICHTEN_ENG": _LES,   # Nutzer 04.12.2026: Lücke reicht nicht für die Maße beider Ansichten
     # Sammelangaben im PDF (`anforderungen_setzen.sammel_pruefen`, Review 4b I3; den Ankerpunkt je Notiz prüft seit dem
     # Gesamtreview (c) `pruefe_sammelangaben` selbst). Vorher: eine Notiz unter dem Blatt (gescheitertes
     # `SetPosition2`) erfüllte Z-SAM-1/2/4/6 trotzdem. Fehlt eine Zeile im PDF, fehlt die Sammelangabe (Z-SAM-1, hart). Läuft eine Zeile über das Band
@@ -1178,7 +1196,7 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
         pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
         pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec, auftrag),
         pruefe_ansichten(ist, regeln, pdf_texte),
-        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln, spec),
+        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz, ist), pruefe_gewinde(ist, plan, regeln, spec),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))
     for luecke in soll_luecken(alle):

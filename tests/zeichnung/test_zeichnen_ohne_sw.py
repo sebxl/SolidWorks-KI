@@ -454,11 +454,19 @@ def test_dreizeilig_nur_wenn_zweizeilig_nicht_frei():
     z._hinweise_legen(drw, [h], {}, sperre, [])
     assert h.variante == 1 and len(h.zeilen) == 3 and h.zeilen[0] == "2 × Ø8 H7 E" and not h.vermessen
     assert drw.notizen == [h.ann]                                   # neu eingefügt, alter gelöscht
-    frei = z._Hinweis("st", zwei[1], _NotizAnn(drw), "haupt", [("k0", ((146.0, 240.0), 1.5))], 0,
-                      (111.0, 190.0, 211.0, 250.0), (60.0, 11.0), (30.0, -4.1), text=zwei[0], view=drw.view,
-                      winkel=45.0, varianten=[zwei, drei])
+    ohne = "2 × Ø8 H7 – 15 tief\nFase 0,5 × 45°"   # ohne Hülle (mit Hülle: `test_huellring_stoesst_an_die_nachbarzeile`)
+    zwei_o, drei_o = z._notiztext(ohne), z._notiztext(z._dreizeilig(ohne))
+    frei = z._Hinweis("st", zwei_o[1], _NotizAnn(drw), "haupt", [("k0", ((146.0, 240.0), 1.5))], 0,
+                      (111.0, 190.0, 211.0, 250.0), (60.0, 11.0), (30.0, -4.1), text=zwei_o[0], view=drw.view,
+                      winkel=45.0, varianten=[zwei_o, drei_o])
     z._hinweise_legen(drw, [frei], {}, [], [])
     assert frei.variante == 0                                       # Stufe-3-Fälle bleiben zweizeilig
+    drw.notizen.append(alt_h := _NotizAnn(drw))
+    huelle = z._Hinweis("st", zwei[1], alt_h, "haupt", [("k0", ((146.0, 240.0), 1.5))], 0,
+                        (111.0, 190.0, 211.0, 250.0), (60.0, 11.0), (30.0, -4.1), text=zwei[0], view=drw.view,
+                        winkel=45.0, varianten=[zwei, drei])
+    z._hinweise_legen(drw, [huelle], {}, [], [])
+    assert huelle.variante == 1      # Live 04.12.: der Hüllring der zweizeiligen Form reicht in „Fase …“
 
 
 def test_zusaetze_nur_an_dauerhaften_massen():
@@ -703,6 +711,31 @@ def test_seitenwechsel_bleibt_ueber_die_runden():
     zwei = z.gewechselte_masse([("ann", replace(m, lage=140.0), v) for _, m, v in masse], ["D2@f4_skizze"], "haupt",
                                umriss, gewechselt)          # nächste Runde: Maß steht schon links
     assert seite(zwei[0][1], umriss) == "-"
+
+
+def test_huellring_stoesst_an_die_nachbarzeile():
+    """Live 04.12.2026 (Kamerasäule, Angabe links der Hauptansicht): in „2 × Ø4 H7 Ⓔ – 9 tief“ / „Fase 0,5 × 45°“
+    reichte der Ring um das E in die Zeile darunter (LESBARKEIT „Fase 0,5 × 45°“, an jeder Lage). Die dreizeilige Form
+    hat unter dem E nur „9 tief“."""
+    zwei = ("2 × Ø4 H7 E – 9 tief", "Fase 0,5 × 45°")
+    drei = ("2 × Ø4 H7 E", "9 tief", "Fase 0,5 × 45°")
+    assert z.huellring_stoesst(zwei) and not z.huellring_stoesst(drei)
+    assert z.huellring_stoesst(("Fase 0,5 × 45° lang", "2 × Ø4 H7 E"))    # auch die Zeile darüber
+    assert not z.huellring_stoesst(("M5 – 12 tief", "Kernloch 14 tief"))     # ohne Hülle
+
+
+def test_vorwahl_legt_seite_fest_seitenwechsel_geht_vor():
+    """Nutzer 04.12.2026 (Kamerasäule): Maße außen an der eigenen Ansicht. Die Vorwahl (`seiten.vorwahl`) setzt die
+    Seite; ein Seitenwechsel an einer Beschriftung (Nachbesserung A) geht ihr vor."""
+    from swki.zeichnung.reihen import LinMass, seite
+
+    umriss = (150.2, 127.3, 174.1, 244.1)
+    masse = [("ann", LinMass(0, "v", 133.2, 238.2, 119.0, 16.8), 0.0)]
+    eins = z.gewechselte_masse(masse, ["D1@f1"], "haupt", umriss, {}, {("haupt", "D1@f1"): "+"})
+    assert seite(eins[0][1], umriss) == "+"
+    gewechselt = {("haupt", "D1@f1"): None}
+    zwei = z.gewechselte_masse(eins, ["D1@f1"], "haupt", umriss, gewechselt, {("haupt", "D1@f1"): "+"})
+    assert seite(zwei[0][1], umriss) == "-" and gewechselt[("haupt", "D1@f1")] == "-"
 
 
 def test_kantenmass_abgelehnt_naechste_ansicht(monkeypatch):

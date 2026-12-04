@@ -311,9 +311,24 @@ def _masse(view, name: str, kanten: list[anf.Kante], mittel: list[tuple], meldun
         richtung, punkte, sicht, unlesbar = lage_des_masses(typ2, art, h, kanten, mittel, massstab)
         if unlesbar:
             _melde(meldungen, f"RUECKLESEN_UNVOLLSTAENDIG: {name} – Hilfslinien des Maßes {mname} nicht lesbar")
+        linien = tuple((tuple(a), tuple(e)) for a, e in h[1]) if h is not None and len(h[1]) == 2 else None
         aus.append(IstMass(mname, name, art, wert, praefix(art, text_p, anzeige), text_s, klammer, t, richtung, punkte,
-                           sicht))
+                           sicht, linien))
     return aus
+
+
+def koerper(kanten: list[anf.Kante]) -> tuple[float, float, float, float] | None:
+    """Rechteck der sichtbaren Kanten einer Ansicht in Blatt-mm (Kreise mit ihrem Radius), Z-LES-1: Hilfslinie in einer
+    fremden Ansicht. Die Einzelheit bekommt keines: ihre Kanten sind die ganzen Modellkanten, nicht der Ausschnitt."""
+    punkte = [p for k in kanten for p in (k.a, k.e)]
+    for k in kanten:
+        if k.kreis:
+            (cx, cy), r = k.kreis
+            punkte += [(cx - r, cy - r), (cx + r, cy + r)]
+    if not punkte:
+        return None
+    xs, ys = [p[0] for p in punkte], [p[1] for p in punkte]
+    return (round(min(xs), 3), round(min(ys), 3), round(max(xs), 3), round(max(ys), 3))
 
 
 def lage_des_masses(typ2: int, art: str, h, kanten: list[anf.Kante], mittel: list[tuple],
@@ -446,9 +461,10 @@ def _lies(app, drw, rollen: dict[str, str]) -> Ist:
         if typ != BLATT:
             zaehler, nenner = list(_ruf(v, "ScaleRatio"))[:2]
             art = {SCHNITT: "schnitt", EINZELHEIT: "einzelheit"}.get(typ, "ansicht")
+            kanten = anf.sichtbare_kanten(mu, v)
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner),
-                                        _beschriftung(v, typ)))
-            masse += _masse(v, name, anf.sichtbare_kanten(mu, v), _mittellinien(v), meldungen)
+                                        _beschriftung(v, typ), None if typ == EINZELHEIT else koerper(kanten)))
+            masse += _masse(v, name, kanten, _mittellinien(v), meldungen)
         v = _ruf(v, "GetNextView")
     for rolle, name in rollen.items():
         if not any(a.name == name for a in ansichten):
