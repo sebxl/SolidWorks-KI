@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from swki.zeichnung.massplan import Mass, massplan, massplan_drehteil, massplan_fraesteil, massplan_meldungen
@@ -487,3 +488,84 @@ def test_lochbild_toleranz_nur_an_den_lochbildmassen():
     assert plan["D4@f2_positionen"].bezug == {"bohrung": 1} and plan["D4@f2_positionen"].art == "lage"
     meldungen = massplan_meldungen(spec, protokoll)
     assert not [m for m in meldungen if m.startswith(("TOLERANZ_OHNE_MASS", "TOLERANZ_MEHRDEUTIG"))], meldungen
+
+
+# --- Ursprung außerhalb (Plan 2026-12-04, Aufgabe A, Punkte 1 und 2) ---------------------------------------------------
+
+def _rev2(name: str):
+    spec = yaml.safe_load((DATEN / f"{name}.yaml").read_text(encoding="utf-8"))
+    protokoll = json.loads((DATEN / f"{name}.protokoll.json").read_text(encoding="utf-8"))
+    return spec, protokoll
+
+
+def test_kamerahalter_keine_lage_zum_maschinenursprung():
+    """Zeichnungsprüfer lauf-6: 172 (zweimal), 17,9 (dreimal) und 208,3 maßen zum Maschinenursprung. Der Grundkörper f1
+    bekommt nur seine Größe; f5 und f4 liegen bündig an f1 (Lage folgt aus ihrer Größe)."""
+    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+    namen = {m.name for m in plan if m.quelle == "modell"}
+    for weg in ("D3@f1_skizze", "D4@f1_skizze", "D3@f5_skizze", "D4@f5_skizze", "D3@f4_skizze", "D4@f4_skizze"):
+        assert weg not in namen, weg
+    assert not [m for m in plan if m.bezug == "ursprung"]
+    assert {"D1@f1_skizze", "D2@f1_skizze", "D1@f1", "D1@f5_skizze", "D1@f5", "D3@f2_skizze", "D4@f2_skizze",
+            "D1@f4_skizze", "D1@f4", "D1@f3_positionen", "D5@f3_positionen"} <= namen
+
+
+def test_kamerahalter_lage_von_schenkel_b_zur_anlagekante():
+    """Die X-Lage von Schenkel B steckte im Ebenenversatz (194,5 zum Ursprung, bisher still weg): jetzt ein neues Maß
+    von der nächsten Anlagefläche (f5 −x, X −187, Bezug des Langlochs) zur Skizzenebene von f4 (X −194,5)."""
+    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+    neu = [m for m in plan if m.quelle == "neu"]
+    assert len(neu) == 1, neu
+    m = neu[0]
+    assert m.merkmal == "f4" and m.art == "lage" and m.wert == pytest.approx(7.5) and m.name is None
+    assert m.geometrie == {"modellachse": 0, "von": -187.0, "bis": -194.5}
+    assert (m.achse, m.modus) == (0, "quer") and m.bezug is None
+
+
+def test_kamerahalter_doppelte_masse_nur_einmal():
+    """Höhe 60 aus f1, f5 und f4 (gleiche Strecke Y 17,9 … 77,9) einmal; die Tiefe des Langlochs (10, geht durch den
+    Schenkel) gar nicht. Gleiche Werte auf anderen Strecken bleiben: Dicke f1 (z) und f4 (x) je 10, Langloch 30 und
+    seine Lage 30."""
+    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+    namen = [m.name for m in plan if m.quelle == "modell"]
+    assert namen.count("D2@f1_skizze") == 1 and "D2@f5_skizze" not in namen and "D2@f4_skizze" not in namen
+    assert "D1@f2" not in namen
+    werte = sorted(m.wert for m in plan if m.quelle == "modell")
+    assert werte.count(60) == 1 and werte.count(10) == 2 and werte.count(30) == 2
+
+
+def test_doppeltes_mass_gibt_seine_toleranz_weiter():
+    spec, protokoll = _rev2("kamerahalter_rev2")
+    spec["toleranzen"]["H"] = {"oben": 0.05, "unten": -0.05}
+    protokoll = json.loads(json.dumps(protokoll))
+    for kn in protokoll["knoten"]:          # nur die Höhe von f5 trägt H im Ausdruck
+        for m in kn["masse"]:
+            if m["name"] in ("D2@f1_skizze", "D2@f4_skizze"):
+                m["roh"] = 60
+    plan = {m.name: m for m in massplan_fraesteil(spec, protokoll)}
+    assert "D2@f5_skizze" not in plan
+    assert plan["D2@f1_skizze"].treiber == "H" and plan["D2@f1_skizze"].toleranz.oben == pytest.approx(0.05)
+
+
+def test_kamerasaeule_grundkoerper_nur_groesse():
+    """Zeichnungsprüfer lauf-6: 187 und 256,8 sind Maschinenkoordinaten. Übrig bleiben 25, 24, 210 und die Randmaße."""
+    plan = massplan_fraesteil(*_rev2("kamerasaeule_rev2"))
+    namen = {m.name for m in plan if m.quelle == "modell"}
+    assert "D3@f1_skizze" not in namen and "D4@f1_skizze" not in namen
+    assert {"D1@f1_skizze", "D2@f1_skizze", "D1@f1", "D1@f4_positionen", "D2@f4_positionen"} <= namen
+    assert not [m for m in plan if m.quelle == "neu"]
+
+
+def test_ursprung_im_teil_wie_bisher():
+    """Spannplatte: Ursprung in der Plattenmitte – Lagemaße ab Mitte/Ursprung bleiben (Mittellinien, Nutzer 19.11.)."""
+    spec, protokoll = _spannplatte()
+    vorher = [m.name for m in massplan_fraesteil(spec, protokoll)]
+    assert "D3@t1_skizze" in vorher and not [m for m in massplan_fraesteil(spec, protokoll) if m.quelle == "neu"]
+
+
+def test_ursprung_aussen_ohne_quadermodell_wie_bisher():
+    """Kennt das Quadermodell einen Aufsatz nicht (hier eine Skizze auf einer `nahe`-Fläche), bleibt alles beim Alten."""
+    spec, protokoll = _rev2("kamerahalter_rev2")
+    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-194.5, 40, -220]}
+    namen = {m.name for m in massplan_fraesteil(spec, protokoll)}
+    assert "D3@f1_skizze" in namen and "D3@f4_skizze" in namen

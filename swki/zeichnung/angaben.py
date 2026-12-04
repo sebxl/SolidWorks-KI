@@ -117,6 +117,22 @@ def bohrungstoleranz(feature: dict, spec: dict):
     return tol[p] if p else None
 
 
+KERNLOCH = "Kernloch {} tief"   # Plan 2026-12-04 Punkt 3; Wortlaut nach dem Plan, Nutzer entscheidet (recherche.md Kap. 5)
+
+
+def kernlochzeile(feature: dict, param: dict) -> str | None:
+    """Zeile mit der Bohrtiefe eines Gewindes, wenn sie von der Gewindetiefe abweicht (Z-GEW-1: „die Bohrtiefe steht
+    getrennt“): „Kernloch 16 tief“. None bei Durchgang, ohne `tiefe` oder `gewindetiefe` oder bei gleichen Tiefen."""
+    if (feature.get("typ") != "normbohrung" or feature.get("art") != "gewinde" or feature.get("durch")
+            or feature.get("tiefe") is None or feature.get("gewindetiefe") is None):
+        return None
+    try:
+        tiefe, gewinde = auswerten(feature["tiefe"], param), auswerten(feature["gewindetiefe"], param)
+    except (ValueError, TypeError, KeyError):
+        return None
+    return KERNLOCH.format(zahl(tiefe)) if abs(tiefe - gewinde) > 1e-9 else None
+
+
 def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list[str]]:
     """(Text mit Zeilenumbrüchen, Meldungen) der Bohrungsangabe; die Toleranz des Ø steht hinter dem Ø
     („2 × Ø8 H7 Ⓔ – 15 tief“, Stufe 4)."""
@@ -161,6 +177,8 @@ def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list
         else:
             meld.append(f"TOLERANZ_OHNE_MASS: {fid}")   # die Angabe hat kein Ø, an das die Toleranz gehört
     kopfzeile = (f"{bild.anzahl} × " if bild.anzahl > 1 else "") + kopf + (f" – {tief}" if tief else "")
+    if (kernloch := kernlochzeile(feature, param)) is not None:
+        zeilen.insert(0, kernloch)
     fase = feature.get("fase")
     if fase == "nenn" and art == "gewinde":
         zeilen.append(f"Senkung Ø{_nenn(groesse)} × 90°")

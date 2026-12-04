@@ -8,12 +8,12 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
-from swki.zeichnung.angaben import _enthalten, zahl
+from swki.zeichnung.angaben import _enthalten, kernlochzeile, zahl
 from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, schriftfeld, zeichenfeld
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
-from swki.zeichnung.massplan import Mass
+from swki.zeichnung.massplan import Mass, kantenmass
 from swki.zeichnung.regeln import Regel, regel
 from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweise_pruefen, sammel_zeilenzahl, sammelband
 from swki.zeichnung.toleranzangaben import (KONSTRUKTEUR, SAMMEL_RAUHEIT, SAMMEL_RAUHEIT_FELD, SAMMEL_RAUHEIT_HINWEIS,
@@ -375,8 +375,8 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, t
 
 def pruefe_drehteil(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
     """Z-DRE-1: An jedem Durchmessermaß eines Drehteils steht „Ø“ im Präfix. Drehteil = der Plan hat Maße aus dem
-    Rotationsprofil (Quelle neu)."""
-    if not any(m.quelle == "neu" for m in plan):
+    Rotationsprofil (Quelle neu; Lagemaße eines Frästeils mit `geometrie.modellachse` zählen nicht, Plan 2026-12-04)."""
+    if not any(m.quelle == "neu" and not kantenmass(m) for m in plan):
         return _pruefung("drehteil", regeln, ("Z-DRE-1",), [], unpruefbar="kein Drehteil")
     maengel = [_mangel(regeln, "Z-DRE-1", m.name, f"Ø-Zeichen fehlt am Durchmesser {zahl(m.wert)} ({m.ansicht})")
                for m in ist.masse if m.art == "durchmesser" and "Ø" not in normtext(m.praefix)]
@@ -386,12 +386,16 @@ def pruefe_drehteil(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
 _GEWINDE = re.compile(r"\bM\d+(?:[.,]\d+)?")
 
 
-def pruefe_gewinde(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
+def pruefe_gewinde(ist: Ist, plan: list[Mass], regeln: list[Regel], spec: dict | None = None) -> dict:
     """Z-GEW-1: Jede Plan-Angabe eines Gewindes (Text beginnt mit M<Zahl> oder enthält „× M<Zahl>“) hat eine Notiz mit
     Bezeichnung und „tief“ (bei Durchgangsgewinde im Plan „durch“). Gesucht wird zuerst an der Hinweislinie des
-    Merkmals (Gesamtreview I3), dann unter den Notizen ohne Merkmal (die fehlende Kante meldet „vollständig“)."""
+    Merkmals (Gesamtreview I3), dann unter den Notizen ohne Merkmal (die fehlende Kante meldet „vollständig“).
+    Mit `spec` (Plan 2026-12-04 Punkt 3): weicht die Bohrtiefe (`tiefe`) von der Gewindetiefe ab, muss die Notiz die
+    Kernloch-Zeile tragen („Kernloch 16 tief“) – das Soll kommt aus der Spec, nicht aus dem Plantext."""
     angaben = [a for a in ist.angaben if a.art == "hinweis"]
     maengel, gefunden = [], False
+    param = (spec or {}).get("parameter", {})
+    features = {f.get("id"): f for f in (spec or {}).get("features", [])}
     for m in plan:
         text = angabentext(m.text) if m.quelle == "angabe" else ""
         treffer = _GEWINDE.search(text)
@@ -407,6 +411,10 @@ def pruefe_gewinde(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
             maengel.append(_mangel(regeln, "Z-GEW-1", m.merkmal, f"Gewinde {bezeichnung}: keine Angabe gezeichnet"))
         elif wort not in notiz:
             maengel.append(_mangel(regeln, "Z-GEW-1", m.merkmal, f"Gewinde {bezeichnung}: Angabe ohne „{wort}“"))
+        elif (kernloch := kernlochzeile(features.get(m.merkmal) or {}, param)) is not None \
+                and angabentext(kernloch) not in notiz:
+            maengel.append(_mangel(regeln, "Z-GEW-1", m.merkmal,
+                                   f"Gewinde {bezeichnung}: Bohrtiefe fehlt („{kernloch}“)"))
     return _pruefung("gewinde", regeln, ("Z-GEW-1",), maengel, unpruefbar=None if gefunden else "kein Gewinde")
 
 
@@ -1139,7 +1147,7 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
         pruefe_vollstaendig(ist, plan, regeln), pruefe_ueberbestimmt(ist, regeln),
         pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
         pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec), pruefe_ansichten(ist, regeln, pdf_texte),
-        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln),
+        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz), pruefe_gewinde(ist, plan, regeln, spec),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))
     for luecke in soll_luecken(alle):

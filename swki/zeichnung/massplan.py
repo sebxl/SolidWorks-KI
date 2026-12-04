@@ -19,8 +19,10 @@ from swki.spec.funktionen import FunktionFehler, aufloesen
 from swki.spec.konturen import kontur_punkte_roh
 from swki.zeichnung.angaben import _enthalten, bohrbilder, bohrungsangabe, reihenzusatz, zahl
 from swki.zeichnung.ansichten import achsvektor, drehachse, elementpunkte, ist_drehteil, profilpunkte
+from swki.zeichnung.quader import quadermodell, schnitt_geht_durch
 from swki.zeichnung.toleranzangaben import (FormLage, Toleranz, form_lage_angaben, parameter_toleranzen, rauheitstext,
                                             treibende_parameter)
+from swki.zeichnung.ursprung import entscheide, strecke
 
 WEG_ARTEN = {"versatz", "konstruktion", "skript"}
 _ARTEN = {"groesse": "laenge"}
@@ -47,6 +49,12 @@ class Mass:
     treiber_alle: tuple[str, ...] = ()  # alle tolerierten Parameter im Ausdruck, wenn es mehr als einer ist
     form_lage: FormLage | None = None  # nur quelle form_lage
     anker: dict | None = None   # nur quelle bezug: Flächenanker aus `bezuege`
+
+
+def kantenmass(m: Mass) -> bool:
+    """Neues Lagemaß eines Frästeils zwischen zwei Flächen quer zu einer Modellachse (Plan 2026-12-04 Punkt 1), im
+    Unterschied zu den neuen Maßen des Drehprofils (Ø, Längen auf der Drehachse)."""
+    return m.quelle == "neu" and "modellachse" in (m.geometrie or {})
 
 
 def _rund(x: float) -> float:
@@ -142,15 +150,36 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
     im_kreismuster = {fid for fid in bilder if any(m["typ"] == "muster_kreis" for m in _enthalten(spec, fid))}
     reihen = {b.reihe: b for b in bilder.values() if b.reihe}
     tol = parameter_toleranzen(spec)
+    modell = quadermodell(spec)
+    basis = spec["features"][0]["id"] if spec.get("features") else None
     plan, gesehen, punktmasse = [], set(), set()
+    strecken: dict[tuple, int] = {}   # Punkt 2: (Modellachse, von, bis) → Index im Plan
     for knoten in protokoll.get("knoten", []):
         fid = knoten.get("id")
         if fid in ohne:
             continue
         for m in knoten.get("masse") or []:
             pfad = m.get("pfad", "")
-            if m["art"] in WEG_ARTEN or "mittellinie" in pfad or pfad.endswith(".fase") or m["name"] in gesehen:
+            if "mittellinie" in pfad or pfad.endswith(".fase") or m["name"] in gesehen:
                 continue
+            # Punkt 1 (Plan 2026-12-04): Lage zum Ursprung außerhalb des Teils → zur Teilfläche, bündig oder Grundkörper:
+            # entfällt; Ebenenversatz ebenso (bisher immer still weg)
+            wahl = entscheide(spec, modell, fid, m, basis)
+            if wahl.art == "weg":
+                continue
+            if wahl.art == "neu":
+                gesehen.add(m["name"])
+                alle = treibende_parameter(m.get("roh"), tol)
+                treiber = alle[0] if alle else None
+                plan.append(Mass(":".join((fid, "lage", m["name"])), "neu", "lage", _rund(abs(wahl.bis - wahl.von)), fid,
+                                 geometrie={"modellachse": wahl.achse, "von": wahl.von, "bis": wahl.bis},
+                                 achse=wahl.achse, modus="quer", toleranz=tol.get(treiber), treiber=treiber,
+                                 treiber_alle=tuple(alle) if len(alle) > 1 else ()))
+                continue
+            if m["art"] in WEG_ARTEN:
+                continue
+            if typ.get(fid) == "schnitt" and pfad.endswith(".ende.tiefe") and schnitt_geht_durch(modell, fid):
+                continue                                              # Punkt 2: Tiefe eines durchgehenden Schnitts
             if typ.get(fid) == "bohrung" and (m["art"] in ("durchmesser", "groesse", "tiefe") or ".senkung." in pfad):
                 continue                                              # Ø, Tiefe und Senkung stehen in der Bohrungsangabe
             if typ.get(fid) == "fase" and m["art"] == "winkel":
@@ -177,10 +206,19 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
             achse, modus = _achse_modus(features, fid, pfad)
             alle = treibende_parameter(m.get("roh"), tol)
             treiber = alle[0] if alle else None
-            plan.append(Mass(m["name"], "modell", art, _rund(m["wert"]), fid, name=m["name"], achse=achse, modus=modus,
-                             bezug=m.get("bezug"), praefix=praefix, suffix=suffix,
-                             toleranz=tol.get(treiber), treiber=treiber,
-                             treiber_alle=tuple(alle) if len(alle) > 1 else ()))
+            neu = Mass(m["name"], "modell", art, _rund(m["wert"]), fid, name=m["name"], achse=achse, modus=modus,
+                       bezug=m.get("bezug"), praefix=praefix, suffix=suffix,
+                       toleranz=tol.get(treiber), treiber=treiber,
+                       treiber_alle=tuple(alle) if len(alle) > 1 else ())
+            s = strecke(spec, modell, fid, m)
+            if s is not None and s in strecken:  # Punkt 2: dieselbe Strecke schon im Plan; Toleranz geht mit
+                i = strecken[s]
+                if plan[i].toleranz is None and neu.toleranz is not None:
+                    plan[i] = replace(plan[i], toleranz=neu.toleranz, treiber=neu.treiber, treiber_alle=neu.treiber_alle)
+                continue
+            if s is not None:
+                strecken[s] = len(plan)
+            plan.append(neu)
     return plan + _angaben(spec)[0]
 
 

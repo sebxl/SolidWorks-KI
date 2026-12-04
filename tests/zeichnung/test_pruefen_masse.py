@@ -327,6 +327,16 @@ def test_kein_drehteil():
     assert p["ok"] is None and p["hinweis"] == "kein Drehteil"
 
 
+def test_kantenmass_eines_fraesteils_ist_kein_drehteil():
+    """Plan 2026-12-04 Punkt 1: neue Lagemaße (Quelle neu, `geometrie.modellachse`) machen ein Frästeil nicht zum
+    Drehteil."""
+    plan = plan_spannplatte_z() + [Mass("f4:lage:D1@Ebene3", "neu", "lage", 7.5, "f4",
+                                        geometrie={"modellachse": 0, "von": -187.0, "bis": -194.5}, achse=0,
+                                        modus="quer")]
+    p = pruefe_drehteil(ideal_ist(plan), plan, REGELN)
+    assert p["ok"] is None and p["hinweis"] == "kein Drehteil"
+
+
 # --- Gewinde ------------------------------------------------------------------------------------------------------------
 
 def test_gewinde_ideal_ok():
@@ -348,6 +358,28 @@ def test_gewinde_notiz_fehlt():
     ist = ideal_ist(plan)
     p = pruefe_gewinde(replace(ist, angaben=tuple(a for a in ist.angaben if "M6" not in a.text)), plan, REGELN)
     assert p["ok"] is False and _regeln_der(p) == {"Z-GEW-1"} and "M6" in p["maengel"][0]["text"]
+
+
+def test_gewinde_ohne_bohrtiefe():
+    """Plan 2026-12-04 Punkt 3: Z-GEW-1 verlangt die getrennte Bohrtiefe. Das Soll kommt aus der Spec (`tiefe` ≠
+    `gewindetiefe`), nicht aus dem Plantext – sonst bestünde eine Zeichnung, deren Plan die Zeile schon nicht kennt."""
+    from tests.zeichnung.ist_bau import _lade_ref
+    spec = _lade_ref("zeichnung/spannplatte_z.yaml")
+    plan = plan_spannplatte_z()
+    ist = ideal_ist(plan)
+    assert any("Kernloch 12 tief" in a.text for a in ist.angaben)
+    assert pruefe_gewinde(ist, plan, REGELN, spec)["ok"] is True
+
+    def ohne_zeile(text: str) -> str:
+        return "\n".join(z for z in text.replace("\r\n", "\n").split("\n") if z.strip() != "Kernloch 12 tief")
+
+    ohne = replace(ist, angaben=tuple(replace(a, text=ohne_zeile(a.text)) if "M6" in a.text else a
+                                      for a in ist.angaben))
+    p = pruefe_gewinde(ohne, plan, REGELN, spec)
+    assert p["ok"] is False and _regeln_der(p) == {"Z-GEW-1"} and "Kernloch 12 tief" in p["maengel"][0]["text"]
+    # auch wenn der Plan die Zeile nicht kennt (der alte Fehlschluss)
+    alt = [replace(m, text=ohne_zeile(m.text)) if m.quelle == "angabe" else m for m in plan]
+    assert pruefe_gewinde(ohne, alt, REGELN, spec)["ok"] is False
 
 
 def test_gewinde_ohne_gewinde_im_plan():

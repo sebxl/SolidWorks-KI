@@ -20,7 +20,7 @@ from typing import Callable
 import win32com.client.dynamic
 
 from swki.verbindung import callout_leer
-from swki.zeichnung.massplan import Mass
+from swki.zeichnung.massplan import Mass, kantenmass
 from swki.zeichnung.zuordnung import ordne_zu
 
 MARKIERTE_MASSE = 32768 | 131072  # swInsertDimensionsMarkedForDrawing | swInsertHoleWizardLocationDimensions
@@ -116,7 +116,7 @@ def bemasse(drw, views: dict, plan: list[Mass], rollen: list[str], max_je: int, 
     (Grundkörper); `gruppe`: Merkmal → Merkmal, zu dem es zählt (Verrundung zur Tasche). Liefert Zuordnung, neue Maße
     je Ansicht und Meldungen."""
     modell = [m for m in plan if m.quelle == "modell"]
-    neu = [m.id for m in plan if m.quelle == "neu"]
+    neu = [m.id for m in plan if m.quelle == "neu" and not kantenmass(m)]  # Kantenmaße setzt `zeichnen` je Ansicht
     rollen, weitere, zusatz = list(rollen), list(weitere), set()
     achsen, vorzug, gruppe, erlaubt = dict(blickachsen or {}), dict(vorzug or {}), gruppe or {}, None
 

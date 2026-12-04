@@ -27,8 +27,24 @@ def test_spannplatte_gewinde_reihe():
     b = bohrbilder(spec)["g1"]
     assert (b.anzahl, b.teilung, b.reihe, b.teilkreis) == (5, 30.0, "m1", None)
     text, meld = bohrungsangabe(_feature(spec, "g1"), spec, b)
-    assert text == "5 × M6 – 10 tief\nSenkung Ø6 × 90°" and meld == []
+    # Plan 2026-12-04 Punkt 3: Bohrtiefe 12 ≠ Gewindetiefe 10 → Kernloch-Zeile direkt unter dem Kopf
+    assert text == "5 × M6 – 10 tief\nKernloch 12 tief\nSenkung Ø6 × 90°" and meld == []
     assert reihenzusatz(b) == ("4 × ", " (= 120)")
+
+
+def test_gewinde_kernloch_nur_bei_anderer_bohrtiefe():
+    """Plan 2026-12-04 Punkt 3 (Zeichnungsprüfer lauf-6, Kamerasäule): Bohrtiefe getrennt, wenn `tiefe` ≠
+    `gewindetiefe`; gleiche Tiefen, nur `tiefe` oder Durchgang ohne Zeile."""
+    spec = yaml.safe_load((Path(__file__).parent / "daten" / "kamerasaeule_rev2.yaml").read_text(encoding="utf-8"))
+    b = bohrbilder(spec)
+    assert bohrungsangabe(_feature(spec, "f2"), spec, b["f2"])[0] == "2 × M5 – 14 tief\nKernloch 16 tief\nSenkung Ø5 × 90°"
+    assert bohrungsangabe(_feature(spec, "f4"), spec, b["f4"])[0] == "M5 – 12 tief\nKernloch 14 tief\nSenkung Ø5 × 90°"
+    f = dict(_feature(spec, "f4"), tiefe="=GG")
+    assert "Kernloch" not in bohrungsangabe(f, spec, b["f4"])[0]
+    f = {k: v for k, v in _feature(spec, "f4").items() if k != "gewindetiefe"}
+    assert bohrungsangabe(f, spec, b["f4"])[0].startswith("M5 – 14 tief\nSenkung")
+    f = {k: v for k, v in _feature(spec, "f4").items() if k != "tiefe"} | {"durch": True}
+    assert "Kernloch" not in bohrungsangabe(f, spec, b["f4"])[0]
 
 
 def test_spannplatte_stift():
