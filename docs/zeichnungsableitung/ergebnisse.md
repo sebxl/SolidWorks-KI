@@ -966,15 +966,78 @@ ohne Freigabe über einen Treiber gezeichnet, nur zur Ansicht):
   „17,00 ±0,10“ jetzt dauerhaft; Kernloch-Zeilen an allen Gewinden. Maschinell bestanden (Hinweis Z-LES-1: „200,00“
   in der Lücke zwischen den Ansichten gekreuzt).
 
-Offen:
-- Lagemaße zur Mitte eines Langlochs setzen an einem Punkt ohne Kante an (`BEZUG_OHNE_KANTE`, Z-ANS-1); deshalb wird
-  „17 ±0,1“ (Kamerahalter, KA) kein Zeichnungsmaß (`MASS_NICHT_DAUERHAFT`). Vorschlag: Mittellinien des Langlochs
-  zeichnen und als Bezug nehmen (Nutzerentscheidung 18.11.: keine automatischen Langloch-Marken).
-- Tiefenmaße im Frässchnitt finden ihre Schnittkanten nicht (`BEZUG_OHNE_KANTE` D1@f1/D1@f5, Z-ANS-1) – vor diesem
-  Paket ebenso.
-- Kennbuchstabe bzw. „SCHNITT A-A“ von Hilfslinien gekreuzt (Z-LES-1), Kamerasäule: Maße von Haupt- und Seitenansicht
-  teilen sich die Lücke zwischen beiden.
+Offen (Stand nach der Nachbesserung unten):
+- ~~Lagemaß zur Langlochmitte ohne Kante~~, ~~Tiefenmaße im Frässchnitt~~, ~~„SCHNITT A-A“ von Hilfslinien gekreuzt~~:
+  erledigt (Nachbesserung A). Kamerasäule: „200,00“ in der Lücke zwischen Haupt- und Seitenansicht gekreuzt (Hinweis
+  Z-LES-1, unverändert).
 - Vergrößerung (2:1) gibt es nur auf A4; der Krampe-Satz hat kein A4, kleine Teile kommen deshalb höchstens auf 1:1.
+
+### Nachbesserung A (04.12.2026): Kamerahalter maschinell bestanden
+
+Befunde der Kopie (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`), jeweils allgemein gelöst:
+- **Lage zur Langlochmitte** (`BEZUG_OHNE_KANTE`, `MASS_NICHT_DAUERHAFT` an „17 ±0,1“): Ein Bezugspunkt ohne Kante in
+  der Mitte zweier gleicher Bögen eines Features (`mittellinien.langloch`) bekommt die Mittellinie des Langlochs quer
+  zur Messrichtung, über das Langloch + 3 mm (`langloch_linie`, nicht über den Körper); die Hilfslinie dort wird
+  Mittellinie. Ein toleriertes Maß wird dauerhaft an der Bogenmitte auf der Seite der Maßlinie (`bogen_des_langlochs`,
+  gleiche gemessene Koordinate; Bogenbedingung Mitte `IDimension.SetArcEndCondition`, falls der Wert abweicht) – live
+  „17,00 ±0,10“ nach dem Wiederöffnen; ein untoleriertes bleibt Modellmaß an der Mittellinie (Rückleser: Punkt auf
+  einer Konstruktionslinie der Ansicht). **Abweichung von der Nutzerentscheidung 18.11.** („keine automatischen
+  Langloch-Marken“): gezeichnet wird nur die Linie, die ein Maß als Bezug braucht – keine Marke an jedem Langloch.
+- **Tiefenmaße im Frässchnitt** (D1@f1 10, D1@f5 1,5): der Bezugspunkt lag im Material (die Stufe sitzt dahinter, die
+  Kante derselben Lage beginnt erst 15 mm weiter). Bezugspunkte ohne Kante ohne Mittenbezug werden umgehängt
+  (`dauerhaft_machen(umhaengen=…)`): je Punkt die der Maßlinie nächste sichtbare gerade Kante quer zur Messrichtung auf
+  derselben Geraden (`kante_auf_gerade`), als Zeichnungsmaß mit Wertprüfung; entlang der Hilfslinie zählt die Lage
+  dann nicht (`bezuege_abweichung(nur_mess=…)`). Gelingt es nicht, bleibt `BEZUG_OHNE_KANTE`.
+- **Lesbarkeit**: (a) gleich lange, um die halbe Spanne versetzte Maße (Langlochlage 30 und Bogenabstand 30): klemmt
+  die Zahl, kommen Lagen direkt neben den kreuzenden Hilfslinien bzw. außen neben der Spanne dazu
+  (`reihen._ausweichlagen`, nur im Klemmfall – vorher blieb die erste, gekreuzte Lage; beim Kamerahalter steht „30,00“
+  jetzt außen unter der Spanne). (b) Hilfslinien durch „SCHNITT A-A“: das Maß wechselt die Seite der Ansicht
+  (`_seitenwechsel`, nur an Beschriftungen mit mehr als zwei Zeichen, nicht an Maßzahlen und Kennbuchstaben; die
+  Zielseite bleibt fest – live pendelte das Maß sonst je Runde, und an Kennbuchstaben verschob der Wechsel bei der
+  UrsprungZ den Konflikt nur auf die andere Seite). (c) Bohrungsangabe zu nah an einer Maßlinie (Text 51 × 15 mm
+  zwischen Rahmen, Nachbaransicht und Maßen; offline gegen die Endlage geprüft: keine der 16 Lagen frei): weitere Lagen
+  (60°/120°/240°/300°, 45 mm, Text auch auf der anderen Seite des Hinweislinienendes), die erst nach allen freien der
+  ersten 16 und nach der dreizeiligen Form zählen.
+- Live (frisches SolidWorks 2025, Kopie über den Scratch-Treiber): Kamerahalter `zeichnung pruefen` bestanden, keine
+  Mängel (Meldungen nur LAUF_NICHT_BESTANDEN, SCHRIFTFELD_EINGEPASST, MASS_ENTFAELLT); Kamerasäule wie vorher
+  (bestanden, Hinweis „200,00“). Offen am Blatt (kein Prüfbefund): die Hinweislinie der M3-Angabe kreuzt die Maßlinie
+  von „16,35“; die Hilfslinie von „7,50“ im Schnitt läuft durch die Schraffur des Stegs (Kantenmaß aus Aufgabe A).
+
+### Review 04.12.2026 zu Aufgabe A (4c8952c..264ec6e)
+
+- **Grundkörper „nur Größe“** nur bei genau einem Rechteck oder Kreis (`ursprung._einfacher_grundkoerper`); ein Polygon
+  oder mehrere Elemente bekommen neue Lagen zu den Hüllflächen (L-Profil: 50/10 in x, 40/10 in y), neue Maße gleicher
+  Strecke einmal.
+- **Bündig** über die Größe nur bei Rechteck, Kreis, Langloch; bei Polygon/Kontur zählt nur der gemessene Punkt (eine
+  innere Ecke behält ihr Maß).
+- **Doppelmaße** nur, wenn sich die Quader quer zur Achse berühren oder überlappen; mit abweichender Toleranz bleiben
+  beide (die engere ging sonst verloren). Was entfällt, meldet `MASS_ENTFAELLT` (Bericht, `NUR_BERICHT`).
+- **Toleranz am neuen Lagemaß** nur, wenn es sich mit dem Treiber um ±1 ändert (`ursprung.steigung`, numerisch über das
+  Quadermodell); bei −1 mit getauschten Abmaßen, sonst `TOLERANZ_NICHT_UEBERTRAGEN` (Z-TOL-1).
+- **Neues Lagemaß zur Mitte**: beim Rechteck auf die nähere Rechteckkante; bei Bohrung, Kreis, Langloch über die
+  Kreiskante, die die Ansicht als Kreis zeigt (`zeichnen._kreis_quer`, Bogenbedingung Mitte); Ansichten mit solchen
+  Kantenmaßen bleiben, auch ohne Modellmaß (`_kantenmass_rollen`). Nur mit Attrappen belegt, live ohne Fall.
+- **Tiefe eines durchgehenden Schnitts / Doppelmaße bei Ursprung innen** (Entscheidung über den Organizer: darf
+  entfallen, nie still): Regression an echten Protokollen alt (4c8952c) gegen neu – Stehlager (SBREF lauf-4) Unterteil
+  `D1@f4` 50 und Deckel `D1@f3` 50 (Lagerbohrung geht durch), Motorhalter Motorbock `D1@f2_skizze` 60 (= Höhe des
+  Grundkörpers); jeweils mit `MASS_ENTFAELLT`. Stehlager MESSREF lauf-1, Motorhalter-Grundplatte, Spannplatte:
+  unverändert.
+- `MASSBEZUG_UNGEPRUEFT` entfällt, wenn der Ursprung in der Hülle der bekannten Aufsätze liegt; beim Ebenenversatz sagt
+  die Meldung „Ebenenversatz entfällt wie bisher“. `ANSICHT_RICHTUNG` auch bei gedrehter Hauptansicht ohne Tabelle,
+  wenn eine Angabe eine Eintrittsseite hat (BuchseZ hat keine – live gab die erste Fassung dort eine fremde Meldung).
+- Testdaten: Specs und Protokolle der Prüfstation aus `tests/zeichnung/daten` entfernt; die Tests laufen auf
+  `zeichnung/ursprung_z.yaml` (mit dem Maßprotokoll ihres Live-Baus, `daten/ursprung_z.protokoll.json`) und der
+  synthetischen `daten/saeule_z.yaml` (Protokoll von Hand, nur die nötigen Einträge).
+- Offen (Review 11–13): Kontur mit Bogen am Rand, U-Lücke, Kantenmaße in der Obergrenze je Ansicht – nicht bearbeitet.
+
+Live 04.12.2026 (je Test frisches SolidWorks 2025, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`): 15/19
+wie vorher; rot nur die vier Lochbild-Fälle (Aufgabe B; `test_zeichnen_lochbild[krampe]` auf dem Stand 264ec6e mit
+demselben Befund „10,50 ±0,10“ gekreuzt nachgefahren). Zwei Zwischenstände waren schlechter und sind behoben: die
+erste Fassung von `ANSICHT_RICHTUNG` meldete bei BuchseZ (2 Fälle rot); der Seitenwechsel an „A“ schob bei der
+UrsprungZ „16,00“ auf den linken Kennbuchstaben (Stand 264ec6e dort grün, nachgefahren mit Diagnose-Plugin).
+`test_zeichnen_ursprung_aussen` ist verschärft: die bisher erlaubten Befunde (Langlochmitte, Frässchnitt, „SCHNITT A-A“,
+`MASS_NICHT_DAUERHAFT` an „12 ±0,1“) sind jetzt Fehler, „12 ±0,1“ muss das Wiederöffnen überstehen; erlaubt bleibt
+`MASS_ENTFAELLT` und die gekreuzte Kennung „A“ (offen).
 
 ## Offen für Z1.3/Z1.4
 

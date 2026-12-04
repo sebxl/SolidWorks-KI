@@ -18,6 +18,7 @@ IDisplayDimension.SetText/GetText (2/1); IModelDocExtension.InsertSurfaceFinishS
 swSTRAIGHT = 1, swCLOSED_ARROWHEAD = 1); IGtol.SetFrameSymbols2 (9), SetFrameValues2 (6, 2016), GetAnnotation;
 IDatumTag.SetLabel (1), GetAnnotation; ISFSymbol.GetAnnotation; IAnnotation.SetPosition2 (3, 2014), GetPosition;
 Nachbesserung C: IView.GetFaceHatches (0, 2003), IFaceHatch.Face (2003), IFace2.GetEdges (0, 2001).
+Plan 2026-12-04, Nachbesserung A: IDimension.SetArcEndCondition (2; swArcEndConditionCenter = 1).
 Runde D: IView.Type (swDrawingViewTypes_e, swDrawingSectionView = 2), ISelectionMgr.GetSelectedObject6 (2),
 IEdge.GetCurveParams3 (0) zur Prüfung der am Punkt gewählten Kante; kein IVertex mehr (Eckpunkte liegen live 54–89 mm
 neben ihrem Ort).

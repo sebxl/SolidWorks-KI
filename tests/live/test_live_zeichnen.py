@@ -472,16 +472,14 @@ def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
 
 # Ursprung außerhalb (Plan 2026-12-04, Aufgabe A): Teil in Maschinenkoordinaten nach dem Kamerahalter Rev2. Erlaubt nur
 # das Protokoll der Ansichtswahl, der fehlende Prüfer und im Krampe-Satz A3 statt A4.
-REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT"}
-# Bekannt offen (live 04.12.2026, wie am Kamerahalter lauf-6; nicht Teil der Punkte 1–5): Lagemaße zur Mitte eines
-# Langlochs setzen an einem Punkt ohne Kante an (keine Mittellinie des Langlochs) – die Toleranz KA geht dadurch
-# verloren; Tiefenmaße im Frässchnitt finden ihre Schnittkanten nicht; Hilfslinien kreuzen den Kennbuchstaben.
-BEKANNT_URSPRUNG = ("BEZUG_OHNE_KANTE: D3@f4_skizze ", "BEZUG_OHNE_KANTE: D4@f4_skizze ",
-                    "MASS_NICHT_DAUERHAFT: D3@f4_skizze ", "BEZUG_OHNE_KANTE: D1@f1 in drauf",
-                    "BEZUG_OHNE_KANTE: D1@f2 in drauf", "LESBARKEIT: linie_durch_text „A“",
-                    "LESBARKEIT: linie_durch_text „SCHNITT A-A“")
-BEKANNT_URSPRUNG_MAENGEL = {("Z-VOLL-1", "D3@f4_skizze"), ("Z-TOL-1", "f4"), ("Z-ANS-1", "D3@f4_skizze"),
-                            ("Z-ANS-1", "D4@f4_skizze"), ("Z-ANS-1", "D1@f1"), ("Z-ANS-1", "D1@f2")}
+REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT",
+                 "MASS_ENTFAELLT"}   # Höhe 50 einmal, Langlochtiefe (Review 04.12.: nie still)
+# Bekannt offen (live 04.12.2026): die Hilfslinie des Bogenabstands kreuzt den Kennbuchstaben „A“ der Schnittlinie.
+# Seit der Nachbesserung A erledigt und hier nicht mehr erlaubt: Lage zur Langlochmitte ohne Kante (Mittellinie des
+# Langlochs, „12 ±0,1“ dauerhaft an der Bogenmitte), Tiefenmaße im Frässchnitt (umgehängt an die Schnittkanten),
+# „SCHNITT A-A“ gekreuzt (Seitenwechsel).
+BEKANNT_URSPRUNG = ("LESBARKEIT: linie_durch_text „A“",)
+BEKANNT_URSPRUNG_MAENGEL: set[tuple[str, str]] = set()
 
 
 def test_zeichnen_ursprung_aussen(capsys, tmp_path):
@@ -516,7 +514,8 @@ def test_zeichnen_ursprung_aussen(capsys, tmp_path):
         for weg in ("200,00", "188,00", "150,00", "120,00", "160,00"):   # Maschinenkoordinaten
             assert weg not in text, weg
         _pruefe_blatt(z)
-        _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil, bekannt=("D3@f4_skizze",))
+        assert {"D3@f4_skizze", "D1@f1", "D1@f2"} <= set(z["zeichnungsmasse"]), z["zeichnungsmasse"]
+        _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)                # „12 ±0,1“ bleibt (KA)
         assert _sha(teil) == sha
         assert _offen() == offen
         code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
