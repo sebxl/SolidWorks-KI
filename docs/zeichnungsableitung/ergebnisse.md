@@ -987,7 +987,7 @@ Befunde der Kopie (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`), jeweils allgemei
   Kante derselben Lage beginnt erst 15 mm weiter). Bezugspunkte ohne Kante ohne Mittenbezug werden umgehängt
   (`dauerhaft_machen(umhaengen=…)`): je Punkt die der Maßlinie nächste sichtbare gerade Kante quer zur Messrichtung auf
   derselben Geraden (`kante_auf_gerade`), als Zeichnungsmaß mit Wertprüfung; entlang der Hilfslinie zählt die Lage
-  dann nicht (`bezuege_abweichung(nur_mess=…)`). Gelingt es nicht, bleibt `BEZUG_OHNE_KANTE`.
+  dann nicht (`bezuege_abweichung(nur_mess=…)`). Nur in Schnittansichten; gelingt es nicht, bleibt `BEZUG_OHNE_KANTE`.
 - **Lesbarkeit**: (a) gleich lange, um die halbe Spanne versetzte Maße (Langlochlage 30 und Bogenabstand 30): klemmt
   die Zahl, kommen Lagen direkt neben den kreuzenden Hilfslinien bzw. außen neben der Spanne dazu
   (`reihen._ausweichlagen`, nur im Klemmfall – vorher blieb die erste, gekreuzte Lage; beim Kamerahalter steht „30,00“
@@ -1028,6 +1028,15 @@ Befunde der Kopie (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`), jeweils allgemei
 - Testdaten: Specs und Protokolle der Prüfstation aus `tests/zeichnung/daten` entfernt; die Tests laufen auf
   `zeichnung/ursprung_z.yaml` (mit dem Maßprotokoll ihres Live-Baus, `daten/ursprung_z.protokoll.json`) und der
   synthetischen `daten/saeule_z.yaml` (Protokoll von Hand, nur die nötigen Einträge).
+- Nachgezogen: ein Aufsatz, der über das Teil hinausragt, bildet selbst die Hüllfläche – seine eigenen Kanten sind kein
+  Bezug (sonst „bündig mit der Bezugsfläche“, die Lage entfiel still); Umhängen an Kanten gleicher Lage nur in
+  Schnittansichten (ungeschnitten bleibt `BEZUG_OHNE_KANTE`, dort liegt der Bezug meist verdeckt); lehnt SolidWorks ein
+  Kantenmaß ab, kommt wieder die nächste passende Ansicht; der ganze Plan von Spannplatte und Buchse ist gegen den Stand
+  vor Aufgabe A festgehalten (`daten/plan_vor_aufgabe_a.json`, einzige Änderung die Kernloch-Zeile der M6).
+- Grenzen: „geht durch“ stützt sich nur auf das Quadermodell (nicht auf das Blatt); `stil/vorher/spannplatte` war nicht
+  in der Regression (kein echtes Protokoll); `ANSICHT_RICHTUNG` ohne Tabelle nur, wenn eine Angabe eine Eintrittsseite
+  hat (enger als im Review verlangt); Kantenmaß zur Mitte und der Erhalt der Ansicht (5, 7) nur mit Attrappen belegt;
+  Grundkörper aus mehreren Elementen nicht eigens getestet (nur Polygon).
 - Offen (Review 11–13): Kontur mit Bogen am Rand, U-Lücke, Kantenmaße in der Obergrenze je Ansicht – nicht bearbeitet.
 
 Live 04.12.2026 (je Test frisches SolidWorks 2025, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`): 15/19
@@ -1037,7 +1046,9 @@ erste Fassung von `ANSICHT_RICHTUNG` meldete bei BuchseZ (2 Fälle rot); der Sei
 UrsprungZ „16,00“ auf den linken Kennbuchstaben (Stand 264ec6e dort grün, nachgefahren mit Diagnose-Plugin).
 `test_zeichnen_ursprung_aussen` ist verschärft: die bisher erlaubten Befunde (Langlochmitte, Frässchnitt, „SCHNITT A-A“,
 `MASS_NICHT_DAUERHAFT` an „12 ±0,1“) sind jetzt Fehler, „12 ±0,1“ muss das Wiederöffnen überstehen; erlaubt bleibt
-`MASS_ENTFAELLT` und die gekreuzte Kennung „A“ (offen).
+`MASS_ENTFAELLT` und die gekreuzte Kennung „A“ (offen). Nach der Nachfrage zum Review (Umhängen nur im Schnitt, eigene
+Kanten kein Bezug, Kantenmaß-Rückfall) live nachgefahren: Kamerahalter-Kopie bestanden ohne Mängel, Kamerasäule
+unverändert (Maße, Ansichten, Meldungen wie vorher), UrsprungZ, Spannplatte, SpannplatteZ (Zeichnen und Prüfen) grün.
 
 ## Offen für Z1.3/Z1.4
 
