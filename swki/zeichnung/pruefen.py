@@ -956,6 +956,7 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     # Anforderungen: Regel der Angabe
     "TOLERANZ_NICHT_GESETZT": ("toleranzen", "Z-TOL-1"), "TOLERANZ_OHNE_MASS": ("toleranzen", "Z-TOL-1"),
     "TOLERANZ_MEHRDEUTIG": ("toleranzen", "Z-TOL-1"), "FORM_LAGE_IT_OHNE_TABELLE": ("toleranzen", "Z-TOL-1"),
+    "TOLERANZ_NICHT_UEBERTRAGEN": ("toleranzen", "Z-TOL-1"),   # Review 04.12. (4): neues Lagemaß ohne die Toleranz
     "FUNKTION_UNBEKANNT": ("toleranzen", "Z-TOL-1"),
     "RAUHEIT_NICHT_GESETZT": ("toleranzen", "Z-TOL-4"), "RAUHEIT_NUR_EINE_INSTANZ": ("toleranzen", "Z-TOL-4"),
     "FORM_LAGE_NICHT_GESETZT": ("toleranzen", "Z-TOL-5"), "FORM_LAGE_NICHT_UNTERSTUETZT": ("toleranzen", "Z-TOL-5"), "FORM_LAGE_NUR_EINE_INSTANZ": ("toleranzen", "Z-TOL-5"),
@@ -1012,6 +1013,9 @@ NUR_BERICHT: dict[str, str] = {
     "MASSBEZUG_UNGEPRUEFT": "Protokoll (Plan 2026-12-04 Punkt 1): das Quadermodell kann die Lage zum Ursprung nicht "
                             "entscheiden, der Maßplan bleibt wie bisher; ein Maß ohne sichtbaren Bezug meldet am Blatt "
                             "BEZUG_OHNE_KANTE (Z-ANS-1), eine Maschinenkoordinate beurteilt der Zeichnungsprüfer",
+    "MASS_ENTFAELLT": "Protokoll (Plan 2026-12-04 Punkt 2, Review 04.12. (6)): Doppelmaß einer berührenden Strecke "
+                      "bzw. Tiefe eines durchgehenden Schnitts; ob das Teil vollständig bemaßt ist, prüft Z-VOLL-1 "
+                      "und der Zeichnungsprüfer",
     "ANSICHT_RICHTUNG": "Protokoll (Plan 2026-12-04 Punkt 4): Blickrichtung einer Ansicht nicht an der Ansicht lesbar, "
                         "nach Projektionsmethode 1 angenommen; eine Angabe von der Gegenseite meldet ANGABE_GEGENSEITE",
 }

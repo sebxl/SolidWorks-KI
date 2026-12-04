@@ -1,0 +1,434 @@
+{
+  "auftrag": "SWKI-LIVE-ZEICHNEN-ursprung_z",
+  "spec": "ursprung_z.yaml",
+  "lauf": 1,
+  "sw_jahr": 2025,
+  "status": "ok",
+  "gestartet": "2026-12-04T16:53:24",
+  "dauer_s": 9.803,
+  "phasen": {
+    "vorbereiten": 4.705,
+    "bauen": 4.609,
+    "speichern": 0.419
+  },
+  "knoten": [
+    {
+      "id": "f1",
+      "typ": "extrusion",
+      "status": "ok",
+      "dauer_s": 0.76,
+      "sw_name": "f1",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": null,
+      "masse": [
+        {
+          "name": "D1@Ebene1",
+          "pfad": "features[0].skizze.ebene.versatz.abstand",
+          "art": "versatz",
+          "bezug": null,
+          "roh": "=ZP",
+          "vorzeichen": -1,
+          "wert": 200.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f1_skizze",
+          "pfad": "features[0].skizze.elemente[0].rechteck.breite",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=BX",
+          "vorzeichen": 1,
+          "wert": 40.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f1_skizze",
+          "pfad": "features[0].skizze.elemente[0].rechteck.hoehe",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=H",
+          "vorzeichen": 1,
+          "wert": 50.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D3@f1_skizze",
+          "pfad": "features[0].skizze.elemente[0].rechteck.mitte[0]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=(X0+BX/2) + (BX) / 2",
+          "vorzeichen": -1,
+          "wert": 110.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D4@f1_skizze",
+          "pfad": "features[0].skizze.elemente[0].rechteck.mitte[1]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=(Y0+H/2) - (H) / 2",
+          "vorzeichen": 1,
+          "wert": 20.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f1",
+          "pfad": "features[0].ende.tiefe",
+          "art": "tiefe",
+          "bezug": null,
+          "roh": "=TA",
+          "vorzeichen": 1,
+          "wert": 12.0,
+          "einheit": "mm"
+        }
+      ]
+    },
+    {
+      "id": "f2",
+      "typ": "extrusion",
+      "status": "ok",
+      "dauer_s": 0.722,
+      "sw_name": "f2",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": null,
+      "masse": [
+        {
+          "name": "D1@Ebene2",
+          "pfad": "features[1].skizze.ebene.versatz.abstand",
+          "art": "versatz",
+          "bezug": null,
+          "roh": "=ZP",
+          "vorzeichen": -1,
+          "wert": 200.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f2_skizze",
+          "pfad": "features[1].skizze.elemente[0].rechteck.breite",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=X0+BX-XS",
+          "vorzeichen": 1,
+          "wert": 15.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f2_skizze",
+          "pfad": "features[1].skizze.elemente[0].rechteck.hoehe",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=H",
+          "vorzeichen": 1,
+          "wert": 50.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D3@f2_skizze",
+          "pfad": "features[1].skizze.elemente[0].rechteck.mitte[0]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=((XS+X0+BX)/2) + (X0+BX-XS) / 2",
+          "vorzeichen": -1,
+          "wert": 110.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D4@f2_skizze",
+          "pfad": "features[1].skizze.elemente[0].rechteck.mitte[1]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=(Y0+H/2) - (H) / 2",
+          "vorzeichen": 1,
+          "wert": 20.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f2",
+          "pfad": "features[1].ende.tiefe",
+          "art": "tiefe",
+          "bezug": null,
+          "roh": "=ST",
+          "vorzeichen": 1,
+          "wert": 2.0,
+          "einheit": "mm"
+        }
+      ]
+    },
+    {
+      "id": "f4",
+      "typ": "schnitt",
+      "status": "ok",
+      "dauer_s": 0.75,
+      "sw_name": "f4",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": null,
+      "masse": [
+        {
+          "name": "D1@f4_skizze",
+          "pfad": "features[2].skizze.elemente[0].langloch.breite",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=LB",
+          "vorzeichen": 1,
+          "wert": 5.5,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f4_skizze",
+          "pfad": "features[2].skizze.elemente[0].langloch.laenge",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=HUB",
+          "vorzeichen": 1,
+          "wert": 16.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D3@f4_skizze",
+          "pfad": "features[2].skizze.elemente[0].langloch.mitte[0]",
+          "art": "lage",
+          "bezug": {
+            "flaeche": {
+              "feature": "f2",
+              "flaeche": "-x"
+            }
+          },
+          "roh": "=XS-KA",
+          "vorzeichen": -1,
+          "wert": 12.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D4@f4_skizze",
+          "pfad": "features[2].skizze.elemente[0].langloch.mitte[1]",
+          "art": "lage",
+          "bezug": "-rand",
+          "roh": "=LZ",
+          "vorzeichen": 1,
+          "wert": 25.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f4",
+          "pfad": "features[2].ende.tiefe",
+          "art": "tiefe",
+          "bezug": null,
+          "roh": "=TA",
+          "vorzeichen": 1,
+          "wert": 12.0,
+          "einheit": "mm"
+        }
+      ]
+    },
+    {
+      "id": "f3",
+      "typ": "extrusion",
+      "status": "ok",
+      "dauer_s": 0.722,
+      "sw_name": "f3",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": null,
+      "masse": [
+        {
+          "name": "D1@Ebene3",
+          "pfad": "features[3].skizze.ebene.versatz.abstand",
+          "art": "versatz",
+          "bezug": null,
+          "roh": "=XB",
+          "vorzeichen": -1,
+          "wert": 120.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f3_skizze",
+          "pfad": "features[3].skizze.elemente[0].rechteck.breite",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=ZE-ZP-TA",
+          "vorzeichen": 1,
+          "wert": 28.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f3_skizze",
+          "pfad": "features[3].skizze.elemente[0].rechteck.hoehe",
+          "art": "groesse",
+          "bezug": null,
+          "roh": "=H",
+          "vorzeichen": 1,
+          "wert": 50.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D3@f3_skizze",
+          "pfad": "features[3].skizze.elemente[0].rechteck.mitte[0]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=(-(ZP+TA+ZE)/2) - (ZE-ZP-TA) / 2",
+          "vorzeichen": 1,
+          "wert": 160.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D4@f3_skizze",
+          "pfad": "features[3].skizze.elemente[0].rechteck.mitte[1]",
+          "art": "lage",
+          "bezug": "ursprung",
+          "roh": "=(Y0+H/2) - (H) / 2",
+          "vorzeichen": 1,
+          "wert": 20.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f3",
+          "pfad": "features[3].ende.tiefe",
+          "art": "tiefe",
+          "bezug": null,
+          "roh": "=TB",
+          "vorzeichen": 1,
+          "wert": 8.0,
+          "einheit": "mm"
+        }
+      ]
+    },
+    {
+      "id": "f5",
+      "typ": "normbohrung",
+      "status": "ok",
+      "dauer_s": 0.796,
+      "sw_name": "f5, f5_fase",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": [
+        [
+          -145.0,
+          62.0,
+          -200.0
+        ]
+      ],
+      "masse": [
+        {
+          "name": "D1@f5_positionen",
+          "pfad": "features[4].positionen[0][0]",
+          "art": "lage",
+          "bezug": "-rand",
+          "roh": "=X0+GX",
+          "vorzeichen": 1,
+          "wert": 5.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f5_positionen",
+          "pfad": "features[4].positionen[0][1]",
+          "art": "lage",
+          "bezug": "+rand",
+          "roh": "=Y0+H-GY",
+          "vorzeichen": -1,
+          "wert": 8.0,
+          "einheit": "mm"
+        }
+      ]
+    },
+    {
+      "id": "f6",
+      "typ": "normbohrung",
+      "status": "ok",
+      "dauer_s": 0.815,
+      "sw_name": "f6, f6_fase",
+      "sw_namen": null,
+      "fehler": null,
+      "punkte": [
+        [
+          -120.0,
+          35.0,
+          -175.0
+        ],
+        [
+          -120.0,
+          55.0,
+          -175.0
+        ]
+      ],
+      "masse": [
+        {
+          "name": "D1@f6_positionen",
+          "pfad": "features[5].positionen[0][0]",
+          "art": "lage",
+          "bezug": "-rand",
+          "roh": "=SZ",
+          "vorzeichen": 1,
+          "wert": 15.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D2@f6_positionen",
+          "pfad": "features[5].positionen[0][1]",
+          "art": "lage",
+          "bezug": "-rand",
+          "roh": "=SV1",
+          "vorzeichen": 1,
+          "wert": 15.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D3@f6_positionen",
+          "pfad": "features[5].positionen[1][0]",
+          "art": "lage",
+          "bezug": "-rand",
+          "roh": "=SZ",
+          "vorzeichen": 1,
+          "wert": 15.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D4@f6_positionen",
+          "pfad": "features[5].positionen[1][1]",
+          "art": "lage",
+          "bezug": {
+            "bohrung": 1
+          },
+          "roh": "=(SV1+SA) - (SV1)",
+          "vorzeichen": 1,
+          "wert": 20.0,
+          "einheit": "mm"
+        },
+        {
+          "name": "D1@f6_fase",
+          "pfad": "features[5].fase",
+          "art": "abstand",
+          "bezug": null,
+          "roh": 0.5,
+          "vorzeichen": 1,
+          "wert": 0.5,
+          "einheit": "mm"
+        }
+      ]
+    }
+  ],
+  "dateien": {
+    "teil": "C:\\Users\\User\\.swki\\arbeit\\SWKI-LIVE-ZEICHNEN-ursprung_z\\lauf-1\\SWKI-LIVE-ZEICHNEN-ursprung_z_UrsprungZ.sldprt",
+    "step": "C:\\Users\\User\\.swki\\arbeit\\SWKI-LIVE-ZEICHNEN-ursprung_z\\lauf-1\\SWKI-LIVE-ZEICHNEN-ursprung_z_UrsprungZ.step"
+  },
+  "fehler": null,
+  "sha256": {
+    "SWKI-LIVE-ZEICHNEN-ursprung_z_UrsprungZ.sldprt": "97e69fa09a0f0929506cb69ea6b0070c34994faedac60ae602303987b782ba82",
+    "SWKI-LIVE-ZEICHNEN-ursprung_z_UrsprungZ.step": "37fb8ca54aa6068e24cfc53d54f7e95ae38ec815096e818313a479dd0c17b3f1"
+  },
+  "verworfen": null,
+  "uebernommen": null,
+  "teile": {},
+  "komponenten": [],
+  "normteile": {},
+  "kaufteile": {},
+  "lizenz": null,
+  "hochgestuft": false,
+  "bestand": null,
+  "neue": {},
+  "ersetzt": {},
+  "neue_dateien": [],
+  "messung": {}
+}

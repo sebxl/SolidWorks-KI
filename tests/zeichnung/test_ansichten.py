@@ -193,20 +193,23 @@ def test_blickrichtungen_methode_1():
     assert blickrichtungen([Ansicht("haupt", "*Oben", winkel_grad=90)], rollen) == {}   # gedreht: unbekannt
 
 
-def test_kamerasaeule_seitenansicht_von_der_eintrittsseite_der_klemm_m5():
-    """Zeichnungsprüfer lauf-6: M5 f4 auf der Vorderseite (+z) hatte keine Ansicht (ANGABE_OHNE_ANSICHT), die
-    Seitenansicht rechts blickte von −z. Jetzt die Ansicht links der Hauptansicht (Blick von +z)."""
+def test_saeule_seitenansicht_von_der_eintrittsseite_der_m5():
+    """Zeichnungsprüfer lauf-6 (Prüfstation, Säule): die M5 auf der Vorderseite (+z) hatte keine Ansicht
+    (ANGABE_OHNE_ANSICHT), die Seitenansicht rechts blickte von −z. Jetzt die Ansicht links der Hauptansicht (Blick von
+    +z). Synthetische Säule `daten/saeule_z.yaml`."""
     from swki.zeichnung.ansichten import weitere_rollen
 
-    spec = _rev2("kamerasaeule_rev2")
+    spec = _rev2("saeule_z")
     a = waehle_ansichten(spec)
     assert a[0] == Ansicht("haupt", "*Links") and [x.rolle for x in a] == ["haupt", "drauf", "seite_rechts"]
     assert weitere_rollen(spec) == ["seite", "unter"]
 
 
-def test_kamerahalter_seitenansicht_von_der_senkung():
-    """Zeichnungsprüfer lauf-6: 3 × M3 mit Senkung auf f4 −x, angegeben in der Ansicht von +x (Senkung verdeckt)."""
-    a = waehle_ansichten(_rev2("kamerahalter_rev2"))
+def test_winkel_seitenansicht_von_der_senkung():
+    """Zeichnungsprüfer lauf-6 (Prüfstation, Winkel): M3 mit Senkung auf −x, angegeben in der Ansicht von +x (Senkung
+    verdeckt). Referenz `zeichnung/ursprung_z.yaml` (2 × M3 auf f3 −x)."""
+    a = waehle_ansichten(yaml.safe_load((Path(__file__).parents[1] / "referenz" / "zeichnung" / "ursprung_z.yaml")
+                                        .read_text(encoding="utf-8")))
     assert a[0].modellansicht == "*Rückseite" and "seite_rechts" in [x.rolle for x in a] and "seite" not in [
         x.rolle for x in a]
 

@@ -35,7 +35,7 @@ def test_spannplatte_gewinde_reihe():
 def test_gewinde_kernloch_nur_bei_anderer_bohrtiefe():
     """Plan 2026-12-04 Punkt 3 (Zeichnungsprüfer lauf-6, Kamerasäule): Bohrtiefe getrennt, wenn `tiefe` ≠
     `gewindetiefe`; gleiche Tiefen, nur `tiefe` oder Durchgang ohne Zeile."""
-    spec = yaml.safe_load((Path(__file__).parent / "daten" / "kamerasaeule_rev2.yaml").read_text(encoding="utf-8"))
+    spec = yaml.safe_load((Path(__file__).parent / "daten" / "saeule_z.yaml").read_text(encoding="utf-8"))
     b = bohrbilder(spec)
     assert bohrungsangabe(_feature(spec, "f2"), spec, b["f2"])[0] == "2 × M5 – 14 tief\nKernloch 16 tief\nSenkung Ø5 × 90°"
     assert bohrungsangabe(_feature(spec, "f4"), spec, b["f4"])[0] == "M5 – 12 tief\nKernloch 14 tief\nSenkung Ø5 × 90°"

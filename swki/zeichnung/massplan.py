@@ -19,10 +19,10 @@ from swki.spec.funktionen import FunktionFehler, aufloesen
 from swki.spec.konturen import kontur_punkte_roh
 from swki.zeichnung.angaben import _enthalten, bohrbilder, bohrungsangabe, reihenzusatz, zahl
 from swki.zeichnung.ansichten import achsvektor, drehachse, elementpunkte, ist_drehteil, profilpunkte
-from swki.zeichnung.quader import quadermodell, schnitt_geht_durch
+from swki.zeichnung.quader import EPS, quadermodell, schnitt_geht_durch
 from swki.zeichnung.toleranzangaben import (FormLage, Toleranz, form_lage_angaben, parameter_toleranzen, rauheitstext,
                                             treibende_parameter)
-from swki.zeichnung.ursprung import entscheide, strecke, ungepruefte
+from swki.zeichnung.ursprung import entscheide, steigung, strecke, ungepruefte
 
 WEG_ARTEN = {"versatz", "konstruktion", "skript"}
 _ARTEN = {"groesse": "laenge"}
@@ -139,8 +139,37 @@ def _angaben(spec: dict) -> tuple[list[Mass], list[str]]:
     return plan, meldungen
 
 
-def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = frozenset()) -> list[Mass]:
+def _beruehren(modell, f1: str, f2: str, achse: int) -> bool:
+    """Berühren oder überlappen sich die Quader zweier Features quer zur Achse (Review 04.12., 3: zwei getrennte
+    Aufsätze gleicher Höhe messen nicht dieselbe Strecke)? Dasselbe Feature immer; ein Feature ohne Quader nie."""
+    if f1 == f2:
+        return True
+    q1, q2 = modell.quader.get(f1), modell.quader.get(f2)
+    if q1 is None or q2 is None:
+        return False
+    return all(q1.lo[i] <= q2.hi[i] + EPS and q2.lo[i] <= q1.hi[i] + EPS for i in range(3) if i != achse)
+
+
+def _toleranz_neu(spec: dict, fid: str, m: dict, basis: str | None, treiber: str | None,
+                  toleranz: Toleranz | None) -> tuple[Toleranz | None, str | None]:
+    """Toleranz eines neuen Lagemaßes (Review 04.12., 4): nur, wenn das Maß sich mit dem Treiber um ±1 ändert; bei −1
+    (Bezug auf der Gegenseite) mit getauschten Abmaßen; sonst keine und eine Meldung."""
+    if toleranz is None or treiber is None:
+        return toleranz, None
+    s = steigung(spec, fid, m, basis, treiber)
+    if s is not None and abs(s - 1) < 1e-3:
+        return toleranz, None
+    if s is not None and abs(s + 1) < 1e-3 and toleranz.passung is None and None not in (toleranz.oben, toleranz.unten):
+        return replace(toleranz, oben=-toleranz.unten, unten=-toleranz.oben), None
+    grund = "nicht rechenbar" if s is None else f"ändert das Maß um {s:+.3g} je mm"
+    return None, (f"TOLERANZ_NICHT_UEBERTRAGEN: {m.get('name')} ({fid}) – {treiber} {grund}; das neue Lagemaß "
+                  "trägt die Toleranz nicht")
+
+
+def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = frozenset(),
+                       meldungen: list[str] | None = None) -> list[Mass]:
     """Modellmaße aus dem Maßprotokoll; `ohne`: Feature-IDs, deren Maße ein anderer Plan liefert (Drehprofil).
+    `meldungen`: nimmt auf, was entfällt (Review 04.12., 6: nie still) und Toleranzen, die nicht übertragbar sind.
 
     Dazu je Bohrung eine Angabe (Stufe 3): Ø und Größe der Bohrung stehen dann im Angabetext, ebenso der Teilkreis
     (Lage einer Bohrung im Kreismuster ab Mitte/Ursprung entfällt); Teilungsmaß der Reihe und Fasen bekommen Textzusätze."""
@@ -153,7 +182,24 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
     modell = quadermodell(spec)
     basis = spec["features"][0]["id"] if spec.get("features") else None
     plan, gesehen, punktmasse = [], set(), set()
-    strecken: dict[tuple, int] = {}   # Punkt 2: (Modellachse, von, bis) → Index im Plan
+    strecken: dict[tuple, list[tuple[int, str]]] = {}   # Punkt 2: (Modellachse, von, bis) → [(Index im Plan, Feature)]
+    meldungen = meldungen if meldungen is not None else []
+
+    def doppelt(s: tuple, fid: str, neu: Mass) -> bool:
+        """Punkt 2 (Review 04.12., 3): dieselbe Strecke eines berührenden Aufsatzes schon im Plan → nur einmal; die
+        Toleranz geht mit. Weicht die Toleranz ab, bleiben beide (die engere ginge sonst verloren)."""
+        for i, f in strecken.get(s, []):
+            if not _beruehren(modell, f, fid, s[0]):
+                continue
+            alt = plan[i]
+            if alt.toleranz is not None and neu.toleranz is not None and alt.toleranz != neu.toleranz:
+                continue
+            if alt.toleranz is None and neu.toleranz is not None:
+                plan[i] = replace(alt, toleranz=neu.toleranz, treiber=neu.treiber, treiber_alle=neu.treiber_alle)
+            meldungen.append(f"MASS_ENTFAELLT: {neu.name or neu.id} ({fid}) – gleiche Strecke wie {alt.name or alt.id}")
+            return True
+        strecken.setdefault(s, []).append((len(plan), fid))
+        return False
     for knoten in protokoll.get("knoten", []):
         fid = knoten.get("id")
         if fid in ohne:
@@ -171,14 +217,21 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
                 gesehen.add(m["name"])
                 alle = treibende_parameter(m.get("roh"), tol)
                 treiber = alle[0] if alle else None
-                plan.append(Mass(":".join((fid, "lage", m["name"])), "neu", "lage", _rund(abs(wahl.bis - wahl.von)), fid,
-                                 geometrie={"modellachse": wahl.achse, "von": wahl.von, "bis": wahl.bis},
-                                 achse=wahl.achse, modus="quer", toleranz=tol.get(treiber), treiber=treiber,
-                                 treiber_alle=tuple(alle) if len(alle) > 1 else ()))
+                toleranz, meldung = _toleranz_neu(spec, fid, m, basis, treiber, tol.get(treiber))
+                if meldung:
+                    meldungen.append(meldung)
+                neu = Mass(":".join((fid, "lage", m["name"])), "neu", "lage", _rund(abs(wahl.bis - wahl.von)), fid,
+                           geometrie={"modellachse": wahl.achse, "von": wahl.von, "bis": wahl.bis},
+                           achse=wahl.achse, modus="quer", toleranz=toleranz, treiber=treiber if toleranz else None,
+                           treiber_alle=tuple(alle) if len(alle) > 1 and toleranz else ())
+                s = (wahl.achse, round(min(wahl.von, wahl.bis), 4), round(max(wahl.von, wahl.bis), 4))
+                if not doppelt(s, fid, neu):
+                    plan.append(neu)
                 continue
             if m["art"] in WEG_ARTEN:
                 continue
             if typ.get(fid) == "schnitt" and pfad.endswith(".ende.tiefe") and schnitt_geht_durch(modell, fid):
+                meldungen.append(f"MASS_ENTFAELLT: {m['name']} ({fid}) – Tiefe eines durchgehenden Schnitts (geht durch)")
                 continue                                              # Punkt 2: Tiefe eines durchgehenden Schnitts
             if typ.get(fid) == "bohrung" and (m["art"] in ("durchmesser", "groesse", "tiefe") or ".senkung." in pfad):
                 continue                                              # Ø, Tiefe und Senkung stehen in der Bohrungsangabe
@@ -211,13 +264,8 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
                        toleranz=tol.get(treiber), treiber=treiber,
                        treiber_alle=tuple(alle) if len(alle) > 1 else ())
             s = strecke(spec, modell, fid, m)
-            if s is not None and s in strecken:  # Punkt 2: dieselbe Strecke schon im Plan; Toleranz geht mit
-                i = strecken[s]
-                if plan[i].toleranz is None and neu.toleranz is not None:
-                    plan[i] = replace(plan[i], toleranz=neu.toleranz, treiber=neu.treiber, treiber_alle=neu.treiber_alle)
+            if s is not None and doppelt(s, fid, neu):  # Punkt 2: dieselbe Strecke schon im Plan; Toleranz geht mit
                 continue
-            if s is not None:
-                strecken[s] = len(plan)
             plan.append(neu)
     return plan + _angaben(spec)[0]
 
@@ -420,6 +468,11 @@ def massplan_meldungen(spec: dict, protokoll: dict | None = None) -> list[str]:
                     aus.append(meldung)
     if protokoll is not None:  # Plan 2026-12-04: Rückfall bei Lagen zum Ursprung nie still
         aus += ungepruefte(spec, protokoll, quadermodell(spec))
+        entfallen: list[str] = []   # Review 04.12. (4, 6): was entfällt bzw. ohne Toleranz bleibt, nie still
+        rotationen = frozenset(f["id"] for f in spec.get("features", []) if f.get("typ") == "rotation")
+        massplan_fraesteil(spec, protokoll, ohne=rotationen if ist_drehteil(spec) and rotationen else frozenset(),
+                           meldungen=entfallen)
+        aus += [x for x in entfallen if x not in aus]
     return aus + _angaben(spec)[1] + anforderung
 
 

@@ -3,12 +3,15 @@
 Punkt 1 – Lagen nie zum Skizzen-/Maschinenursprung: Liegt der Ursprung auf der Messachse außerhalb des Teils (Quader-
 modell, `quader.py`), entfällt jedes Lagemaß zum Ursprung (Maßprotokoll `bezug: ursprung`) und jeder Ebenenversatz
 (`art: versatz`, bisher still weggelassen):
-- am Grundkörper (erstes Feature): er bekommt nur seine Größe;
+- am Grundkörper (erstes Feature), wenn er ein einzelnes Rechteck oder ein Kreis ist: er bekommt nur seine Größe
+  (Review 04.12.: ein Polygon oder mehrere Elemente bekommen Lagen zu den Hüllflächen, sonst blieben Ecken unbemaßt);
 - an einem Element, dessen Kante auf der Messachse bündig mit einer Fläche eines anderen Aufsatzes liegt: die Lage
   folgt aus der Größe ab dieser Fläche;
 - sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse`) von einer Teilfläche zum Merkmal: zum nächsten
   Bezug aus `bezuege`, ohne solche zur nächsten Anlagefläche (Flächenanker eines `bezug` der Spec) oder Außenfläche
-  (Hülle des Teils).
+  (Hülle des Teils). Bei einem Rechteck zielt es auf dessen nähere Kante (die Mitte hat keine), bei Kreis, Langloch
+  und Bohrung auf die Mitte (gesetzt über die Kreiskante). Die Toleranz des Treibers geht mit, wenn das neue Maß sich
+  mit ihm um ±1 ändert (`steigung`; bei −1 mit getauschten Abmaßen), sonst nicht (Meldung).
 Liegt der Ursprung im Teil oder auf einer Außenfläche, bleibt alles wie bisher (Mittellinien der Spannplatte).
 
 Punkt 2 – doppelte Maße über Features: Größen und Tiefen, die dieselbe Strecke messen (gleiche Modellachse, gleiche
@@ -94,6 +97,21 @@ def _ursprung_aussen(modell: Modell, achse: int) -> bool:
     return h is not None and (0.0 < h[0] - EPS or 0.0 > h[1] + EPS)
 
 
+def _ursprung_sicher_innen(modell: Modell) -> bool:
+    """Liegt der Ursprung in der Hülle der bekannten Aufsätze (Review 04.12., 8)? Fehlende Aufsätze können sie nur
+    vergrößern – der Ursprung liegt dann sicher im Teil (keine Meldung MASSBEZUG_UNGEPRUEFT)."""
+    plus = [q for q in modell.quader.values() if q.op == "plus"]
+    return bool(plus) and all(min(q.lo[a] for q in plus) - EPS <= 0.0 <= max(q.hi[a] for q in plus) + EPS
+                              for a in range(3))
+
+
+def _einfacher_grundkoerper(spec: dict, fid: str) -> bool:
+    """Grundkörper aus genau einem Rechteck oder Kreis: seine Größe legt alle Kanten fest (Review 04.12., 1)."""
+    f = next((f for f in spec.get("features", []) if f.get("id") == fid), {})
+    elemente = (f.get("skizze") or {}).get("elemente") or []
+    return len(elemente) == 1 and isinstance(elemente[0], dict) and ("rechteck" in elemente[0] or "kreis" in elemente[0])
+
+
 def _buendig(spec: dict, modell: Modell, fid: str, achse: int, lagen: list[float]) -> bool:
     """Liegt eine der Lagen auf einer Fläche eines Aufsatzes, der in der Spec vor dem Feature steht (quer zur Achse)?
     Nur frühere: zwei Aufsätze, die nur aneinander liegen, verlören sonst beide ihre Lage."""
@@ -133,7 +151,9 @@ def _ort(spec: dict, modell: Modell, fid: str, m: dict, p: dict) -> tuple[int, f
     achse, s = uv_modell(se.orientierung, int(i.group(1)))
     kanten = [s * w]
     e = _element(spec, pfad)
-    if e is not None and (g := _uv_grenzen(e, p)) is not None:
+    # Kanten aus der Größe nur, wo die Mitte sie festlegt (Review 04.12., 2: bei Polygon/Kontur zählte über die Hülle
+    # auch eine innere Ecke als bündig)
+    if e is not None and any(k in e for k in ("rechteck", "kreis", "langloch")) and (g := _uv_grenzen(e, p)) is not None:
         j = int(i.group(1))
         kanten = [s * g[j], s * g[j + 2]]
     return achse, s * w, kanten
@@ -147,8 +167,10 @@ def entscheide(spec: dict, modell: Modell, fid: str, m: dict, basis: str | None)
     p = _parameter(spec)
     ort = _ort(spec, modell, fid, m, p)
     if ort is None or modell.huelle(ort[0]) is None:
-        # Rückfall (wie bisher): nur still, wenn der Ursprung sicher im Teil liegt (Hülle auf allen Achsen bekannt)
-        if all((h := modell.huelle(a)) is not None and not _ursprung_aussen(modell, a) for a in range(3)):
+        # Rückfall (wie bisher): nur still, wenn der Ursprung sicher im Teil liegt (Hülle auf allen Achsen bekannt, oder
+        # in der Hülle der bekannten Aufsätze – Review 04.12., 8)
+        if all((h := modell.huelle(a)) is not None and not _ursprung_aussen(modell, a) for a in range(3)) \
+                or _ursprung_sicher_innen(modell):
             return BEHALTEN
         fehlt = ", ".join(f"{k} ({v})" for k, v in modell.fehlt.items() if k in modell.aufsaetze or k == fid) \
             or "Ebene des Maßes"
@@ -156,14 +178,37 @@ def entscheide(spec: dict, modell: Modell, fid: str, m: dict, basis: str | None)
     achse, c, kanten = ort
     if not _ursprung_aussen(modell, achse):
         return BEHALTEN
-    if fid == basis:
+    if fid == basis and _einfacher_grundkoerper(spec, fid):
         return Entscheidung("weg", "Grundkörper: nur Größe")
     if _buendig(spec, modell, fid, achse, kanten):
         return Entscheidung("weg", "bündig mit einem anderen Aufsatz")
     r = _bezugsflaeche(spec, modell, achse, c)
     if r is None:
         return BEHALTEN
-    return Entscheidung("neu", "Lage zur Teilfläche", achse, round(r, 6), round(c, 6))
+    ziel = c
+    e = _element(spec, m.get("pfad", ""))
+    if e is not None and "rechteck" in e and len(kanten) == 2 and m.get("art") == "lage":
+        ziel = min(kanten, key=lambda x: (abs(x - r), x))   # Rechteckmitte hat keine Kante: die nähere Rechteckkante
+        if abs(ziel - r) < EPS:
+            return Entscheidung("weg", "bündig mit der Bezugsfläche")
+    return Entscheidung("neu", "Lage zur Teilfläche", achse, round(r, 6), round(ziel, 6))
+
+
+def steigung(spec: dict, fid: str, m: dict, basis: str | None, treiber: str, h: float = 1e-3) -> float | None:
+    """Wie ändert sich das neue Maß (Betrag von bis − von), wenn der Treiber um `h` wächst (Review 04.12., 4)? +1: die
+    Toleranz des Treibers gilt unverändert, −1: mit getauschten Abmaßen, sonst (0: Bezug und Merkmal wandern mit) trägt
+    das Maß sie nicht. None, wenn es sich nicht rechnen lässt."""
+    from swki.zeichnung.quader import quadermodell
+
+    p = _parameter(spec)
+    if not isinstance(p.get(treiber), (int, float)):
+        return None
+    vorher = entscheide(spec, quadermodell(spec), fid, m, basis)
+    neu_spec = dict(spec, parameter={**(spec.get("parameter") or {}), treiber: p[treiber] + h})
+    nachher = entscheide(neu_spec, quadermodell(neu_spec), fid, m, basis)
+    if vorher.art != "neu" or nachher.art != "neu":
+        return None
+    return (abs(nachher.bis - nachher.von) - abs(vorher.bis - vorher.von)) / h
 
 
 def strecke(spec: dict, modell: Modell, fid: str, m: dict) -> tuple[int, float, float] | None:
@@ -200,6 +245,8 @@ def ungepruefte(spec: dict, protokoll: dict, modell: Modell) -> list[str]:
         for m in knoten.get("masse") or []:
             e = entscheide(spec, modell, knoten.get("id"), m, basis)
             if e.art == "behalten" and e.grund.startswith("ungeprueft"):
+                folge = ("Ebenenversatz entfällt wie bisher" if m.get("art") == "versatz"   # Review 04.12., 9
+                         else "Lage zum Ursprung wie bisher")
                 aus.append(f"MASSBEZUG_UNGEPRUEFT: {m.get('name')} ({knoten.get('id')}) – {e.grund[len('ungeprueft: '):]}; "
-                           "Lage zum Ursprung wie bisher")
+                           f"{folge}")
     return aus

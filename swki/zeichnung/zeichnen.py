@@ -156,7 +156,8 @@ def _blickrichtung(mu, view) -> str | None:
     return ("+" if dz[i] > 0 else "-") + "xyz"[i]
 
 
-def _blickrichtungen(mu, views: dict, tabelle: dict[str, str], meldungen: list[str]) -> dict[str, str]:
+def _blickrichtungen(mu, views: dict, tabelle: dict[str, str], meldungen: list[str],
+                     eintritt: dict | None = None) -> dict[str, str]:
     """Betrachterseite je Ansicht (Plan 2026-12-04 Punkt 4) an den Ansichten gelesen; die Hauptansicht (Modellansicht,
     Richtung aus der Tabelle bekannt) eicht das Vorzeichen. Ist das nicht möglich, gilt die Tabelle nach Methode 1
     (`ansichten.blickrichtungen`) mit Meldung ANSICHT_RICHTUNG."""
@@ -166,6 +167,10 @@ def _blickrichtungen(mu, views: dict, tabelle: dict[str, str], meldungen: list[s
     if soll is None or ist is None or ist[1] != soll[1] or any(r is None for r in gelesen.values()):
         if tabelle:
             meldungen.append(f"ANSICHT_RICHTUNG: an den Ansichten nicht lesbar ({gelesen}) – Methode 1 angenommen")
+        elif eintritt:  # Review 04.12. (10): gedrehte Hauptansicht ohne Tabelle – Eintrittsseiten ungeprüft, nie still
+            meldungen.append(f"ANSICHT_RICHTUNG: keine Richtungstabelle (gedrehte Hauptansicht), an den Ansichten "
+                             f"{'nicht lesbar' if any(r is None for r in gelesen.values()) else 'ungeeicht'} "
+                             f"({gelesen}) – Angaben ohne Prüfung der Eintrittsseite")
         return dict(tabelle)
     umkehren = ist[0] != soll[0]
     aus = {rolle: (("-" if r[0] == "+" else "+") + r[1]) if umkehren else r for rolle, r in gelesen.items()}
@@ -1220,7 +1225,9 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                       {spec["features"][0]["id"]} if spec.get("features") else set(), gruppe)
         meldungen += bem.meldungen
         meldungen += massplan_meldungen(spec, protokoll)
-        for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)]:
+        kanten_rollen = _kantenmass_rollen(views, plan, blickachsen(ansichten, weitere_rollen(spec)))  # Review 04.12. (7)
+        for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)
+                      and r not in kanten_rollen]:
             if not _loesche_ansicht(drw, views.pop(rolle)):  # Ansicht ohne eigenes Maß entfällt (Design §6.1)
                 meldungen.append(f"ANSICHT_NICHT_GELOESCHT: {rolle} ohne Maß blieb auf dem Blatt")
         groessen = {rolle: _groesse_1zu1(v, mu) for rolle, v in views.items()}   # Teilgröße (Kanten)
@@ -1270,7 +1277,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         mittel, m_meld, umhaengen, langloecher = _mittellinien(drw, mu, views, plan)
         meldungen += m_meld
         notizen: list[_Hinweis] = []  # Bohrungsangaben (Name `hinweise` ist die Ansichtswahl-Funktion)
-        richtungen = _blickrichtungen(mu, views, blickrichtungen(ansichten, weitere_rollen(spec)), meldungen)
+        richtungen = _blickrichtungen(mu, views, blickrichtungen(ansichten, weitere_rollen(spec)), meldungen,
+                                      eintrittsseiten(spec))
         meldungen += _angaben_setzen(drw, mu, views, plan, achsen, enthalten=_enthaltene(spec, plan), hinweise=notizen,
                                      richtungen=richtungen, eintritt=eintrittsseiten(spec))
         # Stufe 4: nach allen Schritten, die Maße über `kurzname` suchen, vor der Reihenanlage (Toleranz und Zusatz
@@ -1583,25 +1591,40 @@ def _hilfslinien_je_mass(views: dict) -> dict[tuple, list[tuple]]:
     return aus
 
 
-def _gegenseite(m: LinMass, umriss: tuple) -> LinMass:
-    """Dasselbe Maß auf der anderen Seite der Ansicht (`reihen.seite` liest die Seite aus der Lage der Maßlinie)."""
+def _auf_seite(m: LinMass, umriss: tuple, ziel: str) -> LinMass:
+    """Dasselbe Maß auf der Seite `ziel` („+“/„-“) der Ansicht (`reihen.seite` liest die Seite aus der Lage der
+    Maßlinie)."""
     lo, hi = (umriss[1], umriss[3]) if m.richtung == "h" else (umriss[0], umriss[2])
-    return replace(m, lage=hi + 1.0 if seite(m, umriss) == "-" else lo - 1.0)
+    return replace(m, lage=hi + 1.0 if ziel == "+" else lo - 1.0)
+
+
+def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, gewechselt: dict) -> list:
+    """Maße aus `_lineare_masse` mit Seitenwechsel (`gewechselt`: (Rolle, Name) → Zielseite; None = beim ersten Mal
+    die Gegenseite der heutigen Lage festhalten). Die Zielseite bleibt über die Runden (Live 04.12.: relativ zur
+    heutigen Lage pendelte das Maß jede Runde zwischen den Seiten)."""
+    aus = []
+    for ann, m, versatz in masse:
+        k = (rolle, namen[m.schluessel])
+        if k in gewechselt:
+            if gewechselt[k] is None:
+                gewechselt[k] = "+" if seite(m, umriss) == "-" else "-"
+            m = _auf_seite(m, umriss, gewechselt[k])
+        aus.append((ann, m, versatz))
+    return aus
 
 
 def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None,
-                    gewechselt: set | frozenset = frozenset()) -> list[tuple[tuple, tuple[float, float]]]:
+                    gewechselt: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
     Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
-    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`)."""
+    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`, `gewechselte_masse`)."""
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
         if gewechselt:
             namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
-            masse = [(ann, _gegenseite(m, umriss) if (rolle, namen[m.schluessel]) in gewechselt else m, versatz)
-                     for ann, m, versatz in masse]
+            masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt)
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         lage = reihen([m for _, m, _ in masse], umriss, eigen)
         for ann, m, versatz in masse:
@@ -1641,7 +1664,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     else:
         pruefen = True
     vorlauf: dict[tuple, float] = {}
-    gewechselt: set[tuple] = set()  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
+    gewechselt: dict[tuple, str | None] = {}  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
 
@@ -1673,7 +1696,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         if fremde_texte is not None:  # Texte, die sich nicht bewegen (Ansichtsbeschriftung, Maßzahlen): Hindernis
             fremde_texte[:] = _fremde_texte(texte(pdf), hinweise or [])
         if beste is None or len(befunde) < beste[0]:  # Review Task 5 (I1): beste Runde merken
-            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []], set(gewechselt))
+            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []], dict(gewechselt))
         if not befunde or runde == runden + 1:
             break
         umgesetzt = False
@@ -1684,13 +1707,13 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         umgesetzt = umgesetzt or bool(vermessen)
         for h in {id(h): h for h in an_hinweis.values() if all(h is not v for v in vermessen)}.values():
             umgesetzt = h.verwerfen() or umgesetzt
-        if runde < runden:  # Nachbesserung A: Hilfslinie durch eine Beschriftung (keine Maßzahl) → Seite wechseln
+        if runde < runden:  # Nachbesserung A: Hilfslinie durch eine Ansichtsbeschriftung → Seite wechseln; nicht an
+            #                 Kennbuchstaben (einzelne Buchstaben an der Schnittlinie, Live 04.12.: „A“ der UrsprungZ)
             fest_texte = [b.rechteck_mm for b in befunde if b.art == "linie_durch_text" and id(b) not in an_hinweis
-                          and not (kennbuchstabe and kennbuchstabe[0] in (b.text, b.anderes))
-                          and not _ist_masszahl(b.rechteck_mm, platz)]
-            wechsel = _seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - gewechselt if fest_texte else set()
+                          and len(b.text.replace(" ", "")) > 2 and not _ist_masszahl(b.rechteck_mm, platz)]
+            wechsel = _seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - set(gewechselt) if fest_texte else set()
             if wechsel:
-                gewechselt |= wechsel
+                gewechselt.update(dict.fromkeys(wechsel))
                 umgesetzt = True
         seiten = set()
         for b in (b for b in befunde if b.art != "ausserhalb"  # Rücken nach außen hilft da nicht
@@ -1763,26 +1786,87 @@ def _kante_quer(linien: list, achse: int, blick: int, lage: float):
     return None
 
 
+def _kreise_modell(view) -> list[tuple]:
+    """Sichtbare Kreiskanten der Ansicht: (Kante, Mitte Modell-mm, Achse) (`ICurve.CircleParams`)."""
+    aus = []
+    for k in list(view.GetVisibleEntities2(callout_leer(), KANTE_SICHTBAR) or ()):
+        try:
+            c = _ruf(k, "GetCurve")
+            if not _ruf(c, "IsCircle"):
+                continue
+            cx, cy, cz, ax, ay, az, *_ = list(_ruf(c, "CircleParams"))
+        except Exception:  # noqa: BLE001 – COM: Kante ohne Kurve überspringen
+            continue
+        aus.append((k, (cx * 1000, cy * 1000, cz * 1000), (ax, ay, az)))
+    return aus
+
+
+def _kreis_quer(kreise: list, achse: int, blick: int, lage: float):
+    """Review 04.12. (5): Kreiskante (Bohrung, Kreis, Langlochbogen), die die Ansicht als Kreis zeigt (Achse entlang der
+    Blickachse) und deren Mitte auf `achse` bei `lage` liegt – ein neues Lagemaß zur Mitte setzt an ihr an (sonst
+    MASS_NICHT_GESETZT, die Mitte hat keine Kante)."""
+    for k, p, n in kreise:
+        if abs(abs(n[blick]) - 1.0) < 1e-6 and abs(p[achse] - lage) < 1e-3:
+            return k, p
+    return None
+
+
+def _kantenmass_ansicht(views: dict, m, achsen: dict[str, int], linien_je: dict, kreise_je: dict):
+    """Erste Ansicht (Hauptansicht zuerst), deren Blickachse quer zur Modellachse des neuen Maßes liegt und die beide
+    Bezüge zeigt: gerade Kante quer zur Achse, sonst Kreiskante mit der Mitte dort. (Rolle, von, bis, Kreis?) oder None.
+    `linien_je`/`kreise_je`: Zwischenspeicher je Rolle."""
+    from swki.zeichnung.bemassen import _linien
+
+    g = m.geometrie
+    a = g["modellachse"]
+    for rolle, v in views.items():
+        blick = achsen.get(rolle)
+        if rolle == "einzelheit" or blick is None or blick == a:
+            continue
+        if rolle not in linien_je:
+            linien_je[rolle] = _linien(v)
+        linien = linien_je[rolle]
+        bezuege = []
+        for lage in (g["von"], g["bis"]):
+            k = _kante_quer(linien, a, blick, lage)
+            if k is None:
+                if rolle not in kreise_je:
+                    kreise_je[rolle] = _kreise_modell(v)
+                k = _kreis_quer(kreise_je[rolle], a, blick, lage)
+                k = None if k is None else (*k, True)
+            else:
+                k = (*k, False)
+            bezuege.append(k)
+        if all(bezuege):
+            return rolle, bezuege[0], bezuege[1]
+    return None
+
+
+def _kantenmass_rollen(views: dict, plan: list, achsen: dict[str, int]) -> set[str]:
+    """Review 04.12. (7): Ansichten, in die neue Kantenmaße kommen – sie bleiben, auch ohne Modellmaß."""
+    from swki.zeichnung.massplan import kantenmass
+
+    linien_je, kreise_je = {}, {}
+    return {w[0] for m in plan if kantenmass(m) and (w := _kantenmass_ansicht(views, m, achsen, linien_je, kreise_je))}
+
+
 def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int], meldungen: list[str]) -> dict[str, int]:
     """Plan 2026-12-04 Punkt 1: neue Lagemaße eines Frästeils (`massplan.kantenmass`) zwischen zwei Kanten quer zur
     Modellachse, in der ersten Ansicht, deren Blickachse quer zu ihr liegt und die beide Kanten zeigt (Hauptansicht
-    zuerst). Danach Wert gegen den Plan (sonst wieder gelöscht) und Toleranz. Liefert die Zahl je Ansicht."""
-    from swki.zeichnung.bemassen import _linien, _loesche
+    zuerst; `_kantenmass_ansicht`, eine Mitte über ihre Kreiskante). Danach Wert gegen den Plan (sonst wieder gelöscht;
+    an einer Kreiskante vorher Bogenbedingung Mitte) und Toleranz. Liefert die Zahl je Ansicht."""
+    from swki.zeichnung.bemassen import _loesche
     from swki.zeichnung.massplan import kantenmass
 
     gesetzt: dict[str, int] = {}
+    linien_je, kreise_je = {}, {}
     for m in (m for m in plan if kantenmass(m)):
         g = m.geometrie
         a = g["modellachse"]
         ok = False
-        for rolle, v in views.items():
-            blick = achsen.get(rolle)
-            if rolle == "einzelheit" or blick is None or blick == a:
-                continue
-            linien = _linien(v)
-            von, bis = _kante_quer(linien, a, blick, g["von"]), _kante_quer(linien, a, blick, g["bis"])
-            if von is None or bis is None:
-                continue
+        wahl = _kantenmass_ansicht(views, m, achsen, linien_je, kreise_je)
+        for rolle, v in ([(wahl[0], views[wahl[0]])] if wahl else []):
+            von, bis = wahl[1], wahl[2]
             t = _ruf(v, "ModelToViewTransform")
             pa, pb = ([c * 1000 for c in mu.CreatePoint(r8_array([x / 1000 for x in p])).MultiplyTransform(t).ArrayData[:2]]
                       for p in (von[1], bis[1]))
@@ -1798,6 +1882,13 @@ def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int]
             if dd is None:
                 continue
             wert = anf.wert_mm(dd)
+            if (wert is None or abs(wert - m.wert) > 0.01) and (von[2] or bis[2]):  # Kreiskante: Bedingung Mitte
+                for i in (i for i, b in enumerate((von, bis)) if b[2]):
+                    try:
+                        dd.GetDimension2(0).SetArcEndCondition(i + 1, anf.BOGEN_MITTE)
+                    except Exception:  # noqa: BLE001 – COM: der Wertvergleich meldet es
+                        pass
+                wert = anf.wert_mm(dd)
             if wert is None or abs(wert - m.wert) > 0.01:
                 _loesche(drw, dd)
                 continue

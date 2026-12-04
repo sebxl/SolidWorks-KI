@@ -492,64 +492,75 @@ def test_lochbild_toleranz_nur_an_den_lochbildmassen():
 
 # --- Ursprung außerhalb (Plan 2026-12-04, Aufgabe A, Punkte 1 und 2) ---------------------------------------------------
 
-def _rev2(name: str):
-    spec = yaml.safe_load((DATEN / f"{name}.yaml").read_text(encoding="utf-8"))
-    protokoll = json.loads((DATEN / f"{name}.protokoll.json").read_text(encoding="utf-8"))
+def _winkel():
+    """Referenz `zeichnung/ursprung_z.yaml` (Winkel in Maschinenkoordinaten) mit dem Maßprotokoll ihres Live-Baus
+    (`test_live_zeichnen.test_zeichnen_ursprung_aussen`, 04.12.2026)."""
+    spec = _lade_ref("zeichnung/ursprung_z.yaml")
+    protokoll = json.loads((DATEN / "ursprung_z.protokoll.json").read_text(encoding="utf-8"))
     return spec, protokoll
 
 
-def test_kamerahalter_keine_lage_zum_maschinenursprung():
-    """Zeichnungsprüfer lauf-6: 172 (zweimal), 17,9 (dreimal) und 208,3 maßen zum Maschinenursprung. Der Grundkörper f1
-    bekommt nur seine Größe; f5 und f4 liegen bündig an f1 (Lage folgt aus ihrer Größe)."""
-    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+def _saeule():
+    """Synthetische Säule (`daten/saeule_z.yaml`) mit einem Protokoll nur der nötigen Einträge."""
+    spec = yaml.safe_load((DATEN / "saeule_z.yaml").read_text(encoding="utf-8"))
+    protokoll = json.loads((DATEN / "saeule_z.protokoll.json").read_text(encoding="utf-8"))
+    return spec, protokoll
+
+
+def test_winkel_keine_lage_zum_maschinenursprung():
+    """Zeichnungsprüfer lauf-6 (Prüfstation): Lagen maßen zum Maschinenursprung. Der Grundkörper f1 (ein Rechteck)
+    bekommt nur seine Größe; f2 und f3 liegen bündig an f1 (Lage folgt aus ihrer Größe)."""
+    plan = massplan_fraesteil(*_winkel())
     namen = {m.name for m in plan if m.quelle == "modell"}
-    for weg in ("D3@f1_skizze", "D4@f1_skizze", "D3@f5_skizze", "D4@f5_skizze", "D3@f4_skizze", "D4@f4_skizze"):
+    for weg in ("D3@f1_skizze", "D4@f1_skizze", "D3@f2_skizze", "D4@f2_skizze", "D3@f3_skizze", "D4@f3_skizze"):
         assert weg not in namen, weg
     assert not [m for m in plan if m.bezug == "ursprung"]
-    assert {"D1@f1_skizze", "D2@f1_skizze", "D1@f1", "D1@f5_skizze", "D1@f5", "D3@f2_skizze", "D4@f2_skizze",
-            "D1@f4_skizze", "D1@f4", "D1@f3_positionen", "D5@f3_positionen"} <= namen
+    assert {"D1@f1_skizze", "D2@f1_skizze", "D1@f1", "D1@f2_skizze", "D1@f2", "D3@f4_skizze", "D4@f4_skizze",
+            "D1@f3_skizze", "D1@f3", "D1@f6_positionen", "D4@f6_positionen"} <= namen
 
 
-def test_kamerahalter_lage_von_schenkel_b_zur_anlagekante():
-    """Die X-Lage von Schenkel B steckte im Ebenenversatz (194,5 zum Ursprung, bisher still weg): jetzt ein neues Maß
-    von der nächsten Anlagefläche (f5 −x, X −187, Bezug des Langlochs) zur Skizzenebene von f4 (X −194,5)."""
-    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+def test_winkel_lage_von_schenkel_b_zur_anlagekante():
+    """Die X-Lage von Schenkel B steckt im Ebenenversatz (120 zum Ursprung, bisher still weg): jetzt ein neues Maß
+    von der nächsten Anlagefläche (f2 −x, X −125, Bezug des Langlochs) zur Skizzenebene von f3 (X −120)."""
+    plan = massplan_fraesteil(*_winkel())
     neu = [m for m in plan if m.quelle == "neu"]
     assert len(neu) == 1, neu
     m = neu[0]
-    assert m.merkmal == "f4" and m.art == "lage" and m.wert == pytest.approx(7.5) and m.name is None
-    assert m.geometrie == {"modellachse": 0, "von": -187.0, "bis": -194.5}
+    assert m.merkmal == "f3" and m.art == "lage" and m.wert == pytest.approx(5.0) and m.name is None
+    assert m.geometrie == {"modellachse": 0, "von": -125.0, "bis": -120.0}
     assert (m.achse, m.modus) == (0, "quer") and m.bezug is None
 
 
-def test_kamerahalter_doppelte_masse_nur_einmal():
-    """Höhe 60 aus f1, f5 und f4 (gleiche Strecke Y 17,9 … 77,9) einmal; die Tiefe des Langlochs (10, geht durch den
-    Schenkel) gar nicht. Gleiche Werte auf anderen Strecken bleiben: Dicke f1 (z) und f4 (x) je 10, Langloch 30 und
-    seine Lage 30."""
-    plan = massplan_fraesteil(*_rev2("kamerahalter_rev2"))
+def test_winkel_doppelte_masse_nur_einmal():
+    """Höhe 50 aus f1, f2 und f3 (gleiche Strecke, die Aufsätze berühren sich) einmal; die Tiefe des Langlochs (12,
+    geht durch den Schenkel) gar nicht – beides gemeldet (MASS_ENTFAELLT)."""
+    spec, protokoll = _winkel()
+    plan = massplan_fraesteil(spec, protokoll)
     namen = [m.name for m in plan if m.quelle == "modell"]
-    assert namen.count("D2@f1_skizze") == 1 and "D2@f5_skizze" not in namen and "D2@f4_skizze" not in namen
-    assert "D1@f2" not in namen
-    werte = sorted(m.wert for m in plan if m.quelle == "modell")
-    assert werte.count(60) == 1 and werte.count(10) == 2 and werte.count(30) == 2
+    assert namen.count("D2@f1_skizze") == 1 and "D2@f2_skizze" not in namen and "D2@f3_skizze" not in namen
+    assert "D1@f4" not in namen
+    assert [m.wert for m in plan if m.quelle == "modell"].count(50) == 1
+    meld = massplan_meldungen(spec, protokoll)
+    assert "MASS_ENTFAELLT: D2@f2_skizze (f2) – gleiche Strecke wie D2@f1_skizze" in meld, meld
+    assert "MASS_ENTFAELLT: D1@f4 (f4) – Tiefe eines durchgehenden Schnitts (geht durch)" in meld, meld
 
 
 def test_doppeltes_mass_gibt_seine_toleranz_weiter():
-    spec, protokoll = _rev2("kamerahalter_rev2")
+    spec, protokoll = _winkel()
     spec["toleranzen"]["H"] = {"oben": 0.05, "unten": -0.05}
     protokoll = json.loads(json.dumps(protokoll))
-    for kn in protokoll["knoten"]:          # nur die Höhe von f5 trägt H im Ausdruck
+    for kn in protokoll["knoten"]:          # nur die Höhe von f2 trägt H im Ausdruck
         for m in kn["masse"]:
-            if m["name"] in ("D2@f1_skizze", "D2@f4_skizze"):
-                m["roh"] = 60
+            if m["name"] in ("D2@f1_skizze", "D2@f3_skizze"):
+                m["roh"] = 50
     plan = {m.name: m for m in massplan_fraesteil(spec, protokoll)}
-    assert "D2@f5_skizze" not in plan
+    assert "D2@f2_skizze" not in plan
     assert plan["D2@f1_skizze"].treiber == "H" and plan["D2@f1_skizze"].toleranz.oben == pytest.approx(0.05)
 
 
-def test_kamerasaeule_grundkoerper_nur_groesse():
-    """Zeichnungsprüfer lauf-6: 187 und 256,8 sind Maschinenkoordinaten. Übrig bleiben 25, 24, 210 und die Randmaße."""
-    plan = massplan_fraesteil(*_rev2("kamerasaeule_rev2"))
+def test_saeule_grundkoerper_nur_groesse():
+    """Säule weit vom Ursprung: die Lage des Grundkörpers (ein Rechteck) zum Ursprung entfällt, die Größe bleibt."""
+    plan = massplan_fraesteil(*_saeule())
     namen = {m.name for m in plan if m.quelle == "modell"}
     assert "D3@f1_skizze" not in namen and "D4@f1_skizze" not in namen
     assert {"D1@f1_skizze", "D2@f1_skizze", "D1@f1", "D1@f4_positionen", "D2@f4_positionen"} <= namen
@@ -565,10 +576,10 @@ def test_ursprung_im_teil_wie_bisher():
 
 def test_ursprung_aussen_ohne_quadermodell_wie_bisher():
     """Kennt das Quadermodell einen Aufsatz nicht (hier eine Skizze auf einer `nahe`-Fläche), bleibt alles beim Alten."""
-    spec, protokoll = _rev2("kamerahalter_rev2")
-    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-194.5, 40, -220]}
+    spec, protokoll = _winkel()
+    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-120, 40, -170]}
     namen = {m.name for m in massplan_fraesteil(spec, protokoll)}
-    assert "D3@f1_skizze" in namen and "D3@f4_skizze" in namen
+    assert "D3@f1_skizze" in namen and "D3@f3_skizze" in namen
 
 
 def test_ursprung_z_versatz_von_schenkel_b_und_angaben():
@@ -625,9 +636,223 @@ def test_bohrmuster_macht_das_quadermodell_nicht_unvollstaendig():
 
 
 def test_rueckfall_auf_ursprung_wird_gemeldet():
-    spec, protokoll = _rev2("kamerahalter_rev2")
-    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-194.5, 40, -220]}
+    spec, protokoll = _winkel()
+    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-120, 40, -170]}
     meld = [x for x in massplan_meldungen(spec, protokoll) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
     assert meld and any("D3@f1_skizze" in x for x in meld), meld
     assert not [x for x in massplan_meldungen(*_spannplatte()) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
-    assert not [x for x in massplan_meldungen(*_rev2("kamerahalter_rev2")) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+    assert not [x for x in massplan_meldungen(*_winkel()) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+
+
+# --- Review 04.12. zu Aufgabe A (Ursprung außerhalb) -------------------------------------------------------------------
+
+def _lage(name, pfad, roh, wert=1.0, art="lage", bezug="ursprung"):
+    return {"name": name, "pfad": pfad, "art": art, "bezug": bezug, "roh": roh, "wert": wert}
+
+
+def _rechteck_feature(fid, mitte, breite, hoehe, ebene="vorne", tiefe=10, typ="extrusion", ende=None):
+    return {"id": fid, "typ": typ, "skizze": {"ebene": ebene, "elemente": [
+        {"rechteck": {"mitte": mitte, "breite": breite, "hoehe": hoehe}}]},
+        "ende": ende or {"typ": "blind", "tiefe": tiefe}}
+
+
+_L_PROFIL = {"parameter": {"X0": 200}, "toleranzen": {}, "features": [
+    {"id": "f1", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [{"polygon": {"punkte": [
+        ["=X0", 100], ["=X0+50", 100], ["=X0+50", 110], ["=X0+10", 110], ["=X0+10", 140], ["=X0", 140]]}}]},
+     "ende": {"typ": "blind", "tiefe": 20}}]}
+_L_PROTOKOLL = {"knoten": [{"id": "f1", "masse": [
+    _lage("D1@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[0][0]", "=X0", 200),
+    _lage("D2@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[1][0]", "=X0+50", 250),
+    _lage("D3@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[2][1]", 110, 110),
+    _lage("D4@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[3][0]", "=X0+10", 210),
+    _lage("D5@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[4][1]", 140, 140),
+    _lage("D6@f1_skizze", "features[0].skizze.elemente[0].polygon.punkte[0][1]", 100, 100),
+    {"name": "D1@f1", "pfad": "features[0].ende.tiefe", "art": "tiefe", "roh": 20, "wert": 20}]}]}
+
+
+def test_polygon_grundkoerper_bekommt_lagen_zu_den_huellflaechen():
+    """Review 04.12. (1): „nur Größe“ gilt nur für ein einzelnes Rechteck oder einen Kreis. Ein L-Profil weit vom
+    Ursprung blieb sonst ohne Lage seiner Ecken (nur die Tiefe 20). Jetzt je Achse und Strecke ein neues Maß, ohne
+    Doppelte: x 50 (Breite) und 10 (Steg), y 40 (Höhe) und 10 (Fuß)."""
+    plan = massplan_fraesteil(_L_PROFIL, _L_PROTOKOLL)
+    neu = sorted((m.geometrie["modellachse"], m.wert) for m in plan if m.quelle == "neu")
+    assert neu == [(0, 10.0), (0, 50.0), (1, 10.0), (1, 40.0)], neu
+    assert not [m for m in plan if m.quelle == "modell" and m.bezug == "ursprung"]
+
+
+def test_rechteck_grundkoerper_weiter_nur_groesse():
+    spec = {"parameter": {}, "features": [_rechteck_feature("f1", [-150, 20], 40, 20)]}
+    prot = {"knoten": [{"id": "f1", "masse": [
+        _lage("D3@f1_skizze", "features[0].skizze.elemente[0].rechteck.mitte[0]", -150, 150),
+        _lage("D4@f1_skizze", "features[0].skizze.elemente[0].rechteck.mitte[1]", 20, 20)]}]}
+    assert massplan_fraesteil(spec, prot) == []
+
+
+def test_polygon_buendig_nur_am_gemessenen_punkt():
+    """Review 04.12. (2): Bündigkeit eines Polygons über seinen Hüllquader verwarf auch eine innere Ecke. Der Aufsatz a
+    (Polygon, Ecken bei x −130, −115, −100) liegt mit x −130 bündig an f1 (x −170 … −130); die innere Ecke −115
+    braucht ihr Maß."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [
+        _rechteck_feature("f1", [-150, 20], 40, 20),
+        {"id": "a", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [{"polygon": {"punkte": [
+            [-130, 30], [-100, 30], [-100, 40], [-115, 40], [-115, 50], [-130, 50]]}}]},
+         "ende": {"typ": "blind", "tiefe": 10}}]}
+    m = quadermodell(spec)
+    innen = _lage("D4@a_skizze", "features[1].skizze.elemente[0].polygon.punkte[3][0]", -115, 115)
+    aussen = _lage("D1@a_skizze", "features[1].skizze.elemente[0].polygon.punkte[0][0]", -130, 130)
+    assert entscheide(spec, m, "a", aussen, "f1").art == "weg"
+    e = entscheide(spec, m, "a", innen, "f1")
+    assert e.art == "neu" and abs(e.bis - e.von) == pytest.approx(15.0)
+
+
+def test_rechteckmitte_neu_zielt_auf_die_naehere_kante():
+    """Review 04.12. (5): ein neues Maß zur Mitte fand keine Kante (MASS_NICHT_GESETZT). Beim Rechteck zielt es auf
+    die nähere Rechteckkante; die Lage der Mitte folgt mit der Größe."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [_rechteck_feature("f1", [-150, 20], 40, 20),
+                                         _rechteck_feature("a", [-140, 40], 10, 10)]}
+    lage = _lage("D3@a_skizze", "features[1].skizze.elemente[0].rechteck.mitte[0]", -140, 140)
+    e = entscheide(spec, quadermodell(spec), "a", lage, "f1")
+    assert (e.art, e.von, e.bis) == ("neu", -130.0, -135.0)     # Außenfläche x −130, Rechteck x −145 … −135
+
+
+def test_toleranz_geht_nur_mit_wenn_der_treiber_das_neue_mass_treibt():
+    """Review 04.12. (4): Toleranz nur übertragen, wenn das neue Maß sich mit dem Treiber um ±1 ändert; bei −1 mit
+    getauschten Abmaßen, sonst nicht (TOLERANZ_NICHT_UEBERTRAGEN)."""
+    def spec(lage_x, p=15):
+        return {"parameter": {"P": p, "B": 10}, "toleranzen": {"P": {"oben": 0.05, "unten": -0.01}},
+                "features": [_rechteck_feature("f1", [-150, 20], 40, 20),
+                             {"id": "b", "typ": "bohrung", "durchmesser": 5, "durch": True,
+                              "flaeche": {"feature": "f1", "flaeche": "+z"}, "positionen": [[lage_x, 20]]}]}
+
+    def prot(roh):
+        return {"knoten": [{"id": "b", "masse": [_lage("D1@b_positionen", "features[1].positionen[0][0]", roh, 1)]}]}
+
+    plus = {m.id: m for m in massplan_fraesteil(spec("=-170+P"), prot("=-170+P"))}["b:lage:D1@b_positionen"]
+    assert plus.toleranz == Toleranz(None, 0.05, -0.01, False) and plus.wert == pytest.approx(15)
+    # x −130 − P = −160 liegt näher an −170: das Maß ist 40 − P, wächst also mit −P
+    minus = {m.id: m for m in massplan_fraesteil(spec("=-130-P", 30), prot("=-130-P"))}["b:lage:D1@b_positionen"]
+    assert minus.toleranz == Toleranz(None, 0.01, -0.05, False) and minus.wert == pytest.approx(10)  # Abmaße getauscht
+    # Bezug und Merkmal wandern beide mit P: das Maß trägt die Toleranz nicht
+    s = spec("=-160+P")
+    s["features"][0]["skizze"]["elemente"][0]["rechteck"]["mitte"] = ["=-150+P", 20]
+    p = prot("=-160+P")
+    ohne = {m.id: m for m in massplan_fraesteil(s, p)}["b:lage:D1@b_positionen"]
+    assert ohne.toleranz is None
+    assert any(x.startswith("TOLERANZ_NICHT_UEBERTRAGEN: D1@b_positionen") for x in massplan_meldungen(s, p))
+
+
+def test_doppelmass_nur_bei_beruehrenden_aufsaetzen_und_gleicher_toleranz():
+    """Review 04.12. (3): zwei getrennte Aufsätze gleicher Höhe bleiben beide bemaßt; berühren sie sich, zählt die
+    Strecke einmal – mit abweichender Toleranz nicht (sonst ginge die engere verloren)."""
+    def spec(x2, tol2):
+        return {"parameter": {"H1": 20, "H2": 20}, "toleranzen": {"H1": {"oben": 0.1, "unten": -0.1}, **tol2},
+                "features": [_rechteck_feature("f1", [0, 10], 40, "=H1"), _rechteck_feature("f2", [x2, 10], 10, "=H2")]}
+    prot = {"knoten": [
+        {"id": "f1", "masse": [_lage("D2@f1_skizze", "features[0].skizze.elemente[0].rechteck.hoehe", "=H1", 20,
+                                     art="groesse", bezug=None)]},
+        {"id": "f2", "masse": [_lage("D2@f2_skizze", "features[1].skizze.elemente[0].rechteck.hoehe", "=H2", 20,
+                                     art="groesse", bezug=None)]}]}
+    getrennt = {m.name for m in massplan_fraesteil(spec(100, {}), prot)}
+    assert getrennt == {"D2@f1_skizze", "D2@f2_skizze"}
+    anliegend = {m.name for m in massplan_fraesteil(spec(25, {}), prot)}
+    assert anliegend == {"D2@f1_skizze"}
+    konflikt = {m.name for m in massplan_fraesteil(spec(25, {"H2": {"oben": 0.01, "unten": 0}}), prot)}
+    assert konflikt == {"D2@f1_skizze", "D2@f2_skizze"}
+    assert not [x for x in massplan_meldungen(spec(25, {"H2": {"oben": 0.01, "unten": 0}}), prot)
+                if x.startswith("TOLERANZ_OHNE_MASS")]
+
+
+def test_weglassen_wird_gemeldet():
+    """Review 04.12. (6): Tiefe eines durchgehenden Schnitts und Doppelmaße entfallen nie still."""
+    spec = {"parameter": {}, "features": [_rechteck_feature("f1", [0, 10], 40, 20),
+                                         _rechteck_feature("f2", [25, 10], 10, 20),
+                                         {"id": "s", "typ": "schnitt", "skizze": {
+                                             "ebene": {"feature": "f1", "flaeche": "+z"},
+                                             "elemente": [{"kreis": {"mitte": [0, 10], "durchmesser": 5}}]},
+                                          "ende": {"typ": "blind", "tiefe": 10}}]}
+    prot = {"knoten": [
+        {"id": "f1", "masse": [_lage("D2@f1_skizze", "features[0].skizze.elemente[0].rechteck.hoehe", 20, 20,
+                                     art="groesse", bezug=None)]},
+        {"id": "f2", "masse": [_lage("D2@f2_skizze", "features[1].skizze.elemente[0].rechteck.hoehe", 20, 20,
+                                     art="groesse", bezug=None)]},
+        {"id": "s", "masse": [{"name": "D1@s", "pfad": "features[2].ende.tiefe", "art": "tiefe", "roh": 10,
+                               "wert": 10}]}]}
+    meld = massplan_meldungen(spec, prot)
+    assert "MASS_ENTFAELLT: D2@f2_skizze (f2) – gleiche Strecke wie D2@f1_skizze" in meld, meld
+    assert "MASS_ENTFAELLT: D1@s (s) – Tiefe eines durchgehenden Schnitts (geht durch)" in meld, meld
+
+
+def test_ursprung_nur_auf_einer_achse_aussen():
+    """Nur die Achse mit dem Ursprung außerhalb wird umgestellt; auf der anderen bleibt die Lage zum Ursprung."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [_rechteck_feature("f1", [-150, 0], 40, 20),
+                                         _rechteck_feature("a", [-140, 5], 10, 4)]}
+    m = quadermodell(spec)
+    x = _lage("D3@a_skizze", "features[1].skizze.elemente[0].rechteck.mitte[0]", -140, 140)
+    y = _lage("D4@a_skizze", "features[1].skizze.elemente[0].rechteck.mitte[1]", 5, 5)
+    assert entscheide(spec, m, "a", x, "f1").art == "neu"
+    assert entscheide(spec, m, "a", y, "f1").art == "behalten"
+
+
+def test_mittig_und_umkehren_im_quadermodell():
+    """Endbedingung mittig und `umkehren` (Schnitt gegen, Extrusion entlang der Normalen)."""
+    from swki.zeichnung.quader import quadermodell
+
+    spec = {"parameter": {}, "features": [
+        _rechteck_feature("f1", [0, 0], 40, 20, ende={"typ": "mittig", "tiefe": 10}),
+        _rechteck_feature("f2", [0, 0], 10, 10, ende={"typ": "blind", "tiefe": 3, "umkehren": True})]}
+    m = quadermodell(spec)
+    assert (m.quader["f1"].lo[2], m.quader["f1"].hi[2]) == (-5.0, 5.0)
+    assert (m.quader["f2"].lo[2], m.quader["f2"].hi[2]) == (-3.0, 0.0)
+
+
+def test_bohrung_auf_einer_taschenflaeche_lage_zur_teilflaeche():
+    """Bohrung im Taschenboden eines Teils weit vom Ursprung: ihre Lage wird ein neues Maß zur nächsten Teilfläche
+    (Mitte über die Kreiskante gesetzt), nicht zum Ursprung."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = {"parameter": {}, "features": [
+        _rechteck_feature("f1", [-150, 20], 40, 20),
+        {"id": "t", "typ": "schnitt", "skizze": {"ebene": {"feature": "f1", "flaeche": "+z"},
+                                                "elemente": [{"rechteck": {"mitte": [-150, 20], "breite": 20,
+                                                                           "hoehe": 10}}]},
+         "ende": {"typ": "blind", "tiefe": 4}},
+        {"id": "b", "typ": "bohrung", "durchmesser": 3, "durch": True, "flaeche": {"feature": "t", "flaeche": "-z"},
+         "positionen": [[-155, 20]]}]}
+    m = quadermodell(spec)
+    e = entscheide(spec, m, "b", _lage("D1@b_positionen", "features[2].positionen[0][0]", -155, 155), "f1")
+    assert e.art == "neu" and e.bis == pytest.approx(-155.0) and e.von == pytest.approx(-170.0)
+
+
+def test_kein_ungeprueft_wenn_der_ursprung_in_den_bekannten_aufsaetzen_liegt():
+    """Review 04.12. (8): unbekannter Aufsatz, Ursprung aber in der Hülle der bekannten – keine Meldung."""
+    spec = {"parameter": {}, "features": [
+        _rechteck_feature("f1", [0, 0], 40, 20),
+        {"id": "a", "typ": "extrusion", "skizze": {"ebene": {"nahe": [0, 0, 10]}, "elemente": [
+            {"rechteck": {"mitte": [5, 5], "breite": 4, "hoehe": 4}}]}, "ende": {"typ": "blind", "tiefe": 3}}]}
+    prot = {"knoten": [{"id": "a", "masse": [
+        _lage("D3@a_skizze", "features[1].skizze.elemente[0].rechteck.mitte[0]", 5, 5)]}]}
+    spec["features"][0]["ende"] = {"typ": "mittig", "tiefe": 10}
+    assert not [x for x in massplan_meldungen(spec, prot) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+
+
+def test_ungeprueft_versatz_sagt_entfaellt():
+    """Review 04.12. (9): ein ungeprüfter Ebenenversatz fällt (wie bisher) weg – die Meldung sagt das."""
+    spec = {"parameter": {}, "features": [
+        _rechteck_feature("f1", [-150, 20], 40, 20),
+        {"id": "a", "typ": "extrusion", "skizze": {"ebene": {"nahe": [-150, 20, 10]}, "elemente": [
+            {"rechteck": {"mitte": [-150, 20], "breite": 4, "hoehe": 4}}]}, "ende": {"typ": "blind", "tiefe": 3}},
+        _rechteck_feature("c", [-150, 20], 4, 4, ebene={"versatz": {"ebene": "vorne", "abstand": 30}})]}
+    prot = {"knoten": [{"id": "c", "masse": [{"name": "D1@Ebene9", "pfad": "features[2].skizze.ebene.versatz.abstand",
+                                              "art": "versatz", "roh": 30, "wert": 30}]}]}
+    meld = [x for x in massplan_meldungen(spec, prot) if x.startswith("MASSBEZUG_UNGEPRUEFT")]
+    assert meld and all("Ebenenversatz entfällt wie bisher" in x for x in meld), meld

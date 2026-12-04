@@ -2,6 +2,7 @@
 (Review I1, I5)."""
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -650,3 +651,51 @@ def test_hilfslinie_durch_ansichtsbeschriftung_wechselt_die_seite():
     platz = [(("drauf", "h", "-"), (158.9, 36.3), 14.2), (("haupt", "v", "+"), (225.6, 177.0), 11.4)]
     assert not _ist_masszahl(schnitt, platz)
     assert _ist_masszahl((222.7, 171.3, 228.5, 182.7), platz)      # „30,00“ senkrecht
+
+
+def test_blickrichtung_ohne_tabelle_gemeldet(monkeypatch):
+    """Review 04.12. (10): gedrehte Hauptansicht – leere Tabelle: nie still, wenn eine Angabe eine Eintrittsseite hat
+    (Drehteil ohne solche Angabe, z. B. BuchseZ: keine Meldung, live 04.12.)."""
+    monkeypatch.setattr(z, "_blickrichtung", lambda mu, v: None)
+    meld = []
+    assert z._blickrichtungen(None, {"haupt": object()}, {}, meld, {"f3": "-x"}) == {}
+    assert len(meld) == 1 and meld[0].startswith("ANSICHT_RICHTUNG:")
+    meld = []
+    assert z._blickrichtungen(None, {"haupt": object()}, {}, meld, {}) == {} and meld == []
+
+
+def test_neues_lagemass_zur_mitte_ueber_die_kreiskante(monkeypatch):
+    """Review 04.12. (5): ein neues Lagemaß zur Mitte einer Bohrung fand keine gerade Kante (MASS_NICHT_GESETZT); jetzt
+    die Kreiskante, die die Ansicht als Kreis zeigt (Achse entlang der Blickachse), mit der Mitte auf der Lage.
+    Review 04.12. (7): die Ansicht dafür bleibt, auch ohne Modellmaß."""
+    from swki.zeichnung import bemassen
+
+    m = Mass("b:lage:D1@b", "neu", "lage", 15.0, "b", geometrie={"modellachse": 0, "von": -170.0, "bis": -155.0},
+             achse=0, modus="quer")
+    linien = {"haupt": [("kante_x170", (-170.0, 0.0, 0.0), (0.0, 1.0, 0.0))],
+              "seite": [("kante_x170_seite", (-170.0, 0.0, 0.0), (0.0, 1.0, 0.0))]}
+    kreise = {"haupt": [("kreis_b", (-155.0, 20.0, 5.0), (0.0, 0.0, 1.0)),       # als Kreis gesehen (Blick z)
+                        ("kreis_falsch", (-150.0, 20.0, 5.0), (0.0, 0.0, 1.0))],
+              "seite": [("kreis_b_kante", (-155.0, 20.0, 5.0), (0.0, 0.0, 1.0))]}  # Blick y: Kreis von der Seite
+    views = {"seite": "seite", "haupt": "haupt"}
+    monkeypatch.setattr(bemassen, "_linien", lambda v: linien[v])
+    monkeypatch.setattr(z, "_kreise_modell", lambda v: kreise[v])
+    wahl = z._kantenmass_ansicht(views, m, {"seite": 1, "haupt": 2}, {}, {})
+    assert wahl[0] == "haupt" and wahl[1][0] == "kante_x170" and wahl[2][0] == "kreis_b" and wahl[2][2]
+    assert z._kantenmass_rollen(views, [m], {"seite": 1, "haupt": 2}) == {"haupt"}
+    assert z._kreis_quer(kreise["haupt"], 0, 1, -155.0) is None             # Blick y: kein Kreis in Ansicht
+
+
+def test_seitenwechsel_bleibt_ueber_die_runden():
+    """Live 04.12. (UrsprungZ): der Wechsel relativ zur heutigen Lage pendelte das Maß jede Runde zwischen den Seiten.
+    Die Zielseite wird beim ersten Mal festgehalten."""
+    from swki.zeichnung.reihen import LinMass, seite
+
+    umriss = (145.0, 163.0, 197.0, 225.0)
+    gewechselt = {("haupt", "D2@f4_skizze"): None}
+    masse = [("ann", LinMass(0, "v", 186.5, 202.5, 203.8, 14.2), 0.0)]
+    eins = z.gewechselte_masse(masse, ["D2@f4_skizze"], "haupt", umriss, gewechselt)
+    assert seite(eins[0][1], umriss) == "-" and gewechselt[("haupt", "D2@f4_skizze")] == "-"
+    zwei = z.gewechselte_masse([("ann", replace(m, lage=140.0), v) for _, m, v in masse], ["D2@f4_skizze"], "haupt",
+                               umriss, gewechselt)          # nächste Runde: Maß steht schon links
+    assert seite(zwei[0][1], umriss) == "-"
