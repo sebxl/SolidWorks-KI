@@ -1212,9 +1212,15 @@ meldet am alten Blatt der Säule genau 210 (D1@f1) und 200 (D2@f5) „reicht in 
   `swki api pruefe-code` ohne Befund (keine neuen API-Aufrufe, `IView.Position` wie bisher).
 
 Grenzen:
-- **Rücken der Nachbaransicht** ist nur per Unit-Test belegt; live gab es keinen Fall. Bei Säule und Halter reichte die
-  Lücke nach der Seitenwahl. Ein Grenzfall beim Halter: Die Schätzung der Tiefen dort kam auf keine Verschiebung,
-  obwohl die Schätzung nach den Endlagen 1,2 mm verlangt hätte. Am Blatt liegen die Zahlen 8 mm auseinander.
+- **Rücken der Nachbaransicht:** Im regulären Lauf rückte bei Säule und Halter nichts. Erzwungen (Scratch,
+  `LUECKE_MM` = 30) rückte der Schnitt A-A des Halters 9,3 mm nach unten. Flucht, Beschriftung, Maße und Schraffur
+  gingen mit, `zeichnung pruefen` blieb bestanden ohne Mängel (`scratchpad/les_ruecken.py`). Belegt ist damit nur das
+  Rücken nach unten; seitlich nur per Unit-Test.
+- **Strukturgrenze (Halter):** `abstaende` bemisst die Lücke vor der Lesbarkeitsschleife. Damals stand „10,00“ des
+  Schnitts noch unten (Protokoll: Lage 58,5, Seite „-“). Erst der Seitenwechsel an „SCHNITT A-A“ (Nachbesserung A)
+  holte es nach oben in die Lücke zur Hauptansicht. Dort teilen sich jetzt 15 / 40 (Hauptansicht) und 10 / 7,5
+  (Schnitt) die 38,8 mm. Am Blatt liegen die Zahlen 8 mm auseinander, ohne Befund. Der Seitenwechsel prüft die Lücke
+  nicht, anders als `_rueckt_frei` den Reihenabstand.
 - Die Lücke wird nur zwischen der Hauptansicht und ihren direkten Nachbarn betrachtet.
 - `huellring_stoesst` schätzt nach Zeichenzahl, nicht nach der Schriftbreite.
 - Die Einzelheit hat im Rückleser keinen Körper (ihre Kanten sind die ganzen Modellkanten). Hilfslinien in eine
