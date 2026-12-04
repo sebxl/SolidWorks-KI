@@ -951,6 +951,8 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     # Bezeichnung der Ansichten, sichtbarer Bezug
     "EINZELHEIT_BUCHSTABE": ("ansichten", "Z-ANS-2"), "SCHNITT_BUCHSTABE": ("ansichten", "Z-ANS-2"),
     "BEZUG_OHNE_KANTE": ("ansichten", "Z-ANS-1"), "MITTELLINIE_NICHT_GEZEICHNET": ("ansichten", "Z-ANS-1"),
+    # Plan 2026-12-04 Punkt 4: Bohrungsangabe in einer Ansicht von der Gegenseite (Senkung, Fase, Sackloch verdeckt)
+    "ANGABE_GEGENSEITE": ("ansichten", "Z-ANS-1"),
     # Anforderungen: Regel der Angabe
     "TOLERANZ_NICHT_GESETZT": ("toleranzen", "Z-TOL-1"), "TOLERANZ_OHNE_MASS": ("toleranzen", "Z-TOL-1"),
     "TOLERANZ_MEHRDEUTIG": ("toleranzen", "Z-TOL-1"), "FORM_LAGE_IT_OHNE_TABELLE": ("toleranzen", "Z-TOL-1"),
@@ -1007,6 +1009,8 @@ NUR_BERICHT: dict[str, str] = {
     "FORMAT_ERSATZ": "Z1.5: der Formatsatz hat das gewollte Blattformat nicht, das nächstgrößere ist genommen (Hinweis)",
     "SCHRIFTFELD_EINGEPASST": "Z1.5: Schrift eines Felds verkleinert, damit der Wert ins Feld passt (Protokoll); ob er "
                               "passt, prüft SCHRIFTFELD_UEBERLAUF",
+    "ANSICHT_RICHTUNG": "Protokoll (Plan 2026-12-04 Punkt 4): Blickrichtung einer Ansicht nicht an der Ansicht lesbar, "
+                        "nach Projektionsmethode 1 angenommen; eine Angabe von der Gegenseite meldet ANGABE_GEGENSEITE",
 }
 _CODE = re.compile(r"^([A-Z][A-Z_]+):")
 _SAMMEL_RAUHEIT_REGEL = ("sammelangaben", "Z-SAM-7")

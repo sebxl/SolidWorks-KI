@@ -1,0 +1,73 @@
+# Referenz Zeichnungsableitung: Teil in Maschinenkoordinaten, Ursprung weit außerhalb (Plan 2026-12-04, Aufgabe A).
+# Nur für Bau-, Zeichnungs- und Prüf-Tests; Aufbau nach dem Kamerahalter Rev2 der Prüfstation AP 6.8 (Winkel):
+# - Schenkel A (f1): X −150 … −110, Y 20 … 70, Z −200 … −188; auf der Rückseite (Z −200) die Anlagestufe f2
+#   X −125 … −110, 2 tief (umkehren); ihre −x-Fläche (X −125) ist die Anlagekante.
+# - Langloch f4 durch Schenkel A, 12 ±0,1 ab der Anlagekante (KA), 25 über der Unterkante; Tiefe = Schenkeldicke.
+# - Schenkel B (f3) auf der Versatzebene „rechts“ X −120, 8 dick nach +x, von der Vorderseite Z −188 bis Z −160.
+# - M4 in der Rückseite von Schenkel A mit Bohrtiefe 10 ≠ Gewindetiefe 8.
+# - 2 × M3 Zylinderschraube in Schenkel B von −x (Senkung auf der −x-Seite).
+# Erwartung (ohne SolidWorks: tests/zeichnung): keine Lage zum Ursprung, Lage von Schenkel B 5 ab der Anlagekante,
+# Höhe 50 einmal, keine Langlochtiefe, „Kernloch 10 tief“, Angabe der M3 in der Ansicht von −x, Blatt 1:1.
+art: teil
+name: UrsprungZ
+verfahren: fraesen
+material: "6061-T6 (SS)"
+eigenschaften: {Benennung: Winkel Ursprung außen}
+halbzeug: {art: flach, norm: "EN 755-5", masse: "45 x 55 x 50"}
+toleranzen:
+  KA: {oben: 0.1, unten: -0.1}     # Langloch ab der Anlagekante
+parameter: {X0: -150, BX: 40, Y0: 20, H: 50, ZP: -200, TA: 12, XS: -125, ST: 2, KA: 12, LZ: 45, HUB: 16, LB: 5.5,
+            WL: 90, XB: -120, TB: 8, ZE: -160, GX: 5, GY: 8, GT: 10, GG: 8, SZ: 175, SV1: 35, SA: 20}
+features:
+  - id: f1            # Schenkel A
+    typ: extrusion
+    skizze:
+      ebene: {versatz: {ebene: vorne, abstand: "=ZP"}}
+      elemente: [{rechteck: {mitte: ["=X0+BX/2", "=Y0+H/2"], breite: "=BX", hoehe: "=H"}}]
+    ende: {typ: blind, tiefe: "=TA"}
+  - id: f2            # Anlagestufe hinter Schenkel A
+    typ: extrusion
+    skizze:
+      ebene: {versatz: {ebene: vorne, abstand: "=ZP"}}
+      elemente: [{rechteck: {mitte: ["=(XS+X0+BX)/2", "=Y0+H/2"], breite: "=X0+BX-XS", hoehe: "=H"}}]
+    ende: {typ: blind, tiefe: "=ST", umkehren: true}
+  - id: f4            # Langloch ab der Anlagekante, durch Schenkel A
+    typ: schnitt
+    skizze:
+      ebene: {feature: f1, flaeche: "-z"}
+      elemente:
+        - {langloch: {mitte: ["=XS-KA", "=LZ"], laenge: "=HUB", breite: "=LB", winkel: "=WL",
+                      bezug: {u: {flaeche: {feature: f2, flaeche: "-x"}}, v: "-rand"}}}
+    ende: {typ: blind, tiefe: "=TA"}
+  - id: f3            # Schenkel B auf der Versatzebene X −120 (u = −z)
+    typ: extrusion
+    skizze:
+      ebene: {versatz: {ebene: rechts, abstand: "=XB"}}
+      elemente: [{rechteck: {mitte: ["=-(ZP+TA+ZE)/2", "=Y0+H/2"], breite: "=ZE-ZP-TA", hoehe: "=H"}}]
+    ende: {typ: blind, tiefe: "=TB"}
+  - id: f5            # M4 in der Rückseite von Schenkel A, Bohrtiefe ≠ Gewindetiefe
+    typ: normbohrung
+    art: gewinde
+    groesse: M4
+    flaeche: {feature: f1, flaeche: "-z"}
+    positionen: [["=X0+GX", "=Y0+H-GY"]]
+    tiefe: "=GT"
+    gewindetiefe: "=GG"
+    bezug: {u: "-rand", v: "+rand"}
+    fase: nenn
+  - id: f6            # 2 × M3 Zylinderschraube in Schenkel B von −x
+    typ: normbohrung
+    art: zylinderschraube
+    groesse: M3
+    flaeche: {feature: f3, flaeche: "-x"}
+    positionen: [["=SZ", "=SV1"], ["=SZ", "=SV1+SA"]]
+    durch: true
+    bezug: {u: "-rand", v: ["-rand", {bohrung: 1}]}
+    fase: 0.5
+pruefung:
+  huellquader: auto
+  volumen: {soll: auto}
+  masse_pruefen:
+    - {was: Anlagekante (X), von: {punkt: [0, 0, 0]}, zu: {feature: f2, flaeche: "-x"}, soll: "=-XS"}
+    - {was: Schenkel B (X), von: {feature: f2, flaeche: "-x"}, zu: {feature: f3, flaeche: "-x"}, soll: "=XB-XS"}
+    - {was: Schenkel B Dicke, von: {feature: f3, flaeche: "-x"}, zu: {feature: f3, flaeche: "+x"}, soll: "=TB"}

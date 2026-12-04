@@ -258,7 +258,7 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         assert not any(m.startswith("ANGABE_") for m in z["meldungen"]), z["meldungen"]
         with pymupdf.open(z["pdf"]) as doc:
             text = doc[0].get_text()
-        erwartet = (["5 × M6 – 10 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
+        erwartet = (["5 × M6 – 10 tief", "Kernloch 12 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
                      "4 × 30,00 (= 120)", "DETAIL Z"] if not drehteil
                     else ["4 × Ø6 – durch", "TK Ø40"])
         for zeile in erwartet:
@@ -361,7 +361,7 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
                 erwartet.append("Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4")
         else:
             # Stiftangabe dreizeilig ohne Strich am Zeilenende (Nachbesserung D), Ⓔ als Hüllsymbol (unten)
-            erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C",
+            erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C", "Kernloch 12 tief",
                          "DETAIL Z"]
             # Anmerkungen als ganze Zeilen (sonst erfüllt „±0,02“ schon „0,02“): Rauheit, ▱-Rahmen, //-Rahmen mit Bezug
             zeilen = {" ".join(z.split()) for z in roh.splitlines()}
@@ -465,5 +465,54 @@ def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
         p = {x["id"]: x for x in b["pruefungen"]}
         assert p["sammelangaben"]["ok"] is True and "Z-SAM-8" in p["sammelangaben"]["regeln"], b["maengel"]
         assert p["toleranzen"]["ok"] is True, b["maengel"]
+    finally:
+        shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
+
+
+# Ursprung außerhalb (Plan 2026-12-04, Aufgabe A): Teil in Maschinenkoordinaten nach dem Kamerahalter Rev2. Erlaubt nur
+# das Protokoll der Ansichtswahl, der fehlende Prüfer und im Krampe-Satz A3 statt A4.
+REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT"}
+
+
+def test_zeichnen_ursprung_aussen(capsys, tmp_path):
+    """Punkte 1–5: keine Lage zum Ursprung und keine Ursprungs-Mittellinie; Lage von Schenkel B als neues Maß 5 ab der
+    Anlagekante; Höhe 50 einmal, keine Langlochtiefe; „Kernloch 10 tief“ an der M4; die Angabe der M3 (Senkung auf −x)
+    in der Ansicht von −x; Blatt 1:1. Danach `swki zeichnung pruefen`: Gewinde, Vollständigkeit und Ansichten ohne
+    Mangel. Ablage `Z1-URSPRUNG`."""
+    _krampe_noetig()
+    auftrag = tmp_path / "SWKI-LIVE-ZEICHNEN-ursprung_z"
+    auftrag.mkdir()
+    spec_pfad = auftrag / "ursprung_z.yaml"
+    shutil.copy2(REFERENZ / "zeichnung" / "ursprung_z.yaml", spec_pfad)
+    offen = _offen()
+    try:
+        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-URSPRUNG")
+        fremd = [m for m in z["meldungen"] if meldungscode(m) not in REST_URSPRUNG]
+        assert not fremd, fremd
+        assert z["massstab"] == "1:1", z["massstab"]
+        assert z["masse"]["gesetzt"] == z["masse"]["plan"], (z["masse"], z["meldungen"])
+        assert z["angaben"]["gesetzt"] == z["angaben"]["plan"] == 2, z["angaben"]
+        assert "seite_rechts" in [a["rolle"] for a in z["ansichten"]], z["ansichten"]
+        protokoll = json.loads(lauf_datei(spec_pfad, bau["lauf"], "protokoll").read_text(encoding="utf-8"))
+        plan = massplan(freigegebene_spec(spec_pfad), protokoll)
+        assert not [m for m in plan if m.bezug == "ursprung"], plan
+        neu = [m for m in plan if m.quelle == "neu"]
+        assert [(m.merkmal, m.wert) for m in neu] == [("f3", 5.0)], neu
+        werte = [m.wert for m in plan if m.quelle == "modell"]
+        assert werte.count(50) == 1 and 12.0 in werte, werte       # Höhe einmal; 12 = Langloch ab Anlagekante (KA)
+        text = " ".join(_pdf_text(z["pdf"]).split())
+        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00 ±0,10", "5,00"):
+            assert zeile in text, (zeile, text)
+        for weg in ("200,00", "188,00", "150,00", "120,00", "160,00"):   # Maschinenkoordinaten
+            assert weg not in text, weg
+        _pruefe_blatt(z)
+        _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)
+        assert _sha(teil) == sha
+        assert _offen() == offen
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        p = {x["id"]: x for x in b["pruefungen"]}
+        for pruefung in ("gewinde", "vollstaendig", "ansichten", "ueberbestimmt"):
+            assert p[pruefung]["ok"] is True, (pruefung, b["maengel"])
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)

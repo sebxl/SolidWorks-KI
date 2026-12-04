@@ -569,3 +569,23 @@ def test_ursprung_aussen_ohne_quadermodell_wie_bisher():
     spec["features"][3]["skizze"]["ebene"] = {"nahe": [-194.5, 40, -220]}
     namen = {m.name for m in massplan_fraesteil(spec, protokoll)}
     assert "D3@f1_skizze" in namen and "D3@f4_skizze" in namen
+
+
+def test_ursprung_z_versatz_von_schenkel_b_und_angaben():
+    """Referenz `zeichnung/ursprung_z.yaml` (Live-Test): Ebenenversatz X −120 von Schenkel B → 5 ab der Anlagekante
+    X −125 (Bezug des Langlochs); das Langloch geht durch, die M4 bekommt die Kernloch-Zeile."""
+    from swki.zeichnung.quader import quadermodell, schnitt_geht_durch
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = _lade_ref("zeichnung/ursprung_z.yaml")
+    m = quadermodell(spec)
+    assert m.vollstaendig and schnitt_geht_durch(m, "f4")
+    versatz = {"name": "D1@Ebene3", "pfad": "features[3].skizze.ebene.versatz.abstand", "art": "versatz", "roh": "=XB",
+               "wert": 120}
+    e = entscheide(spec, m, "f3", versatz, "f1")
+    assert (e.art, e.achse, e.von, e.bis) == ("neu", 0, -125.0, -120.0)
+    lage_b = {"name": "D3@f3_skizze", "pfad": "features[3].skizze.elemente[0].rechteck.mitte[0]", "art": "lage",
+              "bezug": "ursprung", "roh": "=-(ZP+TA+ZE)/2 - (ZE-ZP-TA)/2", "wert": 160}
+    assert entscheide(spec, m, "f3", lage_b, "f1").art == "weg"     # bündig an der Vorderseite von Schenkel A
+    angabe = next(x for x in massplan_fraesteil(spec, {"knoten": []}) if x.merkmal == "f5")
+    assert angabe.text == "M4 – 8 tief\nKernloch 10 tief\nSenkung Ø4 × 90°"

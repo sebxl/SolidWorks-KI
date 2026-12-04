@@ -47,7 +47,8 @@ from swki.verbindung import byref_long, callout_leer, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
 from swki.zeichnung.angaben import (HINWEIS_ABSTAENDE_MM, HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM,
                                     HINWEIS_RICHTUNGEN_GRAD, _enthalten, hinweis_lagen, hinweis_lagen_bewertet)
-from swki.zeichnung.ansichten import (Ansicht, achsvektor, blickachsen, hinweise, vorzugsansichten,
+from swki.zeichnung.ansichten import (Ansicht, achsvektor, ansichten_fuer_angabe, blickachsen, blickrichtungen,
+                                     eintrittsseiten, hinweise, vorzugsansichten,
                                      waehle_ansichten, weitere_rollen)
 from swki.zeichnung.bemassen import EINZELHEIT_MIN, MASSABSTAND_M, bemasse, kurzname, ordne_masse_an, setze_neu
 from swki.zeichnung import formatsatz as fs
@@ -124,11 +125,54 @@ def _umriss_mm(view) -> tuple[float, float, float, float]:
     return tuple(v * 1000 for v in list(_ruf(view, "GetOutline")))
 
 
-def _groesse_1zu1(view) -> tuple[float, float]:
-    """Umriss in mm bei 1:1: SolidWorks skaliert neue Ansichten automatisch (IView.ScaleDecimal ≠ Blattmaßstab)."""
-    x0, y0, x1, y1 = _umriss_mm(view)
+def _groesse_1zu1(view, mu=None) -> tuple[float, float]:
+    """Größe in mm bei 1:1: SolidWorks skaliert neue Ansichten automatisch (IView.ScaleDecimal ≠ Blattmaßstab). Mit
+    `mu` aus den sichtbaren Kanten (Plan 2026-12-04 Punkt 5: `GetOutline` umfasst auch die eingefügten Maße – beim
+    Kamerahalter reichten sie bis zum Maschinenursprung, das Blatt kam auf 1:2); ohne Kanten der Umriss."""
     s = _ruf(view, "ScaleDecimal")
+    if mu is not None:
+        strecken = _strecken(_kanten(mu, view), s)
+        if strecken:
+            x0, y0, x1, y1 = _koerper(strecken)
+            return ((x1 - x0) / s, (y1 - y0) / s)
+    x0, y0, x1, y1 = _umriss_mm(view)
     return ((x1 - x0) / s, (y1 - y0) / s)
+
+
+def _blickrichtung(mu, view) -> str | None:
+    """Betrachterseite einer Ansicht an der Ansicht gelesen („+x“: der Betrachter steht auf der +x-Seite): die
+    Modellachse, deren Einheitsvektor `IView.ModelToViewTransform` am stärksten aus dem Blatt (Blatt-z) abbildet; das
+    Vorzeichen eicht `_blickrichtungen` an der Hauptansicht. None, wenn nicht lesbar."""
+    try:
+        t = _ruf(view, "ModelToViewTransform")
+        null = mu.CreatePoint(r8_array([0.0, 0.0, 0.0])).MultiplyTransform(t).ArrayData
+        dz = [mu.CreatePoint(r8_array([1.0 if i == j else 0.0 for j in range(3)])).MultiplyTransform(t).ArrayData[2]
+              - null[2] for i in range(3)]
+    except Exception:  # noqa: BLE001 – COM: Ansicht ohne Transformation
+        return None
+    i = max(range(3), key=lambda k: abs(dz[k]))
+    if abs(dz[i]) < 1e-9:
+        return None
+    return ("+" if dz[i] > 0 else "-") + "xyz"[i]
+
+
+def _blickrichtungen(mu, views: dict, tabelle: dict[str, str], meldungen: list[str]) -> dict[str, str]:
+    """Betrachterseite je Ansicht (Plan 2026-12-04 Punkt 4) an den Ansichten gelesen; die Hauptansicht (Modellansicht,
+    Richtung aus der Tabelle bekannt) eicht das Vorzeichen. Ist das nicht möglich, gilt die Tabelle nach Methode 1
+    (`ansichten.blickrichtungen`) mit Meldung ANSICHT_RICHTUNG."""
+    gelesen = {rolle: _blickrichtung(mu, v) for rolle, v in views.items() if rolle != "einzelheit"}
+    soll = tabelle.get("haupt")
+    ist = gelesen.get("haupt")
+    if soll is None or ist is None or ist[1] != soll[1] or any(r is None for r in gelesen.values()):
+        if tabelle:
+            meldungen.append(f"ANSICHT_RICHTUNG: an den Ansichten nicht lesbar ({gelesen}) – Methode 1 angenommen")
+        return dict(tabelle)
+    umkehren = ist[0] != soll[0]
+    aus = {rolle: (("-" if r[0] == "+" else "+") + r[1]) if umkehren else r for rolle, r in gelesen.items()}
+    abweichend = {r: (aus[r], tabelle[r]) for r in aus if r in tabelle and aus[r] != tabelle[r]}
+    if abweichend:
+        meldungen.append(f"ANSICHT_RICHTUNG: Ansicht blickt anders als nach Methode 1 erwartet (ist, soll): {abweichend}")
+    return aus
 
 
 def _setze_lage(view, mitte_mm: tuple[float, float]) -> None:
@@ -362,7 +406,7 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
         if len(hinein) < EINZELHEIT_MIN:
             meldungen.append(f"EINZELHEIT_NICHT_FUER: {merkmal} – nur {len(hinein)} Maße mit beiden Bezügen im Rahmen")
             continue
-        if not einzelheit_passt({r: _groesse_1zu1(views[r]) for r in genutzt}, groesse, sammel_mm, satz):
+        if not einzelheit_passt({r: _groesse_1zu1(views[r], mu) for r in genutzt}, groesse, sammel_mm, satz):
             meldungen.append(f"EINZELHEIT_ZU_GROSS: {merkmal} ({groesse[0]:.0f} × {groesse[1]:.0f} mm) passt "
                              "vergrößert nicht aufs Blatt")
             continue
@@ -692,23 +736,27 @@ def _koerper(strecken: list[tuple]) -> tuple[float, float, float, float]:
 
 
 def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
-                    enthalten: dict[str, set[str]] | None = None, hinweise: list | None = None) -> list[str]:
+                    enthalten: dict[str, set[str]] | None = None, hinweise: list | None = None,
+                    richtungen: dict[str, str] | None = None, eintritt: dict[str, str] | None = None) -> list[str]:
     """Bohrungsangaben (Plan-Einträge `quelle: angabe`) als Hinweis mit Hinweislinie (Spike Stufe 3: Kreiskante wählen
     – am Kreispunkt zum Text hin, sonst `IView.SelectEntity` –, dann `InsertNote`: die Hinweislinie hängt an der
     Auswahl). Je Angabe die erste Ansicht, deren Blickachse gleich `Mass.achse` ist und die eine Kreiskante des Merkmals
     oder seines Musters/Spiegels zeigt (`enthalten`); unter mehreren Bohrungen die mit der besten freien Lage
     (`hinweis_lagen_bewertet`). Die Größe des Texts ist zuerst geschätzt und wird nach einem PDF-Befund am PDF vermessen
     (`_hinweise_vermessen`; Live 19.11.: `INote.GetExtent` lieferte 53 × 13,5 mm samt Hinweislinie für 40 × 11 mm
-    Text); die Lage setzt später `_hinweise_legen`. Gesetzte Hinweise kommen nach `hinweise`. Liefert Meldungen (`ANGABE_OHNE_ANSICHT`, `ANGABE_NICHT_GESETZT`, `ANGABE_OHNE_HINWEISLINIE`)."""
+    Text); die Lage setzt später `_hinweise_legen`. Gesetzte Hinweise kommen nach `hinweise`. Liefert Meldungen (`ANGABE_OHNE_ANSICHT`, `ANGABE_NICHT_GESETZT`, `ANGABE_OHNE_HINWEISLINIE`).
+    Plan 2026-12-04 Punkt 4: mit `richtungen` (Betrachterseite je Rolle) und `eintritt` (Eintrittsseite je Bohrung)
+    zuerst die Ansichten von der Eintrittsseite (`ansichten.ansichten_fuer_angabe`); nur von der Gegenseite →
+    `ANGABE_GEGENSEITE` (Senkung, Fase, Sackloch dort verdeckt)."""
     meldungen, masslinien = [], None
     for m in (m for m in plan if m.quelle == "angabe"):
         namen = (enthalten or {}).get(m.merkmal) or {m.merkmal}
         notiz, zeilen = _notiztext(m.text or "")
         schaetzung = (max(len(z) for z in zeilen) * HINWEIS_ZEICHEN_MM, len(zeilen) * HINWEIS_ZEILE_MM)
-        wahl = None
-        for rolle, v in views.items():
-            if m.achse is None or achsen.get(rolle) != m.achse:
-                continue
+        wahl, gegen = None, False
+        seite = (eintritt or {}).get(m.merkmal)
+        for rolle, gegen in ansichten_fuer_angabe(list(views), achsen, richtungen or {}, m.achse, seite):
+            v = views[rolle]
             kreise = _kreiskanten(mu, v, namen)
             if not kreise:
                 continue
@@ -724,6 +772,9 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
             meldungen.append(f"ANGABE_OHNE_ANSICHT: {m.merkmal}")
             continue
         _, lage, i, rolle, v, kreise, umriss = wahl
+        if gegen:
+            meldungen.append(f"ANGABE_GEGENSEITE: {m.merkmal} in {rolle} – Eintritt {seite}, Ansicht von "
+                             f"{(richtungen or {}).get(rolle)}")
         gesetzt = _hinweis_einfuegen(drw, v, kreise[i][0], notiz, kreise[i][1],
                                      _ansatz(kreise[i][1], lage, schaetzung, len(zeilen)))
         if gesetzt is None:
@@ -1143,7 +1194,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)]:
             if not _loesche_ansicht(drw, views.pop(rolle)):  # Ansicht ohne eigenes Maß entfällt (Design §6.1)
                 meldungen.append(f"ANSICHT_NICHT_GELOESCHT: {rolle} ohne Maß blieb auf dem Blatt")
-        groessen = {rolle: _groesse_1zu1(v) for rolle, v in views.items()}
+        groessen = {rolle: _groesse_1zu1(v, mu) for rolle, v in views.items()}
         if "einzelheit" in views:
             groessen["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand ~12 mm, später veraltet
         format_, massstab, plaetze = anordnen(groessen, sammel, satz)
@@ -1178,14 +1229,18 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             b, h = bereich["groesse"][0] * f, bereich["groesse"][1] * f
             fest["rahmen"] = (cx - b / 2, cy - h / 2, cx + b / 2, cy + h / 2)
         neu_gesetzt = _neue_masse(drw, views, plan, bem.neu, achsvektor(spec), meldungen)
+        achsen = blickachsen(ansichten, weitere_rollen(spec))
+        for rolle, n in _kantenmasse_setzen(drw, mu, views, plan, achsen, meldungen).items():  # Plan 04.12. Punkt 1
+            neu_gesetzt[rolle] = neu_gesetzt.get(rolle, 0) + n
         for rolle, v in views.items():
             if not ordne_masse_an(drw, v):
                 meldungen.append(f"MASSE_NICHT_ANGEORDNET: {rolle}")
         mittel, m_meld = _mittellinien(drw, mu, views, plan)
         meldungen += m_meld
         notizen: list[_Hinweis] = []  # Bohrungsangaben (Name `hinweise` ist die Ansichtswahl-Funktion)
-        achsen = blickachsen(ansichten, weitere_rollen(spec))
-        meldungen += _angaben_setzen(drw, mu, views, plan, achsen, enthalten=_enthaltene(spec, plan), hinweise=notizen)
+        richtungen = _blickrichtungen(mu, views, blickrichtungen(ansichten, weitere_rollen(spec)), meldungen)
+        meldungen += _angaben_setzen(drw, mu, views, plan, achsen, enthalten=_enthaltene(spec, plan), hinweise=notizen,
+                                     richtungen=richtungen, eintritt=eintrittsseiten(spec))
         # Stufe 4: nach allen Schritten, die Maße über `kurzname` suchen, vor der Reihenanlage (Toleranz und Zusatz
         # verbreitern die Zahl). Toleranz und Zusatz nur an Zeichnungsmaßen (Spike Stufe 4: am Modellmaß verloren).
         namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan)
@@ -1605,6 +1660,64 @@ def _neue_masse(drw, views: dict, plan: list, neu: dict, achse: tuple, meldungen
                     meldungen.append(f"TOLERANZ_NICHT_GESETZT: {mid}")
             else:
                 meldungen.append(f"MASS_NICHT_GESETZT: {mid} ({m.art} {m.wert:g}) – keine passenden Kanten in {rolle}")
+    return gesetzt
+
+
+def _kante_quer(linien: list, achse: int, blick: int, lage: float):
+    """Gerade Kante (aus `bemassen._linien`, Modell-mm) quer zur Modellachse `achse` und quer zur Blickachse an der
+    Lage `lage` auf `achse`; None, wenn die Ansicht keine zeigt."""
+    for k, p, d in linien:
+        if abs(d[achse]) < 1e-6 and abs(d[blick]) < 1e-6 and abs(p[achse] - lage) < 1e-3:
+            return k, p
+    return None
+
+
+def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int], meldungen: list[str]) -> dict[str, int]:
+    """Plan 2026-12-04 Punkt 1: neue Lagemaße eines Frästeils (`massplan.kantenmass`) zwischen zwei Kanten quer zur
+    Modellachse, in der ersten Ansicht, deren Blickachse quer zu ihr liegt und die beide Kanten zeigt (Hauptansicht
+    zuerst). Danach Wert gegen den Plan (sonst wieder gelöscht) und Toleranz. Liefert die Zahl je Ansicht."""
+    from swki.zeichnung.bemassen import _linien, _loesche
+    from swki.zeichnung.massplan import kantenmass
+
+    gesetzt: dict[str, int] = {}
+    for m in (m for m in plan if kantenmass(m)):
+        g = m.geometrie
+        a = g["modellachse"]
+        ok = False
+        for rolle, v in views.items():
+            blick = achsen.get(rolle)
+            if rolle == "einzelheit" or blick is None or blick == a:
+                continue
+            linien = _linien(v)
+            von, bis = _kante_quer(linien, a, blick, g["von"]), _kante_quer(linien, a, blick, g["bis"])
+            if von is None or bis is None:
+                continue
+            t = _ruf(v, "ModelToViewTransform")
+            pa, pb = ([c * 1000 for c in mu.CreatePoint(r8_array([x / 1000 for x in p])).MultiplyTransform(t).ArrayData[:2]]
+                      for p in (von[1], bis[1]))
+            x0, y0, x1, y1 = _umriss_mm(v)
+            waagrecht = abs(pb[0] - pa[0]) >= abs(pb[1] - pa[1])
+            platz = (((pa[0] + pb[0]) / 2) / 1000, (y1 + 12) / 1000) if waagrecht else \
+                ((x1 + 12) / 1000, ((pa[1] + pb[1]) / 2) / 1000)
+            drw.ClearSelection2(True)
+            v.SelectEntity(von[0], False)
+            v.SelectEntity(bis[0], True)
+            dd = drw.AddDimension2(platz[0], platz[1], 0)
+            drw.ClearSelection2(True)
+            if dd is None:
+                continue
+            wert = anf.wert_mm(dd)
+            if wert is None or abs(wert - m.wert) > 0.01:
+                _loesche(drw, dd)
+                continue
+            gesetzt[rolle] = gesetzt.get(rolle, 0) + 1
+            if not anf.toleranz_setzen(dd, m.toleranz):
+                meldungen.append(f"TOLERANZ_NICHT_GESETZT: {m.id}")
+            ok = True
+            break
+        if not ok:
+            meldungen.append(f"MASS_NICHT_GESETZT: {m.id} ({m.art} {m.wert:g}) – keine Ansicht quer zur Achse "
+                             f"{'xyz'[a]} zeigt Kanten bei {g['von']:g} und {g['bis']:g}")
     return gesetzt
 
 
