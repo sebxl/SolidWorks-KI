@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
 | Z1.3 Zeichnen | umgesetzt (04.12.: Teile mit Ursprung außerhalb, Abschnitt „Ursprung außerhalb“): Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
 | Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
-| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
+| Z1.5 Firmenvorlage | 04.12.: Zeichnungsnummer, Werkstoff, Ausgabedatum aus der Zeichnung, Vorlagenreste entfernt (Abschnitt „Schriftfeld aus der Zeichnung“); vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
 ## Z1.1 – was jetzt gilt
 
@@ -579,10 +579,10 @@ Schriftfeld links vom Logo, links vom Schriftfeld). Die Reserve für das Band (`
 | Feld (Eigenschaft) | Wert | Regel | BuchseZ | SpannplatteZ |
 |---|---|---|---|---|
 | Titel/ Benennung (`Benennung`) | `eigenschaften.Benennung`, sonst `name` | Z-SCH-1 | Führungsbuchse | Spannplatte |
-| Zeichnungsnummer | `eigenschaften.Zeichnungsnummer`, sonst `name` | Z-SCH-1 | BuchseZ | SpannplatteZ |
+| Zeichnungsnummer | seit 04.12.: `zeichnungsnummer`, sonst `eigenschaften.Zeichnungsnummer`, sonst `name` ohne Auftragspräfix; Eigenschaft der Zeichnung | Z-SCH-1 | BuchseZ | SpannplatteZ |
 | Erstellt durch (`Konstrukteur`) | „swki“ | Z-SCH-1 | swki | swki |
-| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
-| Werkstoff (`Material`) | `material` (wie bisher) | – | 1.7131 | 1.0503 |
+| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.); seit 04.12. Zeichnungsdatum (Eigenschaft der Zeichnung) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
+| Werkstoff (`Material`) | `material` (wie bisher); seit 04.12. `werkstoff`, sonst `material`, Eigenschaft der Zeichnung | – (seit 04.12. Z-SAM-5) | 1.7131 | 1.0503 |
 | Allgemeintoleranz | „ISO 2768-m:1989“ (bis 28.11. „ISO 2768-1:1989 – m“) | Z-SAM-1 | ✓ | ✓ |
 | Oberfläche (allg.) (`Oberflächengüte`) | „Ra 3,2“ | Z-SAM-7 | ✓ | ✓ |
 | Werkstückkanten ISO 13715 | „−0,1 … −0,3“ | Z-SAM-6 | ✓ | ✓ |
@@ -616,7 +616,8 @@ gebaut wurden, tragen die alten Feldwerte im Teil: `zeichnen` und Prüfung melde
 neu bauen.
 `swki bestand abgleich` zählt die Feldwerte weder als neu noch als fehlend, eine Handänderung bleibt eine Änderung.
 
-**Ausgabedatum = Baudatum (Abweichung).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
+**Ausgabedatum = Baudatum (Abweichung; seit 04.12.2026 erledigt: Zeichnungsdatum, siehe „Schriftfeld aus der Zeichnung“
+unten).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
 nicht ändern und speichern; das Zeichnungsdatum kann deshalb nicht dort stehen. Weglassen hätte Z-SCH-1 gebrochen
 (Ausgabedatum ist Pflichtfeld). Es steht das Datum des Baus.
 
@@ -1049,6 +1050,88 @@ UrsprungZ „16,00“ auf den linken Kennbuchstaben (Stand 264ec6e dort grün, n
 `MASS_ENTFAELLT` und die gekreuzte Kennung „A“ (offen). Nach der Nachfrage zum Review (Umhängen nur im Schnitt, eigene
 Kanten kein Bezug, Kantenmaß-Rückfall) live nachgefahren: Kamerahalter-Kopie bestanden ohne Mängel, Kamerasäule
 unverändert (Maße, Ansichten, Meldungen wie vorher), UrsprungZ, Spannplatte, SpannplatteZ (Zeichnen und Prüfen) grün.
+
+## Schriftfeld aus der Zeichnung, Lochbild (Plan 2026-12-04, Aufgabe B, Punkte 6–9)
+
+Entscheidungen des Organizers 04.12.2026: Felder in der Zeichnung setzen statt im Teil; Ausgabedatum gleich mit; Reste
+der Vorlage entfernen; Lauf gilt weiter, wenn sich nur Zeichnungsfelder ändern. `swki freigeben` blieb verboten.
+
+**Das Teil bleibt unverändert (Sonde 04.12.2026).** Die Felder des Krampe-Formats sind `$PRPSHEET`-Notizen, sie zeigen
+Eigenschaften des Teils. `INote.PropertyLinkedText` lässt sich setzen (get/set). Im Blattformat **dieser** Zeichnung
+(`EditTemplate`) zeigen die Feldnotizen Zeichnungsnummer, Werkstoff und Ausgabedatum danach `$PRP:"…"`, also die
+Eigenschaft der Zeichnung. Die `.slddrt` bleibt unberührt. Die Verknüpfung übersteht Speichern und Wiederöffnen; die
+SHA-256 der Teile blieb gleich (Sonde, Live-Tests, Kopien der Prüfstation: lauf-6-SHA vorher = nachher).
+`toleranzangaben.ZEICHNUNG_FELDER` = Zeichnungsnummer, Material, DateCompleted. Das Umhängen läuft nach dem letzten
+`SetupSheet5` (das Format wird dort neu geladen). Hält eine Verknüpfung nicht oder fehlt die Notiz:
+`SCHRIFTFELD_VERKNUEPFUNG` (Z-SCH-1). `swki bauen` schreibt die Teil-Eigenschaften wie bisher (`swki bestand abgleich`
+bleibt gleich); `SCHRIFTFELD_EIGENSCHAFT_FEHLT` fragt die drei Felder im Teil nicht mehr ab.
+
+- **6 – Zeichnungsnummer.** Spec-Feld `zeichnungsnummer` (Schema: dateinamensicher `^[A-Za-z0-9][A-Za-z0-9._-]*$`, bis
+  40 Zeichen). Vorrang: Feld, dann Eigenschaft `Zeichnungsnummer` (bisheriger Weg), dann der **Name ohne
+  Auftragspräfix**. Begründung des Rückfalls: Ein Änderungsauftrag übernimmt Teile aus dem Lauf eines früheren
+  Auftrags. Deren Name trägt dessen Dateinamen „<Auftrag>_<Name>“ (`auftrag.dateiname`), z. B.
+  „AP68-Pruefstation_Kamerahalter_Rev2“ im Auftrag „AP68-Pruefstation-Rev2“. Das Präfix ist dort Ablageinformation,
+  keine Nummer. Abgeschnitten werden führende `_`-Segmente nur, wenn sie einen Bindestrich tragen (Auftragskürzel) und
+  der Auftragsname wörtlich mit ihnen an einer Wortgrenze beginnt. „Formplatte_DS“, „Anschlag_Neu“, „Lagerdeckel_Rev“
+  und „BuchseZ“ bleiben (Unit-Test). Auch „Kamerahalter_Rev2“ ist mit 44 mm breiter als das Feld (37,5 mm bei 3,5 mm
+  Schrift). Dann meldet `ZEICHNUNGSNUMMER_LANG` (nur Bericht): `zeichnungsnummer` setzen; `_schriftfeld_einpassen`
+  verkleinert wie bisher. Datei und PDF heißen weiter wie die Nummer (`zeichnungsname(spec, auftrag)`), ebenso die
+  Prüfung von `ZEICHNUNG_NAME_BELEGT`.
+- **7 – Werkstoff.** Spec-Feld `werkstoff` (z. B. „EN AW-6061-T6“), Rückfall `material`. Trägt der Bibliotheksname einen
+  Klammerzusatz („6061-T6 (SS)“), meldet `WERKSTOFF_BIBLIOTHEKSNAME` (nur Bericht), dass `werkstoff` gesetzt werden
+  soll. Geprüft wird das Feld Werkstoff am PDF unter **Z-SAM-5**; der Regeltext nennt jetzt „Werkstoff, Behandlung und
+  Halbzeug“. `Material` im Teil bleibt `material`.
+- **Prüfsumme.** `zeichnungsnummer` und `werkstoff` stehen in `OPTIONAL_TEIL` wie `zeichnungshinweise`: Anforderung,
+  in der Summe nur, wenn vorhanden. Bestehende Freigaben bleiben gültig (fester Hash der BuchseZ im Test).
+- **Ausgabedatum = Zeichnungsdatum** (Design §7; bis 04.12. Baudatum aus dem Teil, Abschnitt „Z1.5 vorgezogen“).
+- **8 – Vorlagenreste.** `SetupSheet5` bringt aus der `.slddrt` Eigenschaften der Nutzerzeichnung mit (Sonde). Die
+  Zeichnungsvorlage selbst hat keine.
+  - Entfernt (`Formatsatz.vorlagenreste`, `ICustomPropertyManager.Delete2`): Zeichnungsstatus = Freigegeben,
+    Brennfläche (Verweis auf eine fremde Komponente), Kunde = KW, Punch-ID = 01, Auslenktyp = 3D Orbital.
+  - Material = C100S und Description = Krampe Messer überschreibt `swki zeichnen` wie bisher.
+  - Bleiben: Firmenname, Abteilung (passen), SWFormatSize/SWFormatGröße, UNIT_OF_MEASURE sowie leere Felder
+    (Freigegeben, Geprüft, Zeichnungsindex …).
+  - `zeichnung pruefen`: Eine Zeichnungseigenschaft mit dem Wert „Freigegeben“ und das Feld Dokumentenstatus
+    „Freigegeben“ sind Mängel **Z-SCH-2** (beide Formatsätze; geprüft wird der Wert, nicht der Name).
+- **Laufwahl.** Reine Zeichnungsfelder (`freigabe.ZEICHNUNGSFELDER`: zeichnungsnummer, werkstoff,
+  zeichnungshinweise) ändern das gebaute Teil nicht. Der `baustand` trägt jetzt `geometrie_sha256` (Spec ohne sie).
+  `teillauf` vergleicht mit `freigabe.gleicher_bau`: Ist die heutige Spec bis auf diese Felder die gebaute, gilt der
+  Lauf weiter, auch nach einer Neufreigabe. Stände ohne `geometrie_sha256` (vor dem 04.12.) gelten, wenn die Felder
+  nur ergänzt sind. Für lauf-6 der Prüfstation nachgerechnet: Kopie heute = gebaute Spec; mit ergänzter Nummer und
+  Werkstoff gilt der Lauf.
+  - Grenze: Ein Zeichnungshinweis, der in die Bemerkung passt, steht im Teil (`swki bauen`). Ändert er sich ohne
+    Neubau, meldet die Prüfung `SCHRIFTFELD_WERT_FEHLT` (Z-SAM-8), nicht still.
+- **9 – Lochbild.** Die vier Tests fielen nicht am Wiederöffnen: Die Toleranzen „10,50 ±0,10“ und „44,14 ±0,10“
+  bleiben erhalten (volle Logs der Läufe vor der Änderung). Alle vier scheiterten an `LESBARKEIT: linie_durch_text
+  „10,50 ±0,10“`. `test_zeichnung_pruefen[lochbild_z]` scheiterte zusätzlich an der Erwartung der Spannplatte Z
+  (Z-TOL-4); jetzt gilt je Fall „nichts“ (Krampe) bzw. die Lücke des SW-Schriftfelds (Rückfall).
+  - **Ursache** (Diagnose-Plugin, Maße der Hauptansicht unten): Die Zahl (27,1 mm) passt nicht zwischen ihre
+    Hilfslinien (10,5 mm) und steht außen. Rechts kreuzt die Hilfslinie der 21 (Reihe weiter außen). Links belegt die
+    Zahl der Stiftlage 12 dieselbe Reihe. Die nächste freie Lage liegt hinter der Hilfslinie der Gesamtbreite 90, 35 mm
+    neben der Spanne. Die Außenlagen von `reihen._textlagen` reichen nur 15 × 1,5 mm weit, und `_ausweichlagen` gab
+    für außen stehende Zahlen nichts. Die Reihenanlage behielt dann die erste, gekreuzte Lage.
+  - **Kamerahalter:** Dort lag die kreuzende Außenkante (38,50) 6 mm neben der Spanne, innerhalb des Rasters. Darum
+    stand die Zahl dort frei.
+  - **Lösung:** Für eine klemmende, außen stehende Zahl liefert `_ausweichlagen` Lagen direkt jenseits jeder kreuzenden
+    Hilfslinie, die nächste zuerst. Unit-Test mit den Live-Werten. LochbildZ: „10,50 ±0,10“ steht rechts neben der
+    Plattenkante, frei; die Maßlinie läuft dafür über zwei Hilfslinien.
+  - LochbildZ trägt jetzt `zeichnungsnummer: Z1-LB` und `werkstoff: EN AW-6061-T6`. Der Live-Test prüft Werkstoff,
+    Nummer und Ausgabedatum (heute) im Feld.
+
+**Live 04.12.2026** (frisches SolidWorks 2025 je Test): die vier Lochbild-Tests grün (vorher rot), `test_live_zeichnen.py`
+und `test_live_zeichnung_pruefen.py` 19/19 (vorher 15/19). Ohne SolidWorks 4657 grün, `swki api pruefe-code` ohne Befund.
+Ein Zwischenstand war rot: Der Live-Test erwartete im Feld Werkstoff noch `material`; jetzt erwartet er `werkstoff`,
+Nummer und Ausgabedatum aus der Zeichnung.
+
+**Vorschau Prüfstation** (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`, Kopien der lauf-6-Teile, ohne Freigabe; reine
+Vorschauwerte `zeichnungsnummer` AP68-KH-R2 / AP68-KS-R2, `werkstoff` EN AW-6061-T6 nur in den Scratch-Kopien):
+
+- **Kamerahalter** `AP68-KH-R2`: A3 1:1, `zeichnung pruefen` bestanden ohne Mängel und ohne Hinweise. Zeichnungsnummer
+  in Standardschrift (kein `SCHRIFTFELD_EINGEPASST` an der Nummer), Werkstoff „EN AW-6061-T6“, Ausgabedatum
+  04.12.2026, Dokumentenstatus leer. Eingepasst bleibt die lange Benennung (5 → 2,6 mm).
+- **Kamerasäule** `AP68-KS-R2`: A3 1:2, bestanden, keine Mängel. Felder wie beim Halter. Hinweis Z-LES-1 wie vor
+  Aufgabe B: „200,00“ wird gekreuzt; die Maße 210/200/162,9 der Hauptansicht stehen im Umriss der Säule.
+- Teil-SHA-256 nach dem Zeichnen = SHA der lauf-6-Teile (1595e2d8…, af4da55a…).
 
 ## Offen für Z1.3/Z1.4
 
