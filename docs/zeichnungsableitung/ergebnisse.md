@@ -927,7 +927,8 @@ Was jetzt gilt:
   Was es nicht kennt, steht in `fehlt`; dann bleibt der Maßplan wie bisher.
 - **1 – Lagen nie zum Ursprung** (`ursprung.py`): Liegt der Ursprung auf der Messachse außerhalb des Teils, entfällt
   jedes Lagemaß zum Ursprung und jeder Ebenenversatz am Grundkörper (nur Größe) und an Elementen, die bündig an einem
-  anderen Aufsatz liegen; sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse/von/bis`) zur nächsten
+  früheren Aufsatz liegen; kann das Quadermodell es nicht entscheiden, bleibt es mit `MASSBEZUG_UNGEPRUEFT` (nur
+  Bericht; Drehteile ausgenommen); sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse/von/bis`) zur nächsten
   Fläche aus `bezuege`, ohne solche zur nächsten Anlagefläche (Flächenanker eines `bezug`) oder Außenfläche. Die Toleranz
   des treibenden Parameters geht mit. `zeichnen` setzt es zwischen zwei Kanten quer zur Achse in der ersten Ansicht,
   die beide zeigt (`_kantenmasse_setzen`, Wert gegen den Plan geprüft). Liegt der Ursprung im Teil (Spannplatte), bleibt
