@@ -1,3 +1,13 @@
 {
- "mini": 4.137391
+ "buchse": 10.521296,
+ "buchse_z_sw": 11.521296,
+ "einzelheit_spannplatte_z": 506.986762,
+ "kamerahalter": 145.137391,
+ "kamerasaeule": 16.0,
+ "lochbild_z_sw": 105.0,
+ "mini": 4.137391,
+ "spannplatte": 518.986762,
+ "spannplatte_z": 506.986762,
+ "spannplatte_z_sw": 524.986762,
+ "ursprung_z": 316.204984
 }
