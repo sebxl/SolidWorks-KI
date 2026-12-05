@@ -137,6 +137,18 @@ def schraffur_laenge(m: LinMass, umriss: Rechteck, s: str, schraffur: list[tuple
     return summe
 
 
+def schraffur_paar(richtung: str, linien, umriss: Rechteck, schraffur: list[tuple],
+                   kanten: list[tuple]) -> tuple[float, float]:
+    """(Länge der gelesenen Hilfslinien `linien` ((Anfang, Ende) je Linie, Blatt-mm) in der Schraffur, Länge auf der
+    Gegenseite der Ansicht) – für die Zeichnungsprüfung (Rückleser, Z-LES-1)."""
+    (a1, e1), (a2, _) = linien
+    q = 1 if richtung == "h" else 0
+    m = LinMass(None, richtung, a1[1 - q], a2[1 - q], e1[q], 0.0, (a1[q], a2[q]))
+    hier = sum(strecke_in_schraffur(a, e, schraffur) for a, e in linien)
+    gegen = "+" if seite(m, umriss) == "-" else "-"
+    return round(hier, 2), round(schraffur_laenge(m, umriss, gegen, schraffur, kanten), 2)
+
+
 def schraffur_seiten(masse: list[LinMass], umriss: Rechteck, schraffur: list[tuple],
                      kanten: list[tuple]) -> dict[object, tuple[str, float, float]]:
     """Maße einer Schnittansicht, deren Hilfslinien auf der Gegenseite kürzer durch die Schraffur laufen: Schlüssel →

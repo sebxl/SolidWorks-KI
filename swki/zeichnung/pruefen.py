@@ -934,6 +934,20 @@ def hilfslinien_in_fremder_ansicht(ist: Ist, regeln: list[Regel]) -> list[dict]:
             for ansicht, name, fremd in hilfslinien_fremd(masse, koerper)]
 
 
+def hilfslinien_durch_schraffur(ist: Ist, regeln: list[Regel]) -> list[dict]:
+    """Z-LES-1 (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026: die Hilfslinie der 7,50 lief durch den ganzen
+    Querschnitt und teilte ihn scheinbar): je Maß einer Schnittansicht, dessen Hilfslinien durch die Schraffur laufen,
+    obwohl die Gegenseite weniger hätte (`IstMass.schraffur`). Ist es unvermeidbar, kein Befund (Organizer 05.12.:
+    Funktionsmaß vor freier Seite, die kürzere Strecke)."""
+    from swki.zeichnung.seiten import SCHRAFFUR_VORTEIL_MM
+
+    return [_mangel(regeln, "Z-LES-1", "hilfslinie_durch_schraffur",
+                    f"hilfslinie_durch_schraffur: {m.name} ({m.ansicht}) {m.schraffur[0]:.1f} mm in der Schraffur, "
+                    f"auf der Gegenseite {m.schraffur[1]:.1f} mm")
+            for m in ist.masse if m.schraffur and m.schraffur[0] > SCHRAFFUR_VORTEIL_MM
+            and m.schraffur[1] + SCHRAFFUR_VORTEIL_MM < m.schraffur[0]]
+
+
 def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
                       satz: fs.Formatsatz = fs.SW_STANDARD, ist: Ist | None = None) -> dict:
     """Z-LES-1 (Hinweis): Befunde der PDF-Prüfung stehen in `maengel`, `ok` ist dann None. Ohne PDF, mit unbekanntem
@@ -942,7 +956,8 @@ def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahme
     Zelltrennlinie als Linie durch den Text. Mit `ist`: auch Hilfslinien in einer fremden Ansicht (unabhängig vom
     PDF, aus dem Rückleser)."""
     ids = ("Z-LES-1",)
-    fremd = hilfslinien_in_fremder_ansicht(ist, regeln) if ist is not None else []
+    fremd = hilfslinien_in_fremder_ansicht(ist, regeln) + hilfslinien_durch_schraffur(ist, regeln) \
+        if ist is not None else []
     if pdf is None:
         return _pruefung("lesbarkeit", regeln, ids, fremd, unpruefbar="kein PDF: Lesbarkeit nicht geprüft")
     if format_ not in FORMATE:

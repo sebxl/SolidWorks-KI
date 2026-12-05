@@ -40,6 +40,39 @@ def test_hilfslinien_aussen_kein_befund():
     assert not [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_in_fremder_ansicht"]
 
 
+def _schnitt_ist(schraffur):
+    from dataclasses import replace
+    ist = _ist(NACHHER)
+    m = replace(ist.masse[0], name="RD1@Schnitt", schraffur=schraffur)
+    return replace(ist, masse=(m,))
+
+
+def test_hilfslinie_durch_schraffur_nur_wenn_die_gegenseite_freier_ist():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): die Hilfslinie der 7,50 lief 59 mm durch den Querschnitt.
+    Z-LES-1 nur, wenn die Gegenseite weniger Schraffur hätte; unvermeidbar (2,50 unten 11,5 mm, oben 48,5 mm,
+    Organizer 05.12.: Funktionsmaß, kürzere Seite) kein Befund."""
+    p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_schnitt_ist((48.5, 11.5)))
+    treffer = [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_durch_schraffur"]
+    assert len(treffer) == 1 and treffer[0]["regel"] == "Z-LES-1" and "RD1@Schnitt" in treffer[0]["text"]
+    assert p["ok"] is None
+    for frei in ((11.5, 48.5), (0.0, 0.0), None):
+        p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_schnitt_ist(frei))
+        assert not [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_durch_schraffur"], frei
+
+
+def test_schraffur_paar_aus_den_hilfslinien():
+    """Rückleser: Länge der gelesenen Hilfslinien in der Schraffur und die auf der Gegenseite."""
+    from swki.zeichnung.seiten import schraffur_paar
+
+    p = [(155.0, 68.5), (170.0, 68.5), (170.0, 70.0), (195.0, 70.0), (195.0, 80.0), (177.5, 80.0), (177.5, 118.5),
+         (167.5, 118.5), (167.5, 80.0), (155.0, 80.0)]
+    T_SCHNITT = [(p[i], p[(i + 1) % len(p)]) for i in range(len(p))]     # T-Querschnitt des Kamerahalters
+    T_UMRISS = (149.06, 62.56, 200.94, 124.44)
+    oben = (((167.5, 119.5), (167.5, 130.0)), ((170.0, 71.0), (170.0, 130.0)))
+    ist_, gegen = schraffur_paar("h", oben, T_UMRISS, T_SCHNITT, T_SCHNITT)
+    assert abs(ist_ - 47.5) < 0.5 and abs(gegen - 11.5) < 0.5
+
+
 def test_koerper_aus_sichtbaren_kanten():
     from swki.zeichnung.anforderungen_setzen import Kante
     from swki.zeichnung.rueckleser import koerper

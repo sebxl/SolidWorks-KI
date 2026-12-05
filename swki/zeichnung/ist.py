@@ -27,6 +27,9 @@ class IstMass:
     # beide Hilfslinien ((Anfang), (Ende)) in Blatt-mm, nur bei linearen Maßen; None: nicht gelesen (Prüfberichte vor dem
     # 04.12.2026). Z-LES-1: Hilfslinie in einer fremden Ansicht (`seiten.hilfslinien_fremd`)
     hilfslinien: tuple[tuple[tuple[float, float], tuple[float, float]], ...] | None = None
+    # (Länge der Hilfslinien in der Schraffur hier, auf der Gegenseite) in mm, nur in Schnittansichten; None: keine
+    # Schraffur oder nicht gelesen (Prüfberichte vor dem 05.12.2026). Z-LES-1: `pruefen.hilfslinien_durch_schraffur`
+    schraffur: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,8 @@ def _mass(d: dict) -> IstMass:
     punkte, linien = d["punkte"], d.get("hilfslinien")
     return IstMass(**{**d, "toleranz": IstToleranz(**d["toleranz"]),
                       "punkte": None if punkte is None else tuple(tuple(p) for p in punkte),
-                      "hilfslinien": None if linien is None else tuple(tuple(tuple(p) for p in s) for s in linien)})
+                      "hilfslinien": None if linien is None else tuple(tuple(tuple(p) for p in s) for s in linien),
+                      "schraffur": tuple(d["schraffur"]) if d.get("schraffur") is not None else None})
 
 
 def ist_aus_dict(d: dict) -> Ist:

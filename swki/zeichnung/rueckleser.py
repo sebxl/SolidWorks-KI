@@ -353,6 +353,23 @@ def _masse(view, name: str, kanten: list[anf.Kante], mittel: list[tuple], meldun
     return aus
 
 
+def _mit_schraffur(mu, view, masse: list[IstMass], kanten: list[anf.Kante]) -> list[IstMass]:
+    """Schnittansicht: je lineares Maß (Länge der Hilfslinien in der Schraffur, auf der Gegenseite) – Z-LES-1
+    `pruefen.hilfslinien_durch_schraffur` (Kamerahalter 05.12.2026). Unlesbare Schraffur: Maße unverändert."""
+    from swki.zeichnung.seiten import schraffur_paar
+
+    try:
+        schraffur, gruende = anf.schraffur_strecken(mu, view)
+        x0, y0, x1, y1 = (c * 1000 for c in list(_ruf(view, "GetOutline"))[:4])
+    except Exception:  # noqa: BLE001 – COM
+        return masse
+    if not schraffur or gruende:
+        return masse
+    strecken = [(k.a, k.e) for k in kanten if not k.kreis and not k.punkt]
+    return [replace(m, schraffur=schraffur_paar(m.richtung, m.hilfslinien, (x0, y0, x1, y1), schraffur, strecken))
+            if m.hilfslinien and m.richtung in ("h", "v") else m for m in masse]
+
+
 def koerper(kanten: list[anf.Kante]) -> tuple[float, float, float, float] | None:
     """Rechteck der sichtbaren Kanten einer Ansicht in Blatt-mm (Kreise mit ihrem Radius), Z-LES-1: Hilfslinie in einer
     fremden Ansicht. Die Einzelheit bekommt keines: ihre Kanten sind die ganzen Modellkanten, nicht der Ausschnitt."""
@@ -500,7 +517,8 @@ def _lies(app, drw, rollen: dict[str, str]) -> Ist:
             kanten = anf.sichtbare_kanten(mu, v)
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner),
                                         _beschriftung(v, typ), None if typ == EINZELHEIT else koerper(kanten)))
-            masse += _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen)
+            neu = _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen)
+            masse += _mit_schraffur(mu, v, neu, kanten) if typ == SCHNITT else neu
         v = _ruf(v, "GetNextView")
     for rolle, name in rollen.items():
         if not any(a.name == name for a in ansichten):
