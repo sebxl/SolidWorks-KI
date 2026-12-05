@@ -121,3 +121,14 @@ def zuege_kreuzen(a: Sequence[Strecke], b: Sequence[Strecke], tol: float = TOL_M
     """Kreuzen sich zwei Linienzüge (Hinweislinie mit Knick, gebrochene Maßlinie)? Auch der Durchgang durch einen Knick
     des anderen Zugs zählt (`kreuzungen_mit` von beiden Seiten)."""
     return any(kreuzungen_mit(s, b, tol) for s in a) or any(kreuzungen_mit(s, a, tol) for s in b)
+
+
+def schnittpunkt(a: Strecke, b: Strecke) -> tuple[float, float] | None:
+    """Schnittpunkt zweier Strecken, wenn sie sich kreuzen (`kreuzen`), sonst None."""
+    if not kreuzen(a, b):
+        return None
+    (ax, ay), (bx, by) = a
+    (cx, cy), (dx, dy) = b
+    r, s = (bx - ax, by - ay), (dx - cx, dy - cy)
+    t = ((cx - ax) * s[1] - (cy - ay) * s[0]) / (r[0] * s[1] - r[1] * s[0])
+    return (ax + t * r[0], ay + t * r[1])

@@ -13,7 +13,8 @@ from swki.zeichnung.angaben import _enthalten, kernlochzeile, zahl
 from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, schriftfeld, zeichenfeld
 from swki.zeichnung.geometrie_pruefen import (KOLLINEAR_MIN_MM, TOL_MM, Rechteck, Strecke, abstand, deckungsgleich,
-                                             kreuzungen_mit, rechteck_trifft, rechtecke_ueberlappen, zuege_kreuzen)
+                                             kreuzungen_mit, rechteck_trifft, rechtecke_ueberlappen, schnittpunkt,
+                                             zuege_kreuzen)
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
 from swki.zeichnung.seiten import hilfslinien_fremd
@@ -997,7 +998,7 @@ _GEO_DATEN: dict[str, tuple[str, ...]] = {
     "masslinie_kreuzt_masslinie": ("masslinie",),
     "hinweislinie_kreuzt": ("hinweislinien", "masslinie", "hilfslinien"),
     "linie_auf_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
-    "hilfslinie_durch_koerper": ("hilfslinien", "kanten"),
+    "hilfslinie_durch_koerper": ("hilfslinien", "kanten", "ansicht_des_masses"),
     "beschriftung_ueberdeckt": ("beschriftung_lage", "zahl", "rechteck", "masslinie", "hilfslinien", "hinweislinien",
                                 "kanten", "schnittlinie"),
     "ausserhalb": ("format", "zahl", "rechteck"),
@@ -1067,6 +1068,9 @@ def _datenluecken(ist: Ist, beschriftungen: dict[str, Rechteck]) -> dict[str, st
             ("hinweislinien", "Hinweislinien", [_erste_zeile(a.text) for a in ist.angaben if a.hinweislinien is None]),
             ("rechteck", "Kasten der Angabe", [_erste_zeile(a.text) for a in ist.angaben if a.rechteck is None]),
             ("kanten", "Kanten", [v.name for v in ist.ansichten if v.kanten is None]),
+            ("ansicht_des_masses", "Ansicht des Maßes fehlt im Ist",
+             [f"{m.name} in {m.ansicht}" for m in ist.masse
+              if m.hilfslinien and m.ansicht not in {v.name for v in ist.ansichten}]),
             ("koerper", "Körper", [v.name for v in ist.ansichten if v.koerper is None and v.art != "einzelheit"]),
             ("schnittlinie", "Schnittlinie",
              [v.name for v in ist.ansichten if v.art == "schnitt" and v.schnittlinie is None]),
@@ -1117,6 +1121,26 @@ def _pfeilspitzen(m: IstMass) -> tuple:
     return (m.masslinie[0][0], m.masslinie[-1][1]) if m.masslinie else ()
 
 
+_KREISMASSE = ("durchmesser", "radius")
+
+
+def _mittelpunkte(m: IstMass) -> list:
+    """Mögliche Kreismittelpunkte eines Ø- bzw. R-Maßes aus der Maßlinie: Ø die Mitte zwischen den Enden, R beide
+    Enden (eines liegt im Mittelpunkt)."""
+    a, e = m.masslinie[0][0], m.masslinie[-1][1]
+    return [((a[0] + e[0]) / 2, (a[1] + e[1]) / 2)] if m.art == "durchmesser" else [a, e]
+
+
+def _im_gemeinsamen_mittelpunkt(m: IstMass, n: IstMass) -> bool:
+    """Kreuzen sich die Maßlinien zweier Ø-/R-Maße nur im gemeinsamen Kreismittelpunkt (konzentrische Kreise,
+    normgerecht)?"""
+    if m.art not in _KREISMASSE or n.art not in _KREISMASSE:
+        return False
+    punkte = [q for s in m.masslinie for t in n.masslinie if (q := schnittpunkt(s, t)) is not None]
+    return bool(punkte) and all(any(math.dist(q, c) <= TOL_MM for c in _mittelpunkte(m))
+                                and any(math.dist(q, c) <= TOL_MM for c in _mittelpunkte(n)) for q in punkte)
+
+
 def _durch_pfeil(a: IstAngabe, m: IstMass) -> bool:
     """Läuft eine Hinweislinie von a durch eine Pfeilspitze von m (nicht an ihren eigenen Enden)?"""
     strecken = _hinweis_strecken(a)
@@ -1126,8 +1150,8 @@ def _durch_pfeil(a: IstAngabe, m: IstMass) -> bool:
 
 
 def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechteck]] | None,
-               satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None
-               ) -> tuple[list[dict], dict[str, str]]:
+               satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None,
+               pdf_text_ueber_text: list[Rechteck] | tuple = ()) -> tuple[list[dict], dict[str, str]]:
     """Befunde und Gründe je nicht (vollständig) gelaufener Teilprüfung (Befundart → Text)."""
     befunde: list[dict] = []
 
@@ -1144,7 +1168,7 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
         for k, n in enumerate(masse):
             if k == i:
                 continue
-            if k > i and ml[i] and ml[k] and zuege_kreuzen(ml[i], ml[k]):
+            if k > i and ml[i] and ml[k] and zuege_kreuzen(ml[i], ml[k]) and not _im_gemeinsamen_mittelpunkt(m, n):
                 befund("masslinie_kreuzt_masslinie", f"Maßlinie von {_bez_mass(m)} kreuzt Maßlinie von {_bez_mass(n)}")
             if hl[i] and ml[k] and zuege_kreuzen(hl[i], ml[k]):
                 befund("hilfslinie_kreuzt", f"Hilfslinie von {_bez_mass(m)} kreuzt Maßlinie von {_bez_mass(n)}")
@@ -1202,22 +1226,34 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
     for n, v in enumerate(beschriftet):
         r = lagen[v.name]
         innen = (r[0] + TOL_MM, r[1] + TOL_MM, r[2] - TOL_MM, r[3] - TOL_MM)
-        andere: list[tuple[str, bool]] = [(f"Beschriftung {_bez_ansicht(w)}", rechtecke_ueberlappen(r, lagen[w.name]))
-                                          for w in beschriftet[n + 1:]]
+
+        def text_trifft(t: Rechteck | None) -> bool:
+            """Text gegen Text; meldet das PDF dasselbe Paar schon als `text_ueber_text`, nicht noch einmal."""
+            return (t is not None and rechtecke_ueberlappen(r, t)
+                    and not any(rechtecke_ueberlappen(q, r) and rechtecke_ueberlappen(q, t)
+                                for q in pdf_text_ueber_text))
+
+        def linie_trifft(strecken) -> bool:
+            return any(rechteck_trifft(innen, s) for s in strecken)
+
+        # je Objekt (Beschriftung, Maß, Angabe, Ansicht) die getroffenen Teile: höchstens ein Befund je Paar
+        paare: list[tuple[str, list[str]]] = [(f"Beschriftung {_bez_ansicht(w)}", ["Text"] if text_trifft(lagen[w.name])
+                                               else []) for w in beschriftet[n + 1:]]
         for i, m in enumerate(masse):
-            andere += [(f"Maßzahl von {_bez_mass(m)}", m.zahl is not None and rechtecke_ueberlappen(r, m.zahl)),
-                       (f"Maß- oder Hilfslinie von {_bez_mass(m)}",
-                        any(rechteck_trifft(innen, s) for s in ml[i] + hl[i]))]
+            paare.append((_bez_mass(m), [t for t, ja in (("Maßzahl", text_trifft(m.zahl)),
+                                                          ("Maßlinie", linie_trifft(ml[i])),
+                                                          ("Hilfslinie", linie_trifft(hl[i]))) if ja]))
         for j, a in enumerate(angaben):
-            andere += [(f"Angabe {_bez_angabe(a)}", a.rechteck is not None and rechtecke_ueberlappen(r, a.rechteck)),
-                       (f"Hinweislinie von {_bez_angabe(a)}", any(rechteck_trifft(innen, s) for s in hw[j]))]
+            paare.append((f"Angabe {_bez_angabe(a)}", [t for t, ja in (("Kasten", text_trifft(a.rechteck)),
+                                                                       ("Hinweislinie", linie_trifft(hw[j]))) if ja]))
         for w in ist.ansichten:
-            andere += [(f"Kanten der Ansicht {w.name}", any(rechteck_trifft(innen, s) for s in w.kanten or ())),
-                       (f"Schnittlinie {_bez_ansicht(w)}",
-                        w.art == "schnitt" and any(rechteck_trifft(innen, s) for s in _zug(w.schnittlinie or ())))]
-        for bez, trifft in andere:
-            if trifft:
-                befund("beschriftung_ueberdeckt", f"Beschriftung {_bez_ansicht(v)} und {bez} überdecken sich")
+            paare.append((f"Ansicht {w.name}", [t for t, ja in (
+                ("Kanten", linie_trifft(w.kanten or ())),
+                ("Schnittlinie", w.art == "schnitt" and linie_trifft(_zug(w.schnittlinie or ())))) if ja]))
+        for bez, teile in paare:
+            if teile:
+                befund("beschriftung_ueberdeckt", f"Beschriftung {_bez_ansicht(v)} und {bez} überdecken sich: "
+                                                  f"{', '.join(teile)}")
 
     # außerhalb: Maßzahl oder Angabe ragt aus dem Zeichenfeld (`blatt.zeichenfeld`) oder liegt im Schriftfeld, Logo
     # oder Band der Sammelangaben (wie `zeichnen`); Angaben ohne Hinweislinie (Sammelangaben, Rauheitsfeld) stehen
@@ -1247,8 +1283,8 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
 
 
 def lesbarkeit_geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechteck]] | None,
-                         satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None
-                         ) -> tuple[list[dict], list[str]]:
+                         satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None,
+                         pdf_text_ueber_text: list[Rechteck] | tuple = ()) -> tuple[list[dict], list[str]]:
     """Lesbarkeit aus der Rückleser-Geometrie (Blatt-mm): Befunde `{regel, merkmal, text}` (Merkmal = Befundart, Text
     nennt Maß bzw. Angabe und Ansicht) und je Teilprüfung, der Rückleserdaten fehlen, ein Grund („<Befundart> nicht
     geprüft – nicht gelesen: …“; mit fehlenden Daten läuft sie über das Vorhandene, Befunde zählen). Befundarten:
@@ -1256,17 +1292,20 @@ def lesbarkeit_geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[st
     `beschriftung_ueberdeckt`, `ausserhalb` (Regel über `les_regel`), `hilfslinie_kreuzt`, `kreuzt_schnittlinie` (immer
     Z-LES-1). Die Gründe nennen auch `hilfslinie_in_fremder_ansicht` und `hilfslinie_durch_schraffur`, deren Befunde
     eigene Funktionen liefern. `pdf_texte`: Rückfall für die Lage der Beschriftung; `band`: Band der Sammelangaben
-    (Sperrfläche für `ausserhalb` wie in `zeichnen`)."""
-    befunde, gruende = _geometrie(ist, regeln, pdf_texte, satz, band)
+    (Sperrfläche für `ausserhalb` wie in `zeichnen`); `pdf_text_ueber_text`: Rechtecke der PDF-Befunde
+    `text_ueber_text` – dasselbe Paar Beschriftung/Text meldet die Geometrie nicht noch einmal. Je Paar
+    Beschriftung/Objekt höchstens ein Befund (die getroffenen Teile im Text). Ø-/R-Maße, deren Maßlinien sich nur im
+    gemeinsamen Kreismittelpunkt kreuzen (konzentrische Kreise), kreuzen nicht."""
+    befunde, gruende = _geometrie(ist, regeln, pdf_texte, satz, band, pdf_text_ueber_text)
     return befunde, list(gruende.values())
 
 
 def ausserhalb_gerechnet(ist: Ist) -> bool:
-    """Rechnet `lesbarkeit_geometrie` `ausserhalb` selbst (Format bekannt, Zahl jedes Maßes und Kasten jeder Angabe
-    gelesen)? Dann ist die Meldung `LESBARKEIT: ausserhalb` von `swki zeichnen` nur Bericht (Design §5.1)."""
-    return (
-        ist.format_ in FORMATE and all(m.zahl is not None for m in ist.masse)
-        and all(a.rechteck is not None for a in ist.angaben))
+    """Rechnet `lesbarkeit_geometrie` `ausserhalb` für die Maßzahlen selbst (Format bekannt, Zahl jedes Maßes gelesen)?
+    Dann ist die Meldung `LESBARKEIT: ausserhalb` von `swki zeichnen` zu einer Maßzahl nur Bericht (Design §5.1); zu
+    Angaben bleibt sie Befund, weil die Geometrie Angaben ohne Hinweislinie nur gegen das Zeichenfeld prüft
+    (`zeichnen` auch gegen Schriftfeld, Logo und Band)."""
+    return ist.format_ in FORMATE and all(m.zahl is not None for m in ist.masse)
 
 
 def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
@@ -1300,7 +1339,8 @@ def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahme
         geo, gruende = [], {"rueckleser": "Rückleser-Geometrie fehlt (kein Ist): Kreuzungen, Schnittlinie, Körper, "
                                           "Beschriftung, außerhalb nicht geprüft"}
     else:
-        geo, gruende = _geometrie(ist, regeln, pdf_texte, satz, band)
+        geo, gruende = _geometrie(ist, regeln, pdf_texte, satz, band,
+                                  [b.rechteck_mm for b in befunde if b.art == "text_ueber_text"])
     maengel = (hilfslinien_in_fremder_ansicht(ist, regeln) + hilfslinien_durch_schraffur(ist, regeln)
                if ist is not None else []) + geo
     for b in befunde:
@@ -1436,12 +1476,17 @@ def meldungscode(meldung: str) -> str | None:
     return t.group(1) if t else None
 
 
+# `zeichnen` nennt eine Maßzahl außerhalb „<Ansicht>/<h|v><+|->“ (`platz` aus `_reihen_anlegen`), eine Angabe mit
+# ihrer ersten Zeile
+_MASSZAHL_AUSSERHALB = re.compile(r"^ausserhalb „[^“]*/[hv][+-]“")
+
+
 def soll_luecken(meldungen: list[str], selbst_gerechnet: tuple[str, ...] = ()) -> list[dict]:
     """Meldungen (Maßplan `massplan_meldungen`, Übergabe von `swki zeichnen`, Rückleser) nach `MELDUNG_REGEL` als
     Mängel `{pruefung, regel, merkmal, text}`; gleicher Text zählt einmal. Codes aus `NUR_BERICHT` bleiben Meldungen.
     Ein unbekannter Code (oder eine Meldung ohne Code) ist ein Mangel Z-VOLL-1 „unbekannte Zeichnungsmeldung“ – nie
     still (Plan Task 4b, Nachtrag 2). `selbst_gerechnet`: weitere Befundarten hinter `LESBARKEIT:`, die die Prüfung
-    an diesem Blatt selbst erhebt (`ausserhalb`, wenn `ausserhalb_gerechnet`): nur Bericht."""
+    an diesem Blatt selbst erhebt: nur Bericht; `ausserhalb` (wenn `ausserhalb_gerechnet`) nur zu Maßzahlen."""
     aus, gesehen = [], set()
     for meldung in meldungen:
         if meldung in gesehen:
@@ -1453,7 +1498,8 @@ def soll_luecken(meldungen: list[str], selbst_gerechnet: tuple[str, ...] = ()) -
         rest = meldung.partition(": ")[2]
         if code == "LESBARKEIT":   # nach der Befundart hinter dem Code (Design 2026-12-05 §5.1)
             art = rest.split(" ", 1)[0]
-            if art in _LES_SELBST_GEPRUEFT or art in selbst_gerechnet:
+            if art in _LES_SELBST_GEPRUEFT or (art in selbst_gerechnet
+                                                and (art != "ausserhalb" or _MASSZAHL_AUSSERHALB.match(rest))):
                 continue
             if art == "ausserhalb":
                 aus.append({"pruefung": "lesbarkeit", "regel": les_regel(), "merkmal": art, "text": meldung})

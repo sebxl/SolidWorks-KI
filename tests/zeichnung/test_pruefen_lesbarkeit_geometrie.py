@@ -341,7 +341,7 @@ def test_ohne_ist_z_les_2_nicht_gelaufen(scharf, pdf):
 # --- Meldung `LESBARKEIT: ausserhalb` von `zeichnen` nur Bericht, wenn die Prüfung sie selbst rechnet ---------------
 
 def test_ausserhalb_meldung_nur_bericht_wenn_selbst_gerechnet():
-    meldung = ["LESBARKEIT: ausserhalb „12,00“ bei 300/5 mm"]
+    meldung = ["LESBARKEIT: ausserhalb „Seitenansicht/h+“ bei (300, 5) mm"]
     assert [x["merkmal"] for x in soll_luecken(meldung)] == ["ausserhalb"]
     assert soll_luecken(meldung, selbst_gerechnet=("ausserhalb",)) == []
 
@@ -350,7 +350,7 @@ def test_bewerte_ausserhalb_meldung_nach_daten():
     from swki.zeichnung.pruefen import bewerte
 
     standard = yaml.safe_load((Path(__file__).parents[2] / "config" / "standard.yaml").read_text(encoding="utf-8"))
-    meldung = "LESBARKEIT: ausserhalb „12,00“ bei 300/5 mm"
+    meldung = "LESBARKEIT: ausserhalb „Seitenansicht/h+“ bei (300, 5) mm"
 
     def les(i):
         u = bewerte(i, [], {"name": "T"}, standard, REGELN, meldungen=[meldung])
@@ -367,3 +367,81 @@ def test_hilfslinie_mit_luecke_durch_ganzen_koerper():
     m = mass("20,00", 20.0, [((110, 150), (130, 150))], [((110, 101), (110, 152)), ((130, 101), (130, 152))])
     befunde, _ = lesbarkeit_geometrie(ist([m]), REGELN, None)
     assert _arten(befunde) == ["hilfslinie_durch_koerper"] and "auf der Gegenseite 0" in befunde[0]["text"]
+
+
+# --- Fix-Runde 1 (Review Task 7) -------------------------------------------------------------------------------------
+
+def test_ausserhalb_angabe_meldung_bleibt_befund():
+    """Die Meldung `LESBARKEIT: ausserhalb` von `zeichnen` ist nur für Maßzahlen („Ansicht/h+“) Bericht, sobald die
+    Prüfung sie selbst rechnet; zu Angaben bleibt sie Befund (ein Rauheitssymbol ohne Hinweislinie im Schriftfeld
+    prüft die Geometrie nur gegen das Zeichenfeld)."""
+    from swki.zeichnung.pruefen import bewerte
+
+    standard = yaml.safe_load((Path(__file__).parents[2] / "config" / "standard.yaml").read_text(encoding="utf-8"))
+    rauheit = angabe("Ra 3,2", (), rechteck=(398, 20, 404, 24), art="rauheit")       # gelesen, im Schriftfeld
+    zahl_meldung = "LESBARKEIT: ausserhalb „Seitenansicht/h+“ bei (300, 5) mm"
+    angabe_meldung = "LESBARKEIT: ausserhalb „Ra 3,2“ bei (398, 20) mm"
+    u = bewerte(ist([M38], [rauheit]), [], {"name": "T"}, standard, REGELN, meldungen=[zahl_meldung, angabe_meldung])
+    les = [m for m in u["maengel"] if m["pruefung"] == "lesbarkeit" and m["merkmal"] == "ausserhalb"]
+    assert [m["text"] for m in les] == [angabe_meldung]
+    assert soll_luecken([zahl_meldung, angabe_meldung], selbst_gerechnet=("ausserhalb",))[0]["text"] == angabe_meldung
+
+
+def test_konzentrische_durchmesser_kreuzen_nicht():
+    """Zwei Ø-Maße konzentrischer Kreise: beide Maßlinien laufen durch die Mitte – normgerecht, kein Befund. Ø-Maße
+    verschiedener Kreise, die sich kreuzen, bleiben ein Befund."""
+    d10 = mass("Ø10", 10, [((125, 120), (135, 120))], art="durchmesser", zahl=(126, 121, 129, 124))
+    d20 = mass("Ø20", 20, [((130, 110), (130, 130))], art="durchmesser", zahl=(131, 125, 134, 129))
+    befunde, _ = lesbarkeit_geometrie(ist([d10, d20]), REGELN, None)
+    assert befunde == []
+    versetzt = mass("Ø20", 20, [((128, 110), (128, 130))], art="durchmesser", zahl=(131, 125, 134, 129))
+    befunde, _ = lesbarkeit_geometrie(ist([d10, versetzt]), REGELN, None)
+    assert _arten(befunde) == ["masslinie_kreuzt_masslinie"]
+
+
+def test_hinweislinie_endet_an_mass_hilfslinie_und_pfeilspitze():
+    """Bezugsdreieck auf der Maßhilfslinie, Hinweislinie endet an der Maßlinie, Form/Lage-Rahmen an der Pfeilspitze:
+    Stoß, kein `hinweislinie_kreuzt` (auch nicht über die Pfeilspitze)."""
+    an_hilfslinie = angabe("A", [((155, 160), (138.5, 146))], rechteck=(156, 160, 162, 164), art="bezug")
+    an_masslinie = angabe("Ra 1,6", [((120, 165), (120, 150))], rechteck=(116, 165, 126, 169), art="rauheit")
+    an_pfeil = angabe("⏤ 0,05", [((150, 165), (138.5, 150))], rechteck=(150, 165, 165, 170), art="form_lage")
+    befunde, gruende = lesbarkeit_geometrie(ist([M38], [an_hilfslinie, an_masslinie, an_pfeil]), REGELN, None)
+    assert befunde == [] and gruende == []
+
+
+def test_beschriftung_doppelt_mit_pdf_nur_einmal():
+    """Meldet das PDF dasselbe Paar (Beschriftung/Maßzahl) schon als `text_ueber_text`, meldet die Geometrie es nicht
+    noch einmal; je Paar Beschriftung/Objekt höchstens ein Befund (Zahl und Linie zusammen)."""
+    m = mass("12,00", 12.0, [((130, 82.5), (142, 82.5))], [((130, 60), (130, 84)), ((142, 60), (142, 84))],
+             zahl=(140, 82, 148, 86))
+    ansichten = [ansicht(), ansicht("Schnitt A-A", KOERPER, "schnitt", "A-A", ((95, 120), (99, 120)),
+                                    (120, 80, 145, 85))]
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN, None)
+    assert _arten(befunde) == ["beschriftung_ueberdeckt"]
+    assert "Maßzahl" in befunde[0]["text"] and "Maßlinie" in befunde[0]["text"]
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN, None,
+                                      pdf_text_ueber_text=[(140, 82, 148, 86)])
+    assert _arten(befunde) == ["beschriftung_ueberdeckt"]                   # die Linie bleibt, die Zahl meldet das PDF
+    assert "Maßzahl" not in befunde[0]["text"] and "Maßlinie" in befunde[0]["text"]
+
+
+def test_beschriftung_pdf_doppel_in_pruefe_lesbarkeit(monkeypatch, tmp_path):
+    from swki.zeichnung.lesbarkeit import Befund
+
+    monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw:
+                        [Befund("text_ueber_text", "SCHNITT A-A", (120, 80, 145, 85), "12,00")])
+    pdf = tmp_path / "z.pdf"
+    pdf.write_bytes(b"%PDF")
+    m = mass("12,00", 12.0, [((130, 70), (142, 70))], [((130, 60), (130, 72)), ((142, 60), (142, 72))],
+             zahl=(140, 82, 148, 86))
+    ansichten = [ansicht(), ansicht("Schnitt A-A", KOERPER, "schnitt", "A-A", ((95, 120), (99, 120)),
+                                    (120, 80, 145, 85))]
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([m], ansichten=ansichten))
+    assert [x["merkmal"] for x in p["maengel"]] == ["text_ueber_text"]
+
+
+def test_mass_ohne_ansicht_grund_fuer_koerper():
+    fremd = replace(M38, ansicht="Gibtsnicht")
+    befunde, gruende = lesbarkeit_geometrie(ist([fremd]), REGELN, None)
+    koerper = [g for g in gruende if g.startswith("hilfslinie_durch_koerper")]
+    assert befunde == [] and len(koerper) == 1 and "38,50" in koerper[0] and "Gibtsnicht" in koerper[0]
