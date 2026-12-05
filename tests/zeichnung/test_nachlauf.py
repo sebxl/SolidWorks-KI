@@ -1,0 +1,304 @@
+"""Regressionsblätter (Spec 2026-12-05 §5.5): Aufzeichnung der Platzierung an den Aufrufstellen der reinen Funktionen
+in `zeichnen.py` und Nachlauf ohne SolidWorks mit eigenem geometrischem Score gegen die Baseline."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from swki.zeichnung import aufzeichnung as aufz
+from swki.zeichnung import zeichnen as z
+from swki.zeichnung.aufzeichnung import Aufzeichnung, dekodiere, kodiere
+from swki.zeichnung.reihen import LinMass
+from werkzeuge import zeichnung_nachlauf as nl
+from werkzeuge.zeichnung_nachlauf import nachrechnen
+
+BLAETTER = Path(__file__).parent / "daten" / "blaetter"
+MINI = BLAETTER / "mini.platzierung.json"
+BASELINE = json.loads((BLAETTER / "baseline.json").read_text("utf-8")) if (BLAETTER / "baseline.json").exists() else {}
+
+
+@pytest.fixture(autouse=True)
+def _keine_aufzeichnung_danach():
+    yield
+    aufz.beende()
+
+
+def test_ruf_aendert_nichts():
+    a = Aufzeichnung()
+    assert a.ruf("f", lambda x: x + 1, 1) == 2 and a.aufrufe[0]["ergebnis"] == 2
+
+
+def test_kodieren_rundreise_linmass():
+    m = LinMass(3, "v", 79.5, 77.5, 0.0, 11.6, (192.0, 167.0))
+    assert dekodiere(json.loads(json.dumps(kodiere([m, (1.0, 2.0)])))) == [m, (1.0, 2.0)]
+
+
+def test_kodieren_rundreise_schluessel_und_strecken():
+    """Ergebnisse sind nach `schluessel` (int) geordnet, `vorlauf`/`gegenseiten` nach (Richtung, Seite); Strecken gehen
+    in die Streckentabelle der Aufzeichnung (je Strecke einmal, Listen als Läufe von Indizes)."""
+    tabelle: dict = {}
+    kanten = [((float(i), 0.0), (float(i), 5.0)) for i in range(20)]
+    wert = [{0: (1.5, -2.0), ("h", "+"): 40.0}, kanten, kanten[5:] + kanten[:3], None, True, "x"]
+    kodiert = json.loads(json.dumps(kodiere(wert, tabelle)))
+    assert len(tabelle) == 20
+    assert dekodiere(kodiert, [list(s) for s in aufz.tabelle_liste(tabelle)]) == wert
+
+
+def test_ruf_ohne_aufzeichnung_nur_die_funktion():
+    assert aufz.aktiv is None
+    assert aufz.ruf("f", lambda x, y=0: x + y, 1, y=2) == 3
+
+
+def test_ruf_mit_aufzeichnung_haengt_an_und_kodiert_sofort():
+    a = aufz.starte()
+    liste = [1.0]
+    assert aufz.ruf("f", lambda x: sum(x), liste, roh={"masse": [2.0]}) == 1.0
+    liste.append(5.0)                                    # spätere Änderung ändert die Aufzeichnung nicht
+    assert aufz.beende() is a and aufz.aktiv is None
+    e = a.aufrufe[0]
+    assert e["name"] == "f" and e["runde"] == 0 and e["ergebnis"] == 1.0
+    assert dekodiere(e["args"]) == [[1.0]] and dekodiere(e["roh"]) == {"masse": [2.0]}
+
+
+def test_kodierfehler_als_fehler_eintrag_ergebnis_unveraendert():
+    """Die Aufzeichnung ändert nie das Verhalten und bricht nie einen Zeichenlauf ab."""
+    a = aufz.starte()
+    fremd = object()                                     # z. B. ein COM-Objekt
+    assert aufz.ruf("f", lambda x: 7, fremd) == 7
+    assert a.aufrufe[0]["fehler"] and "ergebnis" not in a.aufrufe[0]
+
+
+def test_fehler_der_funktion_geht_unveraendert_durch():
+    aufz.starte()
+    with pytest.raises(ZeroDivisionError):
+        aufz.ruf("f", lambda: 1 / 0)
+
+
+def test_runden_zaehlen():
+    a = aufz.starte()
+    aufz.ruf("f", abs, -1)
+    aufz.neue_runde()
+    aufz.ruf("f", abs, -2)
+    assert [e["runde"] for e in a.aufrufe] == [0, 1]
+
+
+def test_schreiben_atomar_und_ohne_abbruch(tmp_path):
+    a = aufz.starte()
+    aufz.ruf("f", abs, -1)
+    aufz.beende()
+    ziel = aufz.datei(tmp_path / "zeichnung.json")
+    assert ziel.name == "platzierung.json"
+    assert aufz.datei(tmp_path / "teil.zeichnung.json").name == "teil.platzierung.json"
+    assert aufz.schreibe(ziel, a, {"name": "x"}) == ziel
+    daten = json.loads(ziel.read_text("utf-8"))
+    assert daten["schema"] == aufz.SCHEMA == 1 and daten["blatt"] == {"name": "x"} and len(daten["aufrufe"]) == 1
+    assert aufz.schreibe(tmp_path / "fehlt" / "platzierung.json", a, {"name": "x"}) is None   # kein Abbruch
+    assert aufz.schreibe(ziel, None, {"name": "x"}) is None
+
+
+def test_groesse_bei_vielen_strecken_und_hinweisen():
+    """Spec §5.5: Ziel < 500 KB je Blatt. Gleiche Kanten in vielen Aufrufen (Hindernislisten werden je Aufruf neu
+    zusammengesetzt) stehen einmal in der Streckentabelle."""
+    a = aufz.starte()
+    kanten = [((float(i), 0.5 * i), (float(i) + 3.123456789, 0.5 * i + 1.987654321)) for i in range(1500)]
+    for runde in range(5):
+        aufz.neue_runde()
+        gelegt = []
+        for hinweis in range(4):
+            for kreis in range(4):
+                for form in range(2):
+                    aufz.ruf("hinweis_lagen_bewertet", lambda *a, **k: [((0, 0, False, i), (1.0 * i, 2.0 * i))
+                                                                         for i in range(80)],
+                             ((10.0 * kreis, 5.0), 3.0), (0.0, 0.0, 100.0, 100.0), kanten + gelegt, (40.0, 9.0),
+                             kanten[:50] + gelegt, linien=kanten[:50], zeilen=2)
+            gelegt += [((hinweis + 0.1, 1.0), (hinweis + 0.2, 2.0))] * 4
+    aufz.beende()
+    groesse = len(json.dumps(a.als_dict({"name": "gross"}), separators=(",", ":")))
+    assert groesse < 500_000, groesse
+
+
+# --- Nachlauf ---------------------------------------------------------------------------------------------------------
+
+def test_nachlauf_mini_blatt_gleich():
+    assert nachrechnen(json.loads(MINI.read_text("utf-8")))["abweichend"] == []
+
+
+def test_mini_blatt_hat_alle_aufrufnamen():
+    namen = {e["name"] for e in json.loads(MINI.read_text("utf-8"))["aufrufe"]}
+    assert namen == set(nl.NACHBAU)
+
+
+def test_nachlauf_alte_schema_meldet():
+    assert nachrechnen({"schema": 0, "aufrufe": []})["fehler"]
+
+
+def test_nachlauf_unbekannter_aufruf_meldet():
+    assert nachrechnen({"schema": 1, "blatt": {}, "aufrufe": [{"name": "gibtsnicht"}]})["fehler"]
+
+
+def test_nachlauf_fehler_eintrag_meldet():
+    r = nachrechnen({"schema": 1, "blatt": {"name": "x"}, "aufrufe": [{"name": "reihen", "fehler": "TypeError"}]})
+    assert r["fehler"] and "TypeError" in r["fehler"]
+
+
+def test_alle_blaetter_nicht_schlechter_als_baseline():
+    blaetter = list(BLAETTER.glob("*.platzierung.json"))
+    assert blaetter
+    for f in blaetter:
+        r = nachrechnen(json.loads(f.read_text("utf-8")))
+        assert r["fehler"] is None and r["score"] <= BASELINE[r["blatt"]["name"]] + 1e-9, r
+
+
+def test_score_misst_nicht_mit_der_bewertung_der_funktion(monkeypatch):
+    """Spec §5.5 Abnahme (e230dd3 probeweise zurückgenommen): Stummel ohne die Hilfslinien quer auf beiden Seiten und
+    Hinweislinie durch den eigenen Text ohne 1,9 → der Nachlauf meldet abweichende Aufrufe und einen schlechteren
+    Score."""
+    from swki.zeichnung import angaben
+    from swki.zeichnung.reihen import seite
+
+    aufz_mini = json.loads(MINI.read_text("utf-8"))
+    vorher = nachrechnen(aufz_mini)
+
+    def alt(m, masse):   # vor e230dd3: nur auf der heutigen Seite der Maße quer (hier oben)
+        return {"+": [x for n in masse if n.richtung != m.richtung for x in (n.von, n.bis)]}
+
+    monkeypatch.setattr(z, "_stummel_fremd", alt)
+    monkeypatch.setattr(angaben, "EIGEN_RAND_MM", 1e6)   # 1,9 greift nie
+    nachher = nachrechnen(aufz_mini)
+    namen = {aufz_mini["aufrufe"][i]["name"] for i in nachher["abweichend"]}
+    assert {"stummel", "hinweis_lagen_bewertet"} <= namen, nachher
+    assert nachher["score"] > vorher["score"], (vorher, nachher)
+    assert seite  # Import geprüft
+
+
+def test_cli_exit_1_bei_schlechterem_score(tmp_path, capsys):
+    (tmp_path / "mini.platzierung.json").write_text(MINI.read_text("utf-8"), encoding="utf-8")
+    (tmp_path / "baseline.json").write_text(json.dumps({"mini": -1.0}), encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path)]) == 1
+    (tmp_path / "baseline.json").write_text(json.dumps({"andere": 3.0}), encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path)]) == 1          # keine Baseline für das Blatt
+    assert nl.main(["--ordner", str(tmp_path), "--baseline-erneuern"]) == 0
+    base = json.loads((tmp_path / "baseline.json").read_text("utf-8"))
+    assert set(base) == {"andere", "mini"} and base["andere"] == 3.0
+    assert nl.main(["--ordner", str(tmp_path), "--blatt", "mini"]) == 0
+    capsys.readouterr()
+
+
+def test_cli_exit_1_bei_fehler(tmp_path):
+    (tmp_path / "kaputt.platzierung.json").write_text(json.dumps({"schema": 0, "aufrufe": []}), encoding="utf-8")
+    (tmp_path / "baseline.json").write_text("{}", encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path)]) == 1
+    assert nl.main(["--ordner", str(tmp_path), "--baseline-erneuern"]) == 1
+    assert json.loads((tmp_path / "baseline.json").read_text("utf-8")) == {}
+
+
+# --- Aufrufstellen in zeichnen.py ---------------------------------------------------------------------------------------
+
+class _Ann:
+    def __init__(self, name, lage):
+        self.name, self.lage, self.gesetzt = name, lage, None
+
+    def GetName(self):
+        return self.name
+
+    def GetPosition(self):
+        return (self.lage[0] / 1000, self.lage[1] / 1000, 0.0)
+
+    def SetPosition2(self, x, y, _):
+        self.gesetzt = (x * 1000, y * 1000)
+
+
+class _Notiz:
+    def __init__(self, ann, naechste=None):
+        self.ann, self.naechste = ann, naechste
+
+    def GetAnnotation(self):
+        return self.ann
+
+    def GetNext(self):
+        return self.naechste
+
+
+class _View:
+    def __init__(self, typ, erste):
+        self.Type, self.erste = typ, erste
+
+    def GetFirstNote(self):
+        return self.erste
+
+
+def test_beschriftung_wird_mit_rohdaten_aufgezeichnet_und_nachgerechnet(monkeypatch):
+    from swki.zeichnung import anforderungen_setzen as anf
+    from swki.zeichnung.blatt import belegt, zeichenfeld
+    from swki.zeichnung.formatsatz import satz
+
+    monkeypatch.setattr(z, "_masslinien", lambda views: [((170.0, 67.5), (170.0, 40.56))])
+    label = _Ann("Detailelement58", (175.0, 60.32))
+    a = aufz.starte()
+    z._beschriftungen_setzen({"drauf": _View(anf.SCHNITTANSICHT, _Notiz(label))},
+                             {"drauf": (155.0, 68.5, 195.0, 118.5)}, {"drauf": (149.0, 62.6, 201.0, 124.4)},
+                             belegt("A3quer", satz("krampe")), zeichenfeld("A3quer"), set())
+    aufz.beende()
+    assert label.gesetzt == pytest.approx((175.0, 38.56))
+    [e] = a.aufrufe
+    assert e["name"] == "beschriftung_lage" and set(dekodiere(e["roh"])) == {"umrisse", "rolle", "sperren"}
+    r = nachrechnen(json.loads(json.dumps(a.als_dict({"name": "b"}))))
+    assert r["fehler"] is None and r["abweichend"] == []
+
+
+def test_vorwahl_wird_mit_rohdaten_aufgezeichnet(monkeypatch):
+    m = LinMass(0, "v", 133.2, 238.2, 119.0, 16.8, (167.2, 167.2))
+    monkeypatch.setattr(z, "_lineare_masse", lambda v: [(None, m, 0.0)])
+    monkeypatch.setattr(z, "kurzname", lambda dd: "D1@f1")
+    monkeypatch.setattr(z, "_ruf", lambda v, n: [object()] if n == "GetDisplayDimensions" else None)
+    monkeypatch.setattr(z, "_umrisse", lambda views, fest: {"haupt": (150.2, 127.3, 174.1, 244.1),
+                                                            "seite": (75.9, 127.3, 100.2, 244.1)})
+    a = aufz.starte()
+    wahl = z._vorwahl({"haupt": None}, None, (20.0, 10.0, 410.0, 287.0), [])
+    aufz.beende()
+    assert wahl == {("haupt", "D1@f1"): "+"}
+    [e] = a.aufrufe
+    assert e["name"] == "vorwahl" and dekodiere(e["roh"])["rolle"] == "haupt"
+    assert nachrechnen(json.loads(json.dumps(a.als_dict({"name": "v"}))))["abweichend"] == []
+
+
+def test_zeichnen_beendet_die_aufzeichnung_auch_im_fehlerfall(monkeypatch, tmp_path):
+    """`zeichnen` startet die Aufzeichnung im `try` und beendet sie im `finally`: bricht SolidWorks ab, bleibt keine
+    aktive Aufzeichnung für spätere Läufe stehen."""
+    ordner = tmp_path / "lauf-1"
+    ordner.mkdir()
+    (ordner / "teil.sldprt").write_bytes(b"x")
+    rechner = type("R", (), {"zeichnung": {"A3quer": "v"}, "sw_jahr": 2025, "zeichnung_formatsatz": None,
+                             "zeichnung_formatsaetze": {}})()
+    monkeypatch.setattr(z, "lade_yaml", lambda p: {"name": "s", "features": [], "verfahren": "fraesen"})
+    monkeypatch.setattr(z, "lade_spec", lambda p: {"name": "s", "features": []})
+    monkeypatch.setattr(z, "pruefe_freigabe", lambda p, s: None)
+    monkeypatch.setattr(z, "funktionen_veraltet", lambda p: None)
+    monkeypatch.setattr(z, "lade_rechner", lambda: rechner)
+    monkeypatch.setattr(z, "lade_standard", lambda: {})
+    monkeypatch.setattr(z, "auftrag_name", lambda p: "A")
+    monkeypatch.setattr(z, "lauf_waehlen", lambda p, lauf: (1, [], None))
+    monkeypatch.setattr(z, "lauf_ordner", lambda r, a, lauf: ordner)
+    monkeypatch.setattr(z, "dateiname", lambda s, a, st: "teil")
+    monkeypatch.setattr(z, "lauf_datei", lambda p, lauf, art: tmp_path / f"s.lauf-{lauf}.{art}.json")
+    monkeypatch.setattr(z, "waehle_ansichten", lambda spec: [])
+    monkeypatch.setattr(z, "oeffne", lambda app, teil: object())
+    monkeypatch.setattr(z.sw, "schliesse", lambda app, doc: None)
+    waehrend = []
+
+    class _App:
+        def GetUserPreferenceStringValue(self, n):
+            return "vorlage"
+
+        def NewDocument(self, *a):
+            waehrend.append(aufz.aktiv)
+            raise RuntimeError("kein SolidWorks im Test")
+
+    monkeypatch.setattr(z, "verbinde", lambda jahr: _App())
+    (ordner / "zeichnung").mkdir()
+    (ordner / "zeichnung" / "platzierung.json").write_text("{}", encoding="utf-8")   # alter Stand
+    with pytest.raises(RuntimeError):
+        z.zeichnen(tmp_path / "s.yaml", 1)
+    assert waehrend and waehrend[0] is not None and aufz.aktiv is None
+    assert not (ordner / "zeichnung" / "platzierung.json").exists()   # nie eine alte Aufzeichnung neben der Zeichnung

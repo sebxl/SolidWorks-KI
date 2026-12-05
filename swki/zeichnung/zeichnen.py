@@ -55,6 +55,7 @@ from swki.zeichnung.ansichten import (Ansicht, achsvektor, ansichten_fuer_angabe
                                      waehle_ansichten, weitere_rollen)
 from swki.zeichnung.bemassen import EINZELHEIT_MIN, MASSABSTAND_M, bemasse, kurzname, ordne_masse_an, setze_neu
 from swki.zeichnung import formatsatz as fs
+from swki.zeichnung import aufzeichnung as aufz  # Regressionsblätter (Spec 2026-12-05 §5.5): nur Umleitung
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
@@ -362,7 +363,7 @@ def _radien_setzen(mu, views: dict, rahmen: dict | None = None, mittel: dict | N
             text = "".join(str(daten.GetTextAtIndex(i)) for i in range(_ruf(daten, "GetTextCount"))).strip()
             for a, e, (m, _) in boegen:
                 if math.dist(m, mitte) < 0.3:
-                    lage = radius_zahl_frei(m, a, e, RADIUS_ABSTAND_MM, hindernisse, ZEICHENBREITE_MM * len(text))
+                    lage = aufz.ruf("radius_zahl_frei", radius_zahl_frei, m, a, e, RADIUS_ABSTAND_MM, hindernisse, ZEICHENBREITE_MM * len(text))
                     if lage:
                         _ruf(dd, "GetAnnotation").SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
                         break
@@ -867,7 +868,7 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
             if masslinien is None:  # Seiten der Maße stehen schon, die Reihen rücken später nur nach außen
                 masslinien = _masslinien(views)
             kreise = [(kante, (mitte, r)) for kante, mitte, r in kreise]
-            wahl = min(((*hinweis_lagen_bewertet(kreis, umriss, strecken + masslinien, schaetzung,
+            wahl = min(((*aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, umriss, strecken + masslinien, schaetzung,
                                                  linien=masslinien, zeilen=len(zeilen))[0], i, rolle, v,
                          kreise, umriss) for i, (_, kreis) in enumerate(kreise)), key=lambda w: (w[0], w[2]))
             break
@@ -1081,7 +1082,7 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
             groesse = h.groesse_von(v)
             for j, (_, kreis) in enumerate(h.kreise):
                 zahl = len(h.varianten[v][1]) if h.varianten else len(h.zeilen)
-                for wert, lage in hinweis_lagen_bewertet(kreis, h.umriss, hindernisse + gelegt, groesse, nah,
+                for wert, lage in aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, h.umriss, hindernisse + gelegt, groesse, nah,
                                                          linien=masslinien, zeilen=zahl):
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
@@ -1268,6 +1269,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     ausgabe.mkdir(exist_ok=True)
     uebergabe_ziel = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
     uebergabe_ziel.unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
+    aufz.datei(uebergabe_ziel).unlink(missing_ok=True)  # … und keine alte Aufzeichnung der Platzierung
     lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht").unlink(missing_ok=True)  # alter Prüfbericht gilt nicht mehr
     sha_teil = _sha(teil)
     ansichten = waehle_ansichten(spec)
@@ -1275,6 +1277,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     model = oeffne(app, teil)
     drw = None
     try:
+        platzierung = aufz.starte()
         drw = app.NewDocument(app.GetUserPreferenceStringValue(SW_DEFAULT_TEMPLATE_DRAWING), 0, 0, 0)
         ext = _ruf(drw, "Extension")
         for toggle in AUTO_MITTELLINIEN:
@@ -1446,6 +1449,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         info = [{"rolle": rolle, "name": _ruf(v, "GetName2"), "massstab": round(_ruf(v, "ScaleDecimal"), 4),
                  "umriss_mm": [round(x, 1) for x in fest.get(rolle) or _umriss_mm(v)]} for rolle, v in views.items()]
     finally:
+        aufz.beende()
         if drw is not None:
             sw.schliesse(app, drw)
         sw.schliesse(app, model)
@@ -1457,6 +1461,9 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
                   namen, satz.name, lizenz_sitzung))
+    aufz.schreibe(aufz.datei(uebergabe_pfad), platzierung,  # Regressionsblatt (Spec 2026-12-05 §5.5)
+                  {"name": spec_pfad.stem, "spec": spec_pfad.name, "auftrag": auftrag, "lauf": lauf, "format": format_,
+                   "massstab": f"{massstab[0]}:{massstab[1]}", "formatsatz": satz.name})
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
     return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,
@@ -1800,7 +1807,7 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewech
                 if (frei := seitenwahl.stummel_vorlauf(m, quer, entlang, umriss)) is not None:
                     eigen[frei[0]] = eigen.get(frei[0], 0.0) + frei[1]   # Reihen hinter der Zahl des Stummels
             masse = [x for x in masse if x[1].schluessel not in eigene]
-        lage = reihen([m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
+        lage = aufz.ruf("reihen", reihen, [m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
         for ann, m, versatz in masse:
             entlang, quer = lage[m.schluessel]
             x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
@@ -1831,8 +1838,8 @@ def _beschriftungen_setzen(views: dict, koerper: dict | None, umrisse: dict, spe
         if len(notizen) != 1:
             continue
         x, y = (c * 1000 for c in list(_ruf(notizen[0], "GetPosition"))[:2])
-        lage = seitenwahl.beschriftung_lage((koerper or {}).get(rolle) or _umriss_mm(v), _masslinien({rolle: v}),
-                                            (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)])
+        lage = aufz.ruf("beschriftung_lage", seitenwahl.beschriftung_lage, (koerper or {}).get(rolle) or _umriss_mm(v), _masslinien({rolle: v}),
+                                            (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)], roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren})
         if lage is not None:
             notizen[0].SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
 
@@ -1888,10 +1895,10 @@ def _schraffur_vorwahl(mu, views: dict, fest: dict | None
         masse = [m for _, m, _ in _lineare_masse(v)]
         kanten = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
         umriss = _rand(fest, rolle) or _umriss_mm(v)
-        seiten_ = {k: s for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items()}
+        seiten_ = {k: s for k, (s, _, _) in aufz.ruf("schraffur_seiten", seitenwahl.schraffur_seiten, masse, umriss, schraffur, kanten).items()}
         eigene = {}
         for m in masse:
-            lage = seitenwahl.stummel(m, umriss, schraffur, kanten, _stummel_fremd(m, masse))
+            lage = aufz.ruf("stummel", seitenwahl.stummel, m, umriss, schraffur, kanten, _stummel_fremd(m, masse), roh={"masse": masse})
             if lage is not None:
                 eigene[m.schluessel] = lage
         stummel.update({(rolle, namen[k]): lage for k, lage in eigene.items()})
@@ -1917,7 +1924,7 @@ def _vorwahl(views: dict, fest: dict | None, feld: tuple, sperren: list[tuple]) 
     for rolle, v in views.items():
         namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
         masse = [m for _, m, _ in _lineare_masse(v)]
-        for k, s in seitenwahl.vorwahl(masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren), feld).items():
+        for k, s in aufz.ruf("vorwahl", seitenwahl.vorwahl, masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren), feld, roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren}).items():
             aus[(rolle, namen[k])] = s
     return aus
 
@@ -1994,6 +2001,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     gegenseiten = _gegenseiten(umrisse, sperren, zeichenfeld(format_))
 
     def anlegen_und_pruefen():
+        aufz.neue_runde()
         platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten, stummel)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()

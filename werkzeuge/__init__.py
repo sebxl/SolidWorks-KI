@@ -19,4 +19,7 @@ Aufruf immer aus dem Repo-Wurzelordner: .venv\\Scripts\\python.exe -m werkzeuge.
 - schnellbau_abgleich  Referenz-Suite durch SolidWorks und den Schnellbau (Volumen, Hüllquader, STL je Eigenteil);
                        schreibt tests/schnellbau/sw_referenz.json (SolidWorks frei, frischer Start je Referenz)
 - stil_zaehlung        Feature-Typen und validieren-Hinweise je Art über alle Teil-Specs von Ordnern (ohne SolidWorks)
+- zeichnung_nachlauf   Regressionsblätter der Zeichnung: aufgezeichnete Platzierung (platzierung.json) ohne SolidWorks
+                       nachrechnen, abweichende Aufrufe und Score gegen tests/zeichnung/daten/blaetter/baseline.json
+                       (--blatt, --baseline-erneuern; Exit 1 bei schlechterem Score oder nicht nachrechenbar)
 """
