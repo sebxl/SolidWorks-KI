@@ -32,6 +32,9 @@ from swki.zeichnung.reihen import LinMass
 SCHEMA = 1
 DATENKLASSEN = {"LinMass": LinMass}
 STRECKEN_AB = 2          # Listen mit so vielen Strecken gehen (Element für Element) in die Streckentabelle
+# Aufrufe, deren Argumente und Ergebnis COM-Objekte tragen (Annotation je Maß): aufgezeichnet werden nur `roh` und das
+# Ergebnis über die Abbildung hier (ohne COM); der Nachlauf baut die Argumente aus `roh` (`gewechselte_masse`)
+NUR_ROH: dict[str, Callable] = {"gewechselte_masse": lambda erg: [(m, versatz) for _, m, versatz in erg]}
 ERGEBNIS_MAX = 10        # von einer Ergebnisliste (Lagen eines Hinweises, beste zuerst) die ersten so vielen und die Anzahl
 
 
@@ -124,14 +127,19 @@ class Aufzeichnung:
         """`fn(*args, **kw)` unverändert; Eingaben werden vor dem Aufruf kodiert (spätere Änderungen der Listen ändern
         die Aufzeichnung nicht), das Ergebnis danach."""
         try:
-            eintrag = {"name": name, "runde": self.runde, "args": kodiere(list(args), self.tabelle),
+            if name in NUR_ROH and roh is None:
+                raise ValueError(f"{name} nur mit roh aufzeichenbar")
+            eintrag = {"name": name, "runde": self.runde,
+                       "args": None if name in NUR_ROH else kodiere(list(args), self.tabelle),
                        "kw": {k: kodiere(v, self.tabelle) for k, v in kw.items()},
                        "roh": None if roh is None else {k: kodiere(v, self.tabelle) for k, v in roh.items()}}
         except Exception as e:  # noqa: BLE001 – die Aufzeichnung bricht nie einen Zeichenlauf ab
             eintrag = {"name": name, "runde": self.runde, "fehler": _grund(e)}
         ergebnis = fn(*args, **kw)
         try:
-            if "fehler" not in eintrag and isinstance(ergebnis, list) and len(ergebnis) > ERGEBNIS_MAX:
+            if "fehler" not in eintrag and name in NUR_ROH:
+                eintrag["ergebnis"] = kodiere(NUR_ROH[name](ergebnis), self.tabelle)
+            elif "fehler" not in eintrag and isinstance(ergebnis, list) and len(ergebnis) > ERGEBNIS_MAX:
                 eintrag["ergebnis"] = kodiere(ergebnis[:ERGEBNIS_MAX], self.tabelle)
                 eintrag["ergebnis_anzahl"] = len(ergebnis)
             elif "fehler" not in eintrag:
@@ -174,12 +182,14 @@ def neue_runde() -> None:
         aktiv.runde += 1
 
 
-def loesche(pfad: Path) -> None:
-    """Alte Aufzeichnung entfernen; scheitert das (Datei gesperrt), bleibt sie – nie ein Abbruch des Zeichenlaufs."""
+def loesche(pfad: Path) -> bool:
+    """Alte Aufzeichnung entfernen; scheitert das (Datei gesperrt), bleibt sie (False) – nie ein Abbruch des
+    Zeichenlaufs. Das spätere `ablegen` überschreibt sie oder meldet, dass es nicht ging."""
     try:
         pfad.unlink(missing_ok=True)
+        return True
     except OSError:
-        pass
+        return False
 
 
 def datei(uebergabe: Path) -> Path:
@@ -200,3 +210,13 @@ def schreibe(pfad: Path, aufzeichnung: Aufzeichnung | None, blatt: dict) -> Path
         return pfad
     except Exception:  # noqa: BLE001
         return None
+
+
+def ablegen(pfad: Path, aufzeichnung: Aufzeichnung | None, meldungen: list[str], blatt: dict) -> Path | None:
+    """`schreibe`; scheitert es, steht PLATZIERUNG_NICHT_GESCHRIEBEN in `meldungen` (nur Bericht: betrifft den Nachlauf,
+    nicht die Zeichnung). Liefert den Pfad oder None (Feld `platzierung` im Ergebnis von `zeichnen`)."""
+    ziel = schreibe(pfad, aufzeichnung, blatt)
+    if ziel is None:
+        meldungen.append(f"PLATZIERUNG_NICHT_GESCHRIEBEN: {pfad.name} – Regressionsblatt fehlt (Nachlauf), "
+                         "Zeichnung nicht betroffen")
+    return ziel

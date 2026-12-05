@@ -107,9 +107,36 @@ def test_schreiben_atomar_und_ohne_abbruch(tmp_path):
     assert aufz.schreibe(ziel, None, {"name": "x"}) is None
     gesperrt = tmp_path / "gesperrt.platzierung.json"
     gesperrt.mkdir()                                     # unlink scheitert (wie eine gesperrte Datei): kein Abbruch
-    aufz.loesche(gesperrt)
-    aufz.loesche(ziel)
+    assert aufz.loesche(gesperrt) is False and aufz.loesche(ziel) is True
     assert gesperrt.exists() and not ziel.exists()
+
+
+def test_ablegen_meldet_wenn_nicht_geschrieben(tmp_path):
+    """Review I3: Scheitert das Schreiben, steht PLATZIERUNG_NICHT_GESCHRIEBEN in den Meldungen (Übergabe, Ergebnis von
+    `zeichnen`) und `zeichnen` liefert `platzierung: None` statt des Pfads."""
+    from swki.zeichnung.pruefen import NUR_BERICHT
+
+    a = aufz.starte()
+    aufz.beende()
+    meldungen: list[str] = []
+    ziel = tmp_path / "platzierung.json"
+    assert aufz.ablegen(ziel, a, meldungen, {"name": "x"}) == ziel and meldungen == []
+    gesperrt = tmp_path / "gesperrt.platzierung.json"
+    gesperrt.mkdir()                                     # replace auf ein Verzeichnis scheitert
+    assert aufz.ablegen(gesperrt, a, meldungen, {"name": "x"}) is None
+    assert len(meldungen) == 1 and meldungen[0].startswith("PLATZIERUNG_NICHT_GESCHRIEBEN: gesperrt.platzierung.json")
+    assert "PLATZIERUNG_NICHT_GESCHRIEBEN" in NUR_BERICHT
+
+
+def test_zeichnen_gibt_platzierung_zurueck():
+    """Review I3: Das Ergebnis von `zeichnen` nennt den Pfad der Aufzeichnung bzw. None (Quelltext, der Erfolgsweg
+    braucht SolidWorks)."""
+    import inspect
+
+    quelle = inspect.getsource(z.zeichnen)
+    assert "platzierung_pfad = aufz.ablegen(aufz.datei(uebergabe_ziel), platzierung, meldungen" in quelle
+    assert quelle.index("aufz.ablegen(") < quelle.index("schreibe_uebergabe(")   # Meldung kommt in die Übergabe
+    assert '"platzierung": platzierung_pfad and str(platzierung_pfad)' in quelle
 
 
 def test_groesse_bei_vielen_strecken_und_hinweisen():
@@ -162,7 +189,29 @@ def test_alle_blaetter_nicht_schlechter_als_baseline():
     assert blaetter
     for f in blaetter:
         r = nachrechnen(json.loads(f.read_text("utf-8")))
-        assert r["fehler"] is None and r["score"] <= BASELINE[r["blatt"]["name"]] + 1e-9, r
+        name = f.name.removesuffix(".platzierung.json")       # Baseline nach Dateiname (Controller 05.12.)
+        assert r["fehler"] is None and r["score"] <= BASELINE[name] + 1e-9, (name, r)
+
+
+def test_baseline_nach_dateiname_auch_bei_gleichem_blattnamen(tmp_path):
+    """Zwei Läufe desselben Teils tragen denselben `blatt["name"]`; die Baseline hält sie getrennt (Dateiname)."""
+    for stamm in ("teil_lauf-5", "teil_lauf-6"):
+        (tmp_path / f"{stamm}.platzierung.json").write_text(MINI.read_text("utf-8"), encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path), "--baseline-erneuern"]) == 0
+    base = json.loads((tmp_path / "baseline.json").read_text("utf-8"))
+    assert set(base) == {"teil_lauf-5", "teil_lauf-6"}
+    base["teil_lauf-6"] = -1.0                            # nur dieses Blatt ist schlechter
+    (tmp_path / "baseline.json").write_text(json.dumps(base), encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path), "--blatt", "teil_lauf-5"]) == 0
+    assert nl.main(["--ordner", str(tmp_path), "--blatt", "teil_lauf-6"]) == 1
+    assert nl.main(["--ordner", str(tmp_path), "--blatt", "mini"]) == 1        # blatt["name"] gilt nicht als Schlüssel
+
+
+def test_nachlauf_kein_objekt_meldet():
+    assert nachrechnen([1, 2])["fehler"]
+    assert nachrechnen({"schema": 1, "blatt": "mini", "aufrufe": []})["fehler"]
+    assert nachrechnen({"schema": 1, "blatt": {}, "aufrufe": {"a": 1}})["fehler"]
+    assert nachrechnen({"schema": 1, "blatt": {}, "aufrufe": ["reihen"]})["fehler"]
 
 
 def test_score_misst_nicht_mit_der_bewertung_der_funktion(monkeypatch):
@@ -189,6 +238,9 @@ def test_cli_exit_1_bei_schlechterem_score(tmp_path, capsys):
     (tmp_path / "mini.platzierung.json").write_text(MINI.read_text("utf-8"), encoding="utf-8")
     (tmp_path / "baseline.json").write_text(json.dumps({"mini": -1.0}), encoding="utf-8")
     assert nl.main(["--ordner", str(tmp_path)]) == 1
+    (tmp_path / "liste.platzierung.json").write_text("[]", encoding="utf-8")
+    assert nl.main(["--ordner", str(tmp_path), "--blatt", "liste"]) == 1      # kein AttributeError
+    (tmp_path / "liste.platzierung.json").unlink()
     (tmp_path / "baseline.json").write_text(json.dumps({"andere": 3.0}), encoding="utf-8")
     assert nl.main(["--ordner", str(tmp_path)]) == 1          # keine Baseline für das Blatt
     assert nl.main(["--ordner", str(tmp_path), "--baseline-erneuern"]) == 0
@@ -312,6 +364,42 @@ def test_radiuszahl_wird_aufgezeichnet(monkeypatch):
     assert eintrag["name"] == "radius_zahl_frei" and "fehler" not in eintrag and len(gesetzt) == 1
     r = nachrechnen(json.loads(json.dumps(aufzeichnung_.als_dict({"name": "r"}))))
     assert r["fehler"] is None and r["abweichend"] == []
+
+
+def test_reihenanlage_zeichnet_vorstufen_auf_und_sieht_ihre_aenderung(monkeypatch):
+    """Review I1: Vor `reihen` baut `_reihen_anlegen` die Maße rein um (`gewechselte_masse`, Stummel und
+    `seiten.stummel_vorlauf`). Aufgezeichnet werden `gewechselte_masse` (nur Rohdaten, die Annotation ist COM) und
+    `stummel_vorlauf`; eine geänderte Vorstufe macht ihren Aufruf abweichend."""
+    from swki.zeichnung import seiten
+    from tests.zeichnung.test_seiten import T_UMRISS
+
+    class _Ann:
+        def SetPosition2(self, x, y, _):
+            pass
+
+    masse = [LinMass(0, "h", 167.5, 177.5, 130.0, 10.0, (118.5, 118.5)),
+             LinMass(1, "v", 68.5, 70.0, 205.0, 10.0, (170.0, 195.0)),
+             LinMass(2, "h", 155.0, 195.0, 130.0, 10.0, (80.0, 80.0))]
+    monkeypatch.setattr(z, "_lineare_masse", lambda v: [(_Ann(), m, 0.5) for m in masse])
+    monkeypatch.setattr(z, "_ruf", lambda v, n: [0, 1, 2] if n == "GetDisplayDimensions" else None)
+    monkeypatch.setattr(z, "kurzname", lambda dd: ["10,00", "1,50", "40,00"][dd])
+    monkeypatch.setattr(z, "_umriss_mm", lambda v: T_UMRISS)
+    gewechselt = {("schnitt", "40,00"): None}
+    a = aufz.starte()
+    z._reihen_anlegen({"schnitt": object()}, {}, None, gewechselt, {("schnitt", "10,00"): "-"}, None,
+                      {("schnitt", "1,50"): (176.0, 62.0)})
+    aufz.beende()
+    assert [e["name"] for e in a.aufrufe] == ["gewechselte_masse", "stummel_vorlauf", "reihen"]
+    assert all("fehler" not in e for e in a.aufrufe) and a.aufrufe[0]["args"] is None
+    assert dekodiere(a.aufrufe[0]["roh"])["gewechselt"] == {("schnitt", "40,00"): None}   # vor dem Aufruf kodiert
+    assert gewechselt == {("schnitt", "40,00"): "-"}
+    daten = json.loads(json.dumps(a.als_dict({"name": "r"})))
+    assert nachrechnen(daten)["abweichend"] == [] and nachrechnen(daten)["fehler"] is None
+    monkeypatch.setattr(z, "_auf_seite", lambda m, umriss, ziel: m)            # Seitenwechsel greift nicht mehr
+    assert nachrechnen(daten)["abweichend"] == [0]
+    monkeypatch.undo()
+    monkeypatch.setattr(seiten, "STUMMEL_FREI_MM", 3.0)
+    assert nachrechnen(daten)["abweichend"] == [1]
 
 
 def test_schnitt_vorwahl_zeichnet_stummel_mit_rohdaten_auf(monkeypatch):

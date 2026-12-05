@@ -1411,6 +1411,8 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
 # Codes, die nur im Bericht stehen (kein Mangel), mit Begründung. Alles andere ist ein unbekannter Code → Z-VOLL-1.
 NUR_BERICHT: dict[str, str] = {
     "FUNKTION_UNBESTAETIGT": "C-Werte bestätigt der Nutzer (CLAUDE.md, Zeichnungsableitung); Hinweis",
+    "PLATZIERUNG_NICHT_GESCHRIEBEN": "Regressionsblatt für den Nachlauf (Spec 2026-12-05 §5.5) fehlt; betrifft die "
+                                     "Prüfung des Codes, nicht die Zeichnung",
     "LAUF_NICHT_BESTANDEN": "Urteil über das Teil, nicht über die Zeichnung (Zeichnung nur zur Ansicht)",
     "ZEICHNUNG_ENTFAELLT": "Nutzer 29.11.2026: nur gefräste, gedrehte, geschliffene oder erodierte Teile werden abgeleitet; "
                            "Druckteile und Kaufteile nicht – es gibt keine Zeichnung, die einen Mangel haben könnte",

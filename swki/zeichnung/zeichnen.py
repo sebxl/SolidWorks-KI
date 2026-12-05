@@ -1457,18 +1457,19 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         raise ZeichnungFehler("ZEICHNUNG_TEIL_GEAENDERT", f"{teil.name} wurde beim Zeichnen verändert")
     masse = {"plan": _planzahlen(plan)[0], "gesetzt": bem.gesetzt + sum(neu_gesetzt.values()), "geloescht": bem.geloescht,
              "je_ansicht": {r: len(bem.je_ansicht.get(r, [])) + neu_gesetzt.get(r, 0) for r in views}}
+    platzierung_pfad = aufz.ablegen(aufz.datei(uebergabe_ziel), platzierung, meldungen,  # Spec 2026-12-05 §5.5
+                                    {"name": spec_pfad.stem, "spec": spec_pfad.name, "auftrag": auftrag, "lauf": lauf,
+                                     "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}",
+                                     "formatsatz": satz.name})
     uebergabe_pfad = schreibe_uebergabe(  # Eingabe für Z1.4 (Design §8.1)
         uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
                   namen, satz.name, lizenz_sitzung))
-    aufz.schreibe(aufz.datei(uebergabe_pfad), platzierung,  # Regressionsblatt (Spec 2026-12-05 §5.5)
-                  {"name": spec_pfad.stem, "spec": spec_pfad.name, "auftrag": auftrag, "lauf": lauf, "format": format_,
-                   "massstab": f"{massstab[0]}:{massstab[1]}", "formatsatz": satz.name})
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
     return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,
             "eigenschaften": eigenschaften, "meldungen": meldungen,
-            "masse": masse, "uebergabe": str(uebergabe_pfad),
+            "masse": masse, "uebergabe": str(uebergabe_pfad), "platzierung": platzierung_pfad and str(platzierung_pfad),
             "angaben": {"plan": _planzahlen(plan)[1], "gesetzt": len(notizen)},
             "anmerkungen": {"plan": anm_plan, "gesetzt": len(anmerkungen)},
             "zeichnungsmasse": namen, "dauer_s": round(time.time() - t0, 1)}
@@ -1796,15 +1797,16 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewech
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         if gewechselt or vorwahl or stummel:
             namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
-            masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
-                                      vorwahl)
+            masse = aufz.ruf("gewechselte_masse", gewechselte_masse, masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
+                             vorwahl, roh={"masse": [(lm, vs) for _, lm, vs in masse], "namen": namen, "rolle": rolle,
+                                           "umriss": umriss, "gewechselt": gewechselt or {}, "vorwahl": vorwahl})
             eigene ={i: s for i, n in enumerate(namen) if (s := (stummel or {}).get((rolle, n)))}
             for ann, m, versatz in [x for x in masse if x[1].schluessel in eigene]:
                 quer, entlang = eigene[m.schluessel]
                 x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
                 ann.SetPosition2(x / 1000, y / 1000, 0)
                 platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
-                if (frei := seitenwahl.stummel_vorlauf(m, quer, entlang, umriss)) is not None:
+                if (frei := aufz.ruf("stummel_vorlauf", seitenwahl.stummel_vorlauf, m, quer, entlang, umriss)) is not None:
                     eigen[frei[0]] = eigen.get(frei[0], 0.0) + frei[1]   # Reihen hinter der Zahl des Stummels
             masse = [x for x in masse if x[1].schluessel not in eigene]
         lage = aufz.ruf("reihen", reihen, [m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))

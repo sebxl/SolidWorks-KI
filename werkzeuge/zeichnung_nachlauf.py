@@ -1,7 +1,8 @@
 """Nachlauf der Regressionsblätter (Spec 2026-12-05 §5.5): rechnet die aufgezeichneten Platzierungsaufrufe
 (`zeichnung/platzierung.json`, `swki.zeichnung.aufzeichnung`) ohne SolidWorks mit dem aktuellen Code nach, meldet je
 Blatt die abweichenden Aufrufe und einen Score aus einem eigenen geometrischen Maßstab (`geometrie_pruefen`; kleiner ist
-besser) und vergleicht ihn mit `tests/zeichnung/daten/blaetter/baseline.json`.
+besser) und vergleicht ihn mit `tests/zeichnung/daten/blaetter/baseline.json` (Schlüssel: Dateiname ohne
+`.platzierung.json`, nicht `blatt["name"]` – zwei Blätter desselben Teils aus verschiedenen Läufen bleiben getrennt).
 
     .venv\\Scripts\\python.exe -m werkzeuge.zeichnung_nachlauf [--blatt NAME] [--baseline-erneuern] [--ordner DIR]
 
@@ -17,8 +18,21 @@ Kanten), Linie durch Text (Maßzahl, Stummelzahl gegen Hilfslinien quer auf beid
 Hinweislinie, Radiuszahl, Beschriftung des Schnitts), Schraffurstrecke der Hilfslinien und Hilfslinien in fremder
 Ansicht oder Sperrfläche.
 
-Grenze: Jeder Aufruf wird einzeln nachgerechnet; ändert eine frühe Wahl die Eingaben späterer Aufrufe, sieht der
-Nachlauf das nicht (die PDF-Schleife bleibt live).
+Grenze:
+- Jeder Aufruf wird einzeln nachgerechnet; ändert eine frühe Wahl die Eingaben späterer Aufrufe, sieht der Nachlauf das
+  nicht (die PDF-Schleife bleibt live).
+- Nachgebaut wird, was über `roh` und reine Helfer aus `zeichnen.py` läuft (`_stummel_fremd`, `_hindernisse`,
+  `gewechselte_masse`, `seiten.stummel_vorlauf`). Was direkt in der Aufrufzeile zusammengesetzt wird, sieht er nicht:
+  etwa `[u for u, _ in _hindernisse(…)]` vor `beschriftung_lage`, `fremd` inline statt über `_stummel_fremd`, die
+  Filterung der Stummelmaße und `eigen` vor `reihen`, `strecken + masslinien` und `_koerper(strecken)` in
+  `_angaben_setzen` bzw. `hindernisse + gelegt` in `_hinweise_legen` (Teile aus COM, wie übergeben aufgezeichnet).
+- `gewechselte_masse` wird mit Platzhaltern statt der COM-Annotation nachgebaut; die Annotation reicht die Funktion nur
+  durch.
+- Von den Lagen eines Hinweises (`hinweis_lagen_bewertet`) werden nur die ersten `aufzeichnung.ERGEBNIS_MAX` und die
+  Anzahl verglichen.
+- Der Maßstab wertet jeden aufgezeichneten Hinweisaufruf (alle Bohrungen eines Bohrbilds, beide Formen, alle Runden),
+  nicht nur die gewählte Bohrung und Form: eine Verbesserung bei einem nicht gewählten Kandidaten kann eine
+  Verschlechterung beim gewählten aufwiegen.
 """
 from __future__ import annotations
 
@@ -75,7 +89,16 @@ def _n_stummel(args, kw, roh):
     return seiten.stummel(m, umriss, schraffur, kanten, zeichnen._stummel_fremd(m, roh["masse"]))
 
 
+def _n_gewechselte_masse(args, kw, roh):
+    masse = [(None, m, versatz) for m, versatz in roh["masse"]]
+    erg = zeichnen.gewechselte_masse(masse, roh["namen"], roh["rolle"], roh["umriss"], dict(roh["gewechselt"]),
+                                     roh["vorwahl"])
+    return aufzeichnung.NUR_ROH["gewechselte_masse"](erg)
+
+
 NACHBAU = {
+    "gewechselte_masse": _n_gewechselte_masse,
+    "stummel_vorlauf": lambda a, k, r: seiten.stummel_vorlauf(*a, **k),
     "vorwahl": _n_vorwahl,
     "stummel": _n_stummel,
     "schraffur_seiten": lambda a, k, r: seiten.schraffur_seiten(*a, **k),
@@ -296,6 +319,8 @@ MASSSTAB = {
     "vorwahl": _s_vorwahl, "stummel": _s_stummel, "schraffur_seiten": _s_schraffur_seiten,
     "beschriftung_lage": _s_beschriftung, "reihen": _s_reihen, "radius_zahl_frei": _s_radius,
     "hinweis_lagen_bewertet": _s_hinweis,
+    # Vorstufen ohne eigene Geometrie: nur der Vergleich (abweichend), Wirkung zeigt sich in reihen
+    "gewechselte_masse": lambda a, k, r, e: {}, "stummel_vorlauf": lambda a, k, r, e: {},
 }
 
 
@@ -320,14 +345,27 @@ def score(ergebnisse: list[dict]) -> float:
 def nachrechnen(aufz: dict) -> dict:
     """Ein Blatt nachrechnen: `{"blatt", "abweichend": [<Index>], "score", "je_art", "fehler"}`; `fehler` (str) heißt
     nicht nachrechenbar."""
+    if not isinstance(aufz, dict):
+        return {"blatt": {}, "abweichend": [], "score": None, "je_art": {},
+                "fehler": f"nicht nachrechenbar: Aufzeichnung ist {type(aufz).__name__}, kein Objekt"}
     blatt = aufz.get("blatt") or {}
     aus = {"blatt": blatt, "abweichend": [], "score": None, "je_art": {}, "fehler": None}
+    if not isinstance(blatt, dict):
+        aus["blatt"] = {}
+        aus["fehler"] = f"nicht nachrechenbar: blatt ist {type(blatt).__name__}, kein Objekt"
+        return aus
+    if not isinstance(aufz.get("aufrufe") or [], list):
+        aus["fehler"] = "nicht nachrechenbar: aufrufe ist keine Liste"
+        return aus
     if aufz.get("schema") != aufzeichnung.SCHEMA:
         aus["fehler"] = f"nicht nachrechenbar: schema {aufz.get('schema')!r}, erwartet {aufzeichnung.SCHEMA}"
         return aus
     strecken = aufz.get("strecken") or []
     ergebnisse, je_art = [], {}
     for i, e in enumerate(aufz.get("aufrufe") or []):
+        if not isinstance(e, dict):
+            aus["fehler"] = f"nicht nachrechenbar: Aufruf Nr. {i} ist kein Objekt"
+            return aus
         name = e.get("name")
         if name not in NACHBAU:
             aus["fehler"] = f"nicht nachrechenbar: unbekannter Aufruf {name!r} (Nr. {i})"
@@ -359,13 +397,14 @@ def nachrechnen(aufz: dict) -> dict:
     return aus
 
 
-def _name(r: dict, datei: Path) -> str:
-    return (r.get("blatt") or {}).get("name") or datei.name.removesuffix(".platzierung.json")
+def _name(datei: Path) -> str:
+    """Schlüssel eines Blatts in der Baseline und für `--blatt`: Dateiname ohne `.platzierung.json`."""
+    return datei.name.removesuffix(".platzierung.json")
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="werkzeuge.zeichnung_nachlauf", description=__doc__.split("\n\n")[0])
-    p.add_argument("--blatt", help="nur dieses Blatt (Name in der Aufzeichnung oder Dateiname ohne .platzierung.json)")
+    p.add_argument("--blatt", help="nur dieses Blatt (Dateiname ohne .platzierung.json)")
     p.add_argument("--baseline-erneuern", action="store_true", help="Score der Blätter als neue Baseline schreiben")
     p.add_argument("--ordner", type=Path, default=BLAETTER, help="Ordner der *.platzierung.json und baseline.json")
     a = p.parse_args(argv)
@@ -373,14 +412,14 @@ def main(argv: list[str] | None = None) -> int:
     baseline = json.loads(base_pfad.read_text(encoding="utf-8")) if base_pfad.exists() else {}
     berichte, exit_code = [], 0
     for datei in sorted(a.ordner.glob("*.platzierung.json")):
+        name = _name(datei)
+        if a.blatt and a.blatt != name:
+            continue
         try:
             r = nachrechnen(json.loads(datei.read_text(encoding="utf-8")))
         except (OSError, ValueError) as fehler:
             r = {"blatt": {}, "abweichend": [], "score": None, "je_art": {},
                  "fehler": f"nicht lesbar: {type(fehler).__name__}: {fehler}"}
-        name = _name(r, datei)
-        if a.blatt and a.blatt not in (name, datei.name.removesuffix(".platzierung.json")):
-            continue
         urteil = "fehler" if r["fehler"] else None
         if urteil is None and not a.baseline_erneuern:
             if name not in baseline:
