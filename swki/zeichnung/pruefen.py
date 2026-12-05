@@ -1285,27 +1285,25 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
 
 
 def maschinell_entschieden(bericht: dict, regeln: list[Regel]) -> tuple[list[str], list[str]]:
-    """Für den Prüfer-Auftrag (Design 2026-12-05 §5.3): (entschieden, offen) aus dem konkreten Prüfbericht.
-    Entschieden ist eine Regel nur, wenn jede Prüfung, die sie führt, ihren Stand True/False meldet (gelaufen) und der
-    Katalog `abdeckung: voll` sagt. Alles andere ist offen: `teil` mit der Lücke („Z-ANS-1 (teilweise: …)“), sonst die ID
-    mit dem `hinweis` der Prüfung, falls vorhanden. Ältere Berichte ohne `stand` gelten als nicht gelaufen."""
-    stand: dict[str, list] = {}
-    grund: dict[str, str] = {}
-    for p in bericht.get("pruefungen") or []:
-        st = p.get("stand") or {}
-        for rid in p.get("regeln") or []:
-            stand.setdefault(rid, []).append(st.get(rid))
-            if p.get("hinweis") and rid not in grund:
-                grund[rid] = str(p["hinweis"])
-    katalog = {r.id: r for r in regeln}
+    """Für den Prüfer-Auftrag (Design 2026-12-05 §5.3): (entschieden, offen) über alle Katalogregeln. Entschieden ist eine
+    Regel nur, wenn ihre Prüfung (`Regel.pruefung`) im Bericht steht, dort ihr Stand True/False ist (gelaufen) und der
+    Katalog `abdeckung: voll` sagt. Alles andere ist offen: `teil` mit der Lücke („Z-ANS-1 (teilweise: …)“), sonst die ID,
+    bei Stand None mit dem `hinweis` der Prüfung, bei fehlender Prüfung mit „Prüfung fehlt im Bericht“. Ältere Berichte
+    ohne `stand` gelten als nicht gelaufen."""
+    pruefungen = {p.get("id"): p for p in bericht.get("pruefungen") or []}
     entschieden: list[str] = []
     offen: list[str] = []
-    for rid, werte in stand.items():
-        r = katalog.get(rid)
-        if r is not None and r.abdeckung == "voll" and all(w is not None for w in werte):
-            entschieden.append(rid)
-        elif r is not None and r.abdeckung == "teil":
-            offen.append(f"{rid} (teilweise: {r.abdeckung_luecke})")
+    for r in regeln:
+        p = pruefungen.get(r.pruefung)
+        stand = None if p is None else (p.get("stand") or {}).get(r.id)
+        if r.abdeckung == "voll" and stand is not None:
+            entschieden.append(r.id)
+        elif r.abdeckung == "teil":
+            offen.append(f"{r.id} (teilweise: {r.abdeckung_luecke})")
+        elif p is None:
+            offen.append(f"{r.id} (Prüfung fehlt im Bericht)")
+        elif stand is None and p.get("hinweis"):
+            offen.append(f"{r.id} ({p['hinweis']})")
         else:
-            offen.append(f"{rid} ({grund[rid]})" if rid in grund else rid)
+            offen.append(r.id)
     return sorted(entschieden), sorted(offen)

@@ -34,7 +34,7 @@ def test_alter_bericht_ohne_stand_alles_offen():
 
 
 def test_harter_mangel_zaehlt_als_entschieden():
-    bericht = {"pruefungen": [{"id": "x", "regeln": ["Z-TOL-1"], "ok": False, "stand": {"Z-TOL-1": False}}]}
+    bericht = {"pruefungen": [{"id": "toleranzen", "regeln": ["Z-TOL-1"], "ok": False, "stand": {"Z-TOL-1": False}}]}
     entschieden, _ = maschinell_entschieden(bericht, lade_regeln())
     assert entschieden == ["Z-TOL-1"]
 
@@ -64,3 +64,23 @@ def test_auftrag_nicht_vollversion_nennt_wasserzeichen(tmp_path):
     (tmp_path / "zeichnung.json").write_text(json.dumps({"lizenz": "swLicenseType_Educational"}), encoding="utf-8")
     bericht = {"pdf": str(tmp_path / "a.pdf"), "ist": {"sha256_slddrw": "abc"}, "pruefungen": []}
     assert "A-WASSERZEICHEN" in zeichnungspruefer_auftrag(tmp_path / "a.yaml", 1, bericht)
+
+
+def test_pruefung_fehlt_im_bericht_ist_offen():
+    entschieden, offen = maschinell_entschieden({"pruefungen": []}, lade_regeln())
+    assert entschieden == []
+    assert any(o.startswith("Z-TOL-1") and "Prüfung fehlt im Bericht" in o for o in offen)
+
+
+def test_jede_katalogregel_genau_einmal():
+    regeln = lade_regeln()
+    bericht = {"pruefungen": [{"id": "lesbarkeit", "regeln": ["Z-LES-2"], "stand": {"Z-LES-2": True}}]}
+    entschieden, offen = maschinell_entschieden(bericht, regeln)
+    ids = entschieden + [o.split(" ")[0] for o in offen]
+    assert sorted(ids) == sorted(r.id for r in regeln)
+
+
+def test_hinweis_nur_bei_stand_none():
+    bericht = {"pruefungen": [{"id": "ansichten", "regeln": ["Z-ANS-1"], "stand": {"Z-ANS-1": True}, "hinweis": "XYZ"}]}
+    _, offen = maschinell_entschieden(bericht, lade_regeln())
+    assert not any(o.startswith("Z-ANS-1") and "XYZ" in o for o in offen)
