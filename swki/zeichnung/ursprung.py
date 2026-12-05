@@ -10,8 +10,10 @@ modell, `quader.py`), entfällt jedes Lagemaß zum Ursprung (Maßprotokoll `bezu
 - sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse`) von einer Teilfläche zum Merkmal: zum nächsten
   Bezug aus `bezuege`, ohne solche zur nächsten Anlagefläche (Flächenanker eines `bezug` der Spec) oder Außenfläche
   (Hülle des Teils). Bei einem Rechteck zielt es auf dessen nähere Kante (die Mitte hat keine), bei Kreis, Langloch
-  und Bohrung auf die Mitte (gesetzt über die Kreiskante). Die Toleranz des Treibers geht mit, wenn das neue Maß sich
-  mit ihm um ±1 ändert (`steigung`; bei −1 mit getauschten Abmaßen), sonst nicht (Meldung).
+  und Bohrung auf die Mitte (gesetzt über die Kreiskante). Funktionsmaß direkt (05.12.): Ist eine Kante des Rechtecks
+  bzw. des versetzten Aufsatzes eine Funktionsfläche (`masse_pruefen` gegen Punkt oder anderes Feature, oder Anker
+  eines Bezugs), zielt das Maß auf sie statt auf die Skizzenebene bzw. die nähere Kante. Die Toleranz des Treibers
+  geht mit, wenn das neue Maß sich mit ihm um ±1 ändert (`steigung`; bei −1 mit getauschten Abmaßen), sonst nicht (Meldung).
 Liegt der Ursprung im Teil oder auf einer Außenfläche, bleibt alles wie bisher (Mittellinien der Spannplatte).
 
 Punkt 2 – doppelte Maße über Features: Größen und Tiefen, die dieselbe Strecke messen (gleiche Modellachse, gleiche

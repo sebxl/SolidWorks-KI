@@ -1712,11 +1712,13 @@ def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, 
 
 
 def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewechselt: dict | None = None,
-                    vorwahl: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
+                    vorwahl: dict | None = None,
+                    gegenseiten: dict[str, dict] | None = None) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
     Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
-    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`, `gewechselte_masse`)."""
+    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`, `gewechselte_masse`). `gegenseiten`: je Rolle die
+    Seiten ohne Nachbaransicht mit freier Tiefe (`reihen.reihen`, Kamerahalter 05.12.)."""
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
@@ -1725,12 +1727,12 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewech
             masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
                                       vorwahl)
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
-        lage = reihen([m for _, m, _ in masse], umriss, eigen)
+        lage = reihen([m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
         for ann, m, versatz in masse:
             entlang, quer = lage[m.schluessel]
             x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
             ann.SetPosition2(x / 1000, y / 1000, 0)
-            platz.append(((rolle, m.richtung, seite(m, umriss)), (x, y), m.text))
+            platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
     return platz
 
 
@@ -1746,6 +1748,17 @@ def _umrisse(views: dict, fest: dict | None) -> dict[str, tuple]:
 
 def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[tuple, bool]]:
     return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
+
+
+def _gegenseiten(umrisse: dict, sperren: list[tuple], feld: tuple) -> dict[str, dict[tuple[str, str], float]]:
+    """Je Rolle die Ansichtsseiten ohne Nachbaransicht und ihre freie Tiefe (`seiten.platz`): dorthin darf
+    `reihen.reihen` ein Maß wechseln, dessen Hilfslinie sonst eine Maßlinie kreuzt (Kamerahalter 05.12.)."""
+    aus = {}
+    for rolle, u in umrisse.items():
+        hindernisse = _hindernisse(umrisse, rolle, sperren)
+        aus[rolle] = {(r, s): frei for r in ("h", "v") for s in ("+", "-")
+                      for frei, nachbar in [seitenwahl.platz(u, r, s, hindernisse, feld)] if not nachbar}
+    return aus
 
 
 def _vorwahl(views: dict, fest: dict | None, feld: tuple, sperren: list[tuple]) -> dict[tuple[str, str], str]:
@@ -1824,9 +1837,10 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     sperren = belegt(format_, satz) + ([band] if band else [])
     vorwahl = _vorwahl(views, fest, zeichenfeld(format_), sperren)
     umrisse = _umrisse(views, fest)
+    gegenseiten = _gegenseiten(umrisse, sperren, zeichenfeld(format_))
 
     def anlegen_und_pruefen():
-        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl)
+        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
         _ruf(drw, "EditRebuild3")
