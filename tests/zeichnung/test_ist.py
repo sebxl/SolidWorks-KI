@@ -69,3 +69,39 @@ def test_lage_ueberlebt_json():
     for a in alt["angaben"]:
         a.pop("lage")                                                # Bericht von vor dem Gesamtreview
     assert all(a.lage is None for a in ist_aus_dict(alt).angaben)
+
+
+def test_neue_geometriefelder_rundreise_und_alter_bericht():
+    """Task 6: Maßzahl, Maßlinie, Pfeile, Hinweislinien, Kanten, Schnittlinie, Beschriftung: JSON-Rundreise; alte Berichte -> None."""
+    ist = _ist()
+    m = ist.masse[1]
+    m = IstMass(*[getattr(m, f) for f in ("name", "ansicht", "art", "wert", "praefix", "suffix", "klammer", "toleranz",
+                                          "richtung", "punkte", "verdeckt")],
+                zahl=(40.0, 18.0, 50.0, 21.0), masslinie=(((10.0, 20.0), (90.0, 20.0)),),
+                pfeile=((10.0, 20.0), (90.0, 20.0)))
+    a = IstAngabe("hinweis", "haupt", "M6", None, None, (), hinweislinien=(((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)),),
+                  rechteck=(1.0, 2.0, 9.0, 8.0))
+    v = IstAnsicht("haupt", "vorn", "ansicht", "1:1", None, kanten=(((0.0, 0.0), (10.0, 0.0)),),
+                   schnittlinie=((0.0, 5.0), (10.0, 5.0)), beschriftung_lage=(0.0, 6.0, 4.0, 9.0))
+    ist = Ist(ist.format_, ist.massstab, (v,) + ist.ansichten[1:], (ist.masse[0], m), ist.angaben + (a,),
+              ist.eigenschaften, ist.sha256_slddrw)
+    zurueck = ist_aus_dict(json.loads(json.dumps(ist_zu_dict(ist))))
+    assert zurueck == ist
+    assert isinstance(zurueck.masse[1].masslinie[0][0], tuple) and isinstance(zurueck.masse[1].pfeile[0], tuple)
+    assert isinstance(zurueck.angaben[-1].hinweislinien[0][0], tuple)
+    assert isinstance(zurueck.ansichten[0].kanten[0][0], tuple) and isinstance(zurueck.ansichten[0].schnittlinie[0], tuple)
+    alt = ist_aus_dict(json.loads(json.dumps(ist_zu_dict(_ist()))))
+    assert alt.masse[0].zahl is None and alt.masse[0].masslinie is None and alt.masse[0].pfeile is None
+    assert alt.angaben[0].hinweislinien is None and alt.angaben[0].rechteck is None
+    assert alt.ansichten[0].kanten is None and alt.ansichten[0].schnittlinie is None
+    assert alt.ansichten[0].beschriftung_lage is None
+    d = json.loads(json.dumps(ist_zu_dict(_ist())))
+    for m_ in d["masse"]:
+        for k in ("zahl", "masslinie", "pfeile"):
+            m_.pop(k)
+    for a_ in d["angaben"]:
+        a_.pop("hinweislinien"), a_.pop("rechteck")
+    for v_ in d["ansichten"]:
+        for k in ("kanten", "schnittlinie", "beschriftung_lage"):
+            v_.pop(k)
+    assert ist_aus_dict(d) == _ist()
