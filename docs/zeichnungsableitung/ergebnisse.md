@@ -1334,6 +1334,28 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   87a0f977…, Urteil: Z-VOLL-1); die Säule ist bestanden (7c929ad7…). Den Halter zeichnet die Zeichnungs-Sitzung nach
   dem Paket neu, gegen die schärfere Prüfung (Nutzer 05.12.: „Nach dem Paket“).
 
+## Spike Rückleser-Geometrie (Zeichnungsprüfung schärfen, Task 8, 05.12.2026)
+
+Spike `spikes/zps_rueckleser_geometrie.py` an fünf eigenen Testzeichnungen (BuchseZ Z1S4-bz, SpannplatteZ Z1S4-spz,
+Spannplatte Z1S4-stil, AP68-KH-R2 und AP68-KS-R2 aus Z1-URSPRUNG-PRUEFSTATION; Ansichtsmaßstab 1:1, 1:2 und eine
+Einzelheit 1:1), SW 2025, schreibgeschützt geöffnet, nichts gespeichert. Abweichung = Abstand zur nächsten PDF-Linie
+bzw. zur Ecke des PDF-Textrechtecks (`lesbarkeit.texte`, pymupdf).
+
+| Datum | Member | Einheit, Koordinaten | Abweichung zum PDF | Folgerung |
+|---|---|---|---|---|
+| Maßlinie, Hilfslinien | `IDisplayDimension.GetDisplayData` → `IDisplayData.GetLineCount`, `GetLineAtIndex3` (Start/Ende ab Index 4) | m, Blatt absolut (auch bei 1:2 und in der Einzelheit) | ≤ 0,09 mm (Summe beider Enden) | Maßlinie = Linien parallel zur Pfeilrichtung durch eine Pfeilspitze; die übrigen sind Hilfslinien (Strichpunkt-Linien sind Mittellinien als Hilfslinien) |
+| Pfeile | `IDisplayData.GetArrowHeadCount`, `GetArrowHeadAtIndex2` | Spitze und Richtung, m, Blatt absolut | Spitze liegt auf dem Maßlinienende | innen/außen aus der Richtung ablesbar; R-Maß: ein Pfeil |
+| Maßzahl | `IDisplayData.GetTextCount`, `GetTextAtIndex`, `GetTextPositionAtIndex`, `GetTextHeightAtIndex`, `GetTextAngleAtIndex` | Position m Blatt absolut (nicht Versatz, wie die Hilfe sagt) = Ecke unten links im Leserichtungssystem; Höhe 3,5 mm; Winkel rad | waagerecht: x = PDF-x0 (0,00), y = PDF-y0 + 0,42; senkrecht (π/2): x = PDF-x1 − 0,42, y = PDF-y0 | Breite fehlt (`GetTextBoxAtIndex` nicht im Index): Rechteck = PDF-Textzeile, deren Ecke an der Position liegt (≤ 1 mm). Ø- und Ⓔ-Teile kommen als eigene Texte (`<MOD-DIAM>`, `<MOD-EP>`, Leertexte) – Vereinigung aller Treffer |
+| Hinweislinien | `IAnnotation.GetLeaderCount`, `GetLeaderPointsAtIndex` | Feld aus Doubles [x, y, z] je Punkt, m, Blatt absolut (z ist ein Ansichtsversatz, ohne Bedeutung) | ≤ 0,16 mm (Notizen, Rauheit, Toleranzrahmen, 1:1 und 1:2) | direkt nutzbar |
+| Kasten der Angabe | `IAnnotation.GetDisplayData` (Texte wie Maßzahl, Linien des Symbols/Rahmens) | wie Maßzahl | wie Maßzahl | Texte über PDF wie Maßzahl, Symbol/Rahmen aus den DisplayData-Linien ohne die Hinweislinie |
+| Kanten je Ansicht | `IView.GetVisibleEntities2` über `anforderungen_setzen.sichtbare_kanten` (vorhandener Weg) | Blatt-mm; Kreise als (Mitte, Radius), Vollkreis: Anfang = Ende | ≤ 0,08 mm | reicht; Bögen als Polygon. Einzelheit: ganze Modellkanten, auf den Ansichtsrahmen zu beschneiden |
+| Schnittlinie | `IView.GetSectionLineInfo2` an der Elternansicht, Zuordnung über `GetSectionLineStrings` („A“ ↔ Schnitt „A-A“) | Segmente relativ zur Ansichtsposition (m), Pfeile und Buchstaben absolut | Pfeilenden liegen auf der Linie (0,00) | Bei Maßstab 1 ist offen, ob die Segmente mit dem Ansichtsmaßstab skaliert sind (kein Schnitt mit Ansicht ≠ 1:1 vorhanden): beide Lesarten an den absoluten Pfeilenden prüfen, keine passt → `None` + Meldung. `GetSectionLines` liefert nur Objekte, `IDrSection.GetLineInf` steht nicht im Index |
+| Lage der Ansichtsbeschriftung | Notiz der Schnittansicht (`IView.GetAnnotations`, Typ 6) mit Texten „SCHNITT “ und „A-A“ | wie Maßzahl | wie Maßzahl | Notiz der Ansicht, deren Text mit der Beschriftung endet; Rechteck über das PDF wie Maßzahl |
+| Winkelmaße | – | – | – | in keiner Testzeichnung vorhanden (alle Maße Typ 2, 5, 11, 12); die Maßlinie eines Winkelmaßes ist ein Bogen (`GetArcCount`, `GetArcAtIndex` ohne Beschreibung im Index) → ausdrücklich ausgenommen (Ruling R3) |
+
+Nicht im Spike: Schraffurstrecken (vorhandener Weg `schraffur_strecken`; der Rückleser meldet einen Lesefehler bisher
+nicht als `SCHRAFFUR_UNGELESEN` – wird mit dem Rückleser nachgezogen).
+
 ## Offen für Z1.3/Z1.4
 
 - **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec
