@@ -70,7 +70,8 @@ def _flaechenlage(modell: Modell, achse: int, anker) -> float | None:
     """Lage eines Flächenankers `{feature, flaeche}` quer zur Achse im Quadermodell; None sonst."""
     if not isinstance(anker, dict) or not isinstance(anker.get("flaeche"), str) or "feature" not in anker:
         return None
-    if anker["flaeche"][1:] not in ("x", "y", "z") or "xyz".index(anker["flaeche"][1]) != achse             or anker["feature"] not in modell.quader:
+    if anker["flaeche"][1:] not in ("x", "y", "z") or "xyz".index(anker["flaeche"][1]) != achse \
+            or anker["feature"] not in modell.quader:
         return None
     return modell.quader[anker["feature"]].flaeche(anker["flaeche"])
 
@@ -106,7 +107,8 @@ def _funktionsflaechen(spec: dict, modell: Modell, fid: str, achse: int) -> list
     aus = []
     for mp in (spec.get("pruefung") or {}).get("masse_pruefen") or []:
         for a, b in ((mp.get("von"), mp.get("zu")), (mp.get("zu"), mp.get("von"))):
-            if isinstance(a, dict) and a.get("feature") == fid and isinstance(b, dict)                     and ("punkt" in b or b.get("feature") not in (None, fid)):
+            if isinstance(a, dict) and a.get("feature") == fid and isinstance(b, dict) \
+                    and ("punkt" in b or b.get("feature") not in (None, fid)):
                 aus.append(_flaechenlage(modell, achse, a))
     for a in list((spec.get("bezuege") or {}).values()) + _bezugsanker(spec):
         if isinstance(a, dict) and a.get("feature") == fid:
