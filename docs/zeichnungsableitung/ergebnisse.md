@@ -1299,8 +1299,11 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   (`rueckleser.verdeckt`, Kreuze aus `IView.GetAnnotations`, Typ swCenterMarkSym), sonst Z-ANS-1; (b) Z-LES-1
   `hilfslinie_durch_schraffur` (`IstMass.schraffur`: Länge hier und auf der Gegenseite), nur wenn die Gegenseite
   weniger Schraffur hätte – unvermeidbar (2,50) kein Befund.
-- Live: **noch nicht belegt** – SolidWorks war durch fremde Dokumente (lauf-6) belegt; Vorschau-Läufe, PNG-Sicht und
-  die Live-Suite (`test_live_zeichnen.py`, `test_live_zeichnung_pruefen.py`) stehen aus.
+- Live 05.12.2026 (frisches SolidWorks 2025 je Test, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`):
+  erster Lauf auf 23f0e45 15/19 – rot LochbildZ ×2 (Hinweislinie durch den eigenen Text), UrsprungZ („2,00“ von der
+  Hilfslinie der 5,00 gekreuzt) und `test_zeichnung_pruefen[spannplatte_z]` (Z-UEB-1: die 50 stand im Haupt- statt im
+  Einzelheitsbild; der Lauf fiel in eine Codeänderung, einzeln auf e230dd3 grün). Nach e230dd3 **19/19**. Vorschau
+  Kamerahalter und Kamerasäule (Scratch-Kopien): `zeichnung pruefen` ohne Befund, Teil-SHA unverändert.
 
 ## Offen für Z1.3/Z1.4
 
@@ -1315,7 +1318,8 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   Für swki klären: Bauweg aus der Arbeitsdatei, Anforderungen aus der Kopie (wie bei Einzelteilen)?
 - **Langloch-Marken – entschieden (Nutzer 05.12.2026, „Ja, nur dann“):** Mittelpunktkreuze an den Bögen und die
   Mittellinie des Langlochs nur, wenn ein Maß an ihnen hängt (Kamerahalter: Bogenabstand 30,00, „17,00 ±0,10“), sonst
-  keine (18.11. gilt weiter). Umgesetzt 05.12. („Nachbesserung Prüfstation lauf-6“); live noch zu belegen.
+  keine (18.11. gilt weiter). Umgesetzt 05.12. („Nachbesserung Prüfstation lauf-6“), live belegt 05.12. (Vorschau
+  Kamerahalter, Live-Suite 19/19).
 - **`halbzeug` ist kein reines Zeichnungsfeld:** Eine Änderung nur des Halbzeugs (Schriftfeld Rohmaß) macht einen
   gebauten Lauf veraltet (`freigabe.ZEICHNUNGSFELDER` enthält nur `zeichnungsnummer`, `werkstoff`,
   `zeichnungshinweise`). Die Felder Halbzeug und Rohmaß kommen noch als Teil-Eigenschaft (`$PRPSHEET`) ins Schriftfeld;
