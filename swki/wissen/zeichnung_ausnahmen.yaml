@@ -1,0 +1,23 @@
+# Bekannte, hingenommene Hinweise. Der Zeichnungsprüfer wiederholt sie nicht. Erweitern nur mit Entscheidung des Nutzers.
+# `erkennen`: Stichworte (Groß-/Kleinschreibung egal), an denen `swki bericht` einen Hinweis der Ausnahme zuordnet.
+- id: A-WASSERZEICHEN
+  text: Wasserzeichen „SOLIDWORKS Educational Product“ im PDF/PNG
+  grund: Studentenlizenz auf Rechner A; Fertigungszeichnungen nur auf der Vollversion
+  gilt: {lizenz: nicht_voll}       # nur, wenn die Übergabe eine Nicht-Vollversion nennt
+  erkennen: [Wasserzeichen, Lehrprodukt, Educational]
+- id: A-SCHRIFTFELD-EINGEPASST
+  text: Schrift eines Schriftfelds verkleinert (SCHRIFTFELD_EINGEPASST)
+  grund: Z1.5, Protokoll; ob der Wert passt, prüft SCHRIFTFELD_UEBERLAUF
+  gilt: immer
+  erkennen: [SCHRIFTFELD_EINGEPASST, eingepasst]
+- id: A-PROJEKTIONSSYMBOL
+  text: Projektionssymbol fehlt im Schriftfeld
+  grund: offen bis zur Entscheidung des Nutzers (Stand 05.12.2026)
+  gilt: immer
+  offen: true
+  erkennen: [Projektionssymbol]
+- id: A-SCHNITT-NICHT-UNTERSTUETZT
+  text: Draufsicht bzw. Ansicht ungeschnitten (SCHNITT_NICHT_UNTERSTUETZT / SCHNITT_NICHT_ERZEUGT)
+  grund: bekannte Grenze; lineare Maße ohne sichtbaren Bezug meldet Z-ANS-1
+  gilt: immer
+  erkennen: [SCHNITT_NICHT_UNTERSTUETZT, SCHNITT_NICHT_ERZEUGT, ungeschnitten]

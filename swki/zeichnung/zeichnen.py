@@ -34,6 +34,7 @@ from pathlib import Path
 
 import win32com.client.dynamic
 
+from swki.bestand import sw_bestand
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.cli import SwkiFehler
 from swki.compiler import sw
@@ -1441,6 +1442,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             meldungen += _anmerkungen_kreuzen(views, notizen, anmerkungen, anm_kanten, pdf, anm_linien)
         meldungen += _hinweise_zu_nah(views, notizen, anmerkungen, pdf)
         _speichern(ext, zeichnung)
+        lizenz_sitzung = (sw_bestand.lizenz(app, model) or {}).get("sitzung")  # None: Feld fehlt in der Übergabe
         info = [{"rolle": rolle, "name": _ruf(v, "GetName2"), "massstab": round(_ruf(v, "ScaleDecimal"), 4),
                  "umriss_mm": [round(x, 1) for x in fest.get(rolle) or _umriss_mm(v)]} for rolle, v in views.items()]
     finally:
@@ -1454,7 +1456,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     uebergabe_pfad = schreibe_uebergabe(  # Eingabe für Z1.4 (Design §8.1)
         uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
-                  namen, satz.name))
+                  namen, satz.name, lizenz_sitzung))
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
     return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,
@@ -1647,13 +1649,13 @@ def schreibe_uebergabe(pfad: Path, daten: dict) -> Path:
 def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: list[str], format_: str | None = None,
               massstab: tuple[int, int] | None = None, lauf: int | None = None,
               ansichten: dict[str, str] | None = None, namen: dict[str, str] | None = None,
-              formatsatz: str | None = None) -> dict:
+              formatsatz: str | None = None, lizenz: str | None = None) -> dict:
     """Übergabe an die Zeichnungsprüfung Z1.4 (Design §8.1), reine Funktion: Maßplan (Toleranz und FormLage als dict),
     was gesetzt wurde, SHA-256 der .slddrw und die Meldungen. `namen` (Stufe 4): Modellmaß → Zeichnungsmaß, das es
     ersetzt (`anforderungen_setzen.dauerhaft_machen`). `formatsatz` (Z1.5): Name des Formatsatzes, mit dem gezeichnet
     wurde – die Prüfung liest ihn hier, nicht aus der aktuellen config/rechner.yaml. Das JSON schreibt `zeichnen` als
     `zeichnung/zeichnung.json` bzw. für ein Teil aus einer Baugruppe als `zeichnung/<teil>.zeichnung.json`
-    (`uebergabe_datei`)."""
+    (`uebergabe_datei`). `lizenz`: Lizenz der Sitzung (Ausnahmeliste A-WASSERZEICHEN); fehlt sie, fehlt das Feld."""
     daten = {"schema": 1, "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}" if massstab else None,
              "lauf": lauf, "plan": [asdict(m) for m in plan], "gesetzt": gesetzt, "sha256_slddrw": sha_zeichnung,
              "meldungen": list(meldungen)}
@@ -1663,6 +1665,8 @@ def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: li
         daten["zeichnungsmasse"] = dict(namen)
     if formatsatz is not None:
         daten["formatsatz"] = formatsatz
+    if lizenz is not None:
+        daten["lizenz"] = lizenz
     return daten
 
 
