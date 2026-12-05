@@ -232,10 +232,14 @@ def _strecken_kreuzen(p, q, a, b) -> bool:
 
 def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
                            hindernisse: list[tuple], groesse: tuple[float, float],
-                           nah: list[tuple] = (), linien: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
+                           nah: list[tuple] = (), linien: list[tuple] = (), zeilen: int = 1
+                           ) -> list[tuple[tuple, tuple]]:
     """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst. Zeichnungsprüfer
     lauf-6 Kamerahalter (05.12.2026): kreuzt die Hinweislinie (vom Kreis bis zum Textanfang) eine Strecke aus `linien`
-    (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text.
+    (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text; liegt der Text
+    dazu zu nah (`nah`), 1,75 (ANGABE_ZU_NAH f3: sonst gewann die erste Lage mit dem Text 0,4 mm neben der Hilfslinie).
+    Die Hinweislinie läuft wie bei SolidWorks radial zur Mitte der ersten von `zeilen` Zeilen (`zeichnen._hinweislinie`;
+    Vorschau 05.12.: zur Textmitte gerechnet verfehlte sie den Maßpfeil der 16,35, den sie traf).
 
     Die Hinweislinie endet in Richtung 45°/135°/315°/225° im Abstand 12/18/25/35 mm von der Kreismitte; dort beginnt
     der Text (rechts davon bei 45°/315°, links bei 135°/225°), mittig in der Höhe. „Von der Ansichtsmitte weg zuerst“
@@ -268,10 +272,13 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
         cx = ex + breite / 2 if rechts else ex - breite / 2
         r = (cx - breite / 2, ey - hoehe / 2, cx + breite / 2, ey + hoehe / 2)
         weit = (r[0] - gx, r[1] - gy, r[2] + gx, r[3] + gy)
-        ansatz = (mx + radius * math.cos(math.radians(w)), my + radius * math.sin(math.radians(w)))
+        ziel = (ex, ey + hoehe / 2 - hoehe / zeilen / 2)   # SolidWorks führt die Hinweislinie zur ersten Zeile
+        dz = math.dist(ziel, (mx, my)) or 1.0
+        ansatz = (mx + (ziel[0] - mx) * radius / dz, my + (ziel[1] - my) * radius / dz)
+        nahe = any(_schneidet(a, b, weit) for a, b in nah)
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
-                  else 1.5 if any(_strecken_kreuzen(ansatz, (ex, ey), a, b) for a, b in linien)
-                  else 1 if any(_schneidet(a, b, weit) for a, b in nah) else 0)
+                  else 1.5 + 0.25 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in linien)
+                  else 1 if nahe else 0)
         lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
     return sorted(lagen)
 

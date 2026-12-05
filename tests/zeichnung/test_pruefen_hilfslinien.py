@@ -73,6 +73,23 @@ def test_schraffur_paar_aus_den_hilfslinien():
     assert abs(ist_ - 47.5) < 0.5 and abs(gegen - 11.5) < 0.5
 
 
+def test_hilfslinie_auf_der_kante_laeuft_nicht_durch_die_schraffur():
+    """Rückleser lauf-6 Kamerahalter (05.12.2026, gelesene Hilfslinien): die 10,00 (Dicke von Schenkel B) setzt am
+    Skizzenpunkt y 80 an, ihre Hilfslinien liegen bis y 118,5 auf den Kanten von Schenkel B; die obere Hilfslinie des
+    Stummels 1,50 liegt auf der Kante von Schenkel A (y 70). Auf der Kante ist keine Strecke durch die Schraffur
+    (gemeldet waren 37,4 und 10,8 mm)."""
+    from swki.zeichnung.seiten import schraffur_paar
+
+    p = [(155.0, 68.5), (170.0, 68.5), (170.0, 70.0), (195.0, 70.0), (195.0, 80.0), (177.5, 80.0), (177.5, 118.5),
+         (167.5, 118.5), (167.5, 80.0), (155.0, 80.0)]
+    T_SCHNITT = [(p[i], p[(i + 1) % len(p)]) for i in range(len(p))]
+    T_UMRISS = (149.06, 62.56, 200.94, 124.44)
+    dicke = (((177.5, 81.0), (177.5, 130.44)), ((167.5, 81.0), (167.5, 130.44)))
+    assert schraffur_paar("h", dicke, T_UMRISS, T_SCHNITT, T_SCHNITT)[0] == 0.0
+    stummel = (((188.75, 70.0), (172.0, 70.0)), ((171.0, 68.5), (174.0, 68.5)))
+    assert schraffur_paar("v", stummel, T_UMRISS, T_SCHNITT, T_SCHNITT)[0] == 0.0
+
+
 def test_koerper_aus_sichtbaren_kanten():
     from swki.zeichnung.anforderungen_setzen import Kante
     from swki.zeichnung.rueckleser import koerper

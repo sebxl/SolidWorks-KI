@@ -190,6 +190,14 @@ def test_strecke_in_schraffur():
     assert strecke_in_schraffur((160.0, 60.0), (160.0, 66.0), T_SCHNITT) == 0.0
 
 
+def test_strecke_auf_dem_rand_der_schraffur_zaehlt_nicht():
+    """Eine Hilfslinie auf einer Kante der geschnittenen Fläche läuft nicht durch die Schraffur (Rückleser lauf-6:
+    gerade/ungerade auf dem Rand zählte zufällig mit)."""
+    assert strecke_in_schraffur((167.5, 81.0), (167.5, 130.44), T_SCHNITT) == 0.0
+    assert strecke_in_schraffur((188.75, 70.0), (172.0, 70.0), T_SCHNITT) == 0.0
+    assert strecke_in_schraffur((167.5, 60.0), (167.5, 90.0), T_SCHNITT) == pytest.approx(11.5, abs=0.3)
+
+
 def test_funktionsmass_nimmt_die_seite_mit_weniger_schraffur():
     """2,50 (Anlagekante X −187 → x 170, Montagefläche X −184,5 → x 167,5): oben liefe die Hilfslinie bei x 170 von der
     Anlagekante 48,5 mm durch den Querschnitt, unten die bei x 167,5 von Schenkel B 11,5 mm (Organizer 05.12.: das
@@ -221,6 +229,30 @@ def test_stufentiefe_als_stummel_an_der_stufe():
     assert mitte + 5.0 < 68.5            # Zahl unter der Stufe, nicht im Schenkel A
 
 
+def test_stummel_zahl_neben_fremder_hilfslinie():
+    """Vorschau 05.12.2026 (nach der Beschriftung unter den Maßen): die Hilfslinie der 2,50 bei x 170 lief durch
+    „1,50“ (Zahl links der Maßlinie, x 168–172). Die Maßlinie rückt weiter von der Stufe weg, bis die Zahl frei ist."""
+    from swki.zeichnung.seiten import ZAHL_ABSTAND_MM, ZAHL_HOEHE_MM, stummel
+
+    m = LinMass("1,50", "v", 68.5, 70.0, 205.0, 10.0, (170.0, 195.0))
+    quer, mitte = stummel(m, T_UMRISS, T_SCHNITT, T_SCHNITT, {"-": [167.5, 170.0]})
+    assert quer - ZAHL_ABSTAND_MM - ZAHL_HOEHE_MM > 170.0 + 0.5 and quer < 173.0 + 5.0
+    assert mitte + 5.0 < 68.5
+    assert stummel(m, T_UMRISS, T_SCHNITT, T_SCHNITT, {"+": [167.5, 170.0]})[0] == pytest.approx(173.0)
+
+
+def test_reihen_beginnen_hinter_der_stummelzahl():
+    """Die Maßlinie der 2,50 (erste Reihe unten, 5 mm unter dem Umriss) lief durch „1,50“: die erste Reihe unten
+    beginnt `STUMMEL_FREI_MM` hinter der Zahl."""
+    from swki.zeichnung.seiten import STUMMEL_FREI_MM, stummel_vorlauf
+
+    m = LinMass("1,50", "v", 68.5, 70.0, 205.0, 10.0, (170.0, 195.0))
+    t = 68.5 - 1.5 - 5.0                                        # Zahl 57,0–67,0
+    (k, mehr) = stummel_vorlauf(m, 176.0, t, T_UMRISS)
+    assert k == ("h", "-") and mehr == pytest.approx((T_UMRISS[1] - 5.0) - (57.0 - STUMMEL_FREI_MM))
+    assert stummel_vorlauf(m, 176.0, 80.0, T_UMRISS) is None      # Zahl im Umriss: keine Reihe betroffen
+
+
 def test_kein_stummel_wenn_eine_seite_sauber_ist_oder_keiner_passt():
     from swki.zeichnung.seiten import stummel
 
@@ -228,6 +260,33 @@ def test_kein_stummel_wenn_eine_seite_sauber_ist_oder_keiner_passt():
     assert stummel(dicke, T_UMRISS, T_SCHNITT, T_SCHNITT) is None
     lage = LinMass("2,50", "h", 167.5, 170.0, 55.0, 10.0, (80.0, 68.5))          # kein Ort ohne Schraffur
     assert stummel(lage, T_UMRISS, T_SCHNITT, T_SCHNITT) is None
+
+
+# --- Ansichtsbeschriftung des Schnitts unter den Maßen (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026) -------------
+
+# Kamerahalter lauf-6 (Live, Kopie Z1-URSPRUNG-PRUEFSTATION): Hilfslinien der 2,50 bis y 40,56, Stummel 1,50 mit
+# Zahl bei y 57,5–65,7, Notiz „SCHNITT A-A“ (Anker Mitte oben) bei (175, 60,32)
+STRECKEN_SCHNITT = [((170.0, 67.5), (170.0, 40.56)), ((167.5, 79.0), (167.5, 40.56)),
+                    ((171.0, 68.5), (174.0, 68.5)), ((173.0, 57.5), (173.0, 65.7))]
+
+
+def test_beschriftung_unter_das_unterste_mass():
+    """Die Zahl der 1,50 lag auf „SCHNITT A-A“, die Hilfslinie der 2,50 lief hindurch (Organizer 05.12.2026): die
+    Beschriftung gehört unter das unterste Maß der Ansicht."""
+    from swki.zeichnung.seiten import BESCHRIFTUNG_ABSTAND_MM, beschriftung_lage
+
+    x, y = beschriftung_lage(T_UMRISS, STRECKEN_SCHNITT, (175.0, 60.32), FELD, SPERREN)
+    assert x == 175.0 and y == pytest.approx(40.56 - BESCHRIFTUNG_ABSTAND_MM)
+
+
+def test_beschriftung_bleibt_ohne_mass_darunter_oder_ohne_platz():
+    from swki.zeichnung.seiten import beschriftung_lage
+
+    assert beschriftung_lage(T_UMRISS, [((170.0, 67.5), (170.0, 66.0))], (175.0, 60.32), FELD, SPERREN) is None
+    tief = [((170.0, 67.5), (170.0, FELD[1] + 3.0))]                  # darunter kein Platz im Zeichenfeld
+    assert beschriftung_lage(T_UMRISS, tief, (175.0, 60.32), FELD, SPERREN) is None
+    ansicht = (150.0, 20.0, 200.0, 35.0)                              # Ansicht darunter
+    assert beschriftung_lage(T_UMRISS, STRECKEN_SCHNITT, (175.0, 60.32), FELD, SPERREN + [ansicht]) is None
 
 
 def test_ohne_schraffur_keine_wahl():

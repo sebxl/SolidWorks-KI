@@ -740,6 +740,34 @@ def test_hinweislinie_kreuzt_keine_masslinie():
     assert gekreuzt[0] == 1.5
 
 
+def test_hinweislinie_endet_an_der_ersten_zeile():
+    """Vorschau 05.12.2026 (Kamerahalter): SolidWorks führt die Hinweislinie zur ersten Zeile, nicht zur Textmitte –
+    bei drei Zeilen steiler; sie lief durch den Maßpfeil der 16,35, die Bewertung unter 45° zur Textmitte sah es nicht."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 16.5)
+    linie = [((90.0, 110.0), (107.0, 110.0))]           # Maßlinie, endet 1 mm links der 45°-Linie
+    lage = (round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))
+    einzeilig = dict((l, w) for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=linie))
+    dreizeilig = dict((l, w) for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=linie, zeilen=3))
+    assert einzeilig[lage][0] == 0 and dreizeilig[lage][0] == 1.5
+
+
+def test_gekreuzte_hinweislinie_und_nah_ist_schlechter_als_nur_gekreuzt():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, ANGABE_ZU_NAH f3): kreuzt die Hinweislinie ohnehin (Hilfslinie
+    der 38,50), zählt die Nähe des Texts weiter – sonst gewann die erste Lage (12 mm) mit dem Text 0,4 mm neben der
+    Hilfslinie vor der nächsten (18 mm) mit derselben Hinweislinie und freiem Text."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    linie = [((104.0, 101.0), (104.0, 130.0))]           # kreuzt jede Hinweislinie unter 45°
+    nah = [((110.0, 104.8), (130.0, 104.8))]             # 0,7 mm unter dem Text der Lage 12 mm
+    wert = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, [], groesse, nah, linien=linie)}
+    d12 = wert[(round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))]
+    d18 = wert[(round(100 + 18 / 2 ** 0.5 + 15, 3), round(100 + 18 / 2 ** 0.5, 3))]
+    assert d18[0] == 1.5 and d12[0] > d18[0] and d12[0] < 2
+
+
 def test_orte_der_flaeche_im_schnitt():
     """(b): Die Unterseite zeigt sich im Schnitt dreimal (links, zwischen, rechts der Taschen); der Rand der
     Taschenöffnung hinter dem Schnitt gehört nicht dazu."""

@@ -223,7 +223,9 @@ def schnitthoehe(kanten: list[tuple]) -> float:
     Kanten – außer das Merkmal hat senkrechte gerade Kanten (Langloch, Tasche): dann `SCHNITT_VERSATZ_MM` neben der
     Mitte, höchstens ein Viertel ihrer Länge, also noch im geraden Teil. Auf der Mitte lag die Hilfslinie des
     Lagemaßes zur Langlochmitte genau auf der Schnittlinie (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026); ein
-    Kreis bleibt auf der Mitte (dort zeigt der Schnitt den ganzen Durchmesser)."""
+    Kreis bleibt auf der Mitte (dort zeigt der Schnitt den ganzen Durchmesser). Versetzt wird zur Schnittansicht hin
+    (nach unten): Pfeile und Kennbuchstaben stehen auf der anderen Seite der Linie, eine Pfeillänge (~12 mm) weit –
+    3 mm darüber stand das „A“ auf der Hilfslinie der oberen Bogenmitte (lauf-6, 05.12.2026)."""
     ys = [p[1] for a, e, _ in kanten for p in (a, e)]
     ym = (min(ys) + max(ys)) / 2
     gerade = [(a, e) for a, e, b in kanten if b is None and abs(a[0] - e[0]) < 0.01 and abs(a[1] - e[1]) > 0.01]
@@ -233,7 +235,7 @@ def schnitthoehe(kanten: list[tuple]) -> float:
     hi = min(max(a[1], e[1]) for a, e in gerade)
     if not lo < ym < hi:
         return ym
-    return ym + min(SCHNITT_VERSATZ_MM, (hi - ym) / 2)
+    return ym - min(SCHNITT_VERSATZ_MM, (ym - lo) / 2)
 
 
 def _fraesschnitt(drw, mu, haupt, durch: tuple[str, ...], buchstabe: str = "A"):
@@ -865,7 +867,7 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
                 masslinien = _masslinien(views)
             kreise = [(kante, (mitte, r)) for kante, mitte, r in kreise]
             wahl = min(((*hinweis_lagen_bewertet(kreis, umriss, strecken + masslinien, schaetzung,
-                                                 linien=masslinien)[0], i, rolle, v,
+                                                 linien=masslinien, zeilen=len(zeilen))[0], i, rolle, v,
                          kreise, umriss) for i, (_, kreis) in enumerate(kreise)), key=lambda w: (w[0], w[2]))
             break
         if wahl is None:
@@ -1077,8 +1079,9 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
         for v in ([] if beste else formen):
             groesse = h.groesse_von(v)
             for j, (_, kreis) in enumerate(h.kreise):
+                zahl = len(h.varianten[v][1]) if h.varianten else len(h.zeilen)
                 for wert, lage in hinweis_lagen_bewertet(kreis, h.umriss, hindernisse + gelegt, groesse, nah,
-                                                         linien=masslinien):
+                                                         linien=masslinien, zeilen=zahl):
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
                     # frei vor Form: die dreizeilige Form nur, wenn die zweizeilige keine freie Lage hat (Review I1)
@@ -1779,18 +1782,20 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewech
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
+        eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         if gewechselt or vorwahl or stummel:
             namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
             masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
                                       vorwahl)
-            eigene = {i: s for i, n in enumerate(namen) if (s := (stummel or {}).get((rolle, n)))}
+            eigene ={i: s for i, n in enumerate(namen) if (s := (stummel or {}).get((rolle, n)))}
             for ann, m, versatz in [x for x in masse if x[1].schluessel in eigene]:
                 quer, entlang = eigene[m.schluessel]
                 x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
                 ann.SetPosition2(x / 1000, y / 1000, 0)
                 platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
+                if (frei := seitenwahl.stummel_vorlauf(m, quer, entlang, umriss)) is not None:
+                    eigen[frei[0]] = eigen.get(frei[0], 0.0) + frei[1]   # Reihen hinter der Zahl des Stummels
             masse = [x for x in masse if x[1].schluessel not in eigene]
-        eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         lage = reihen([m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
         for ann, m, versatz in masse:
             entlang, quer = lage[m.schluessel]
@@ -1798,6 +1803,44 @@ def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewech
             ann.SetPosition2(x / 1000, y / 1000, 0)
             platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
     return platz
+
+
+def _beschriftungen_setzen(views: dict, koerper: dict | None, umrisse: dict, sperren: list[tuple], feld: tuple,
+                           eigene: set[str]) -> None:
+    """Beschriftung jeder Schnittansicht („SCHNITT A-A“, von SolidWorks unter die Ansicht gesetzt) unter ihr unterstes
+    Maß (`seiten.beschriftung_lage`; Organizer 05.12.2026, Kamerahalter lauf-6). Die Beschriftung ist die einzige
+    Notiz der Schnittansicht, die nicht von swki stammt (`eigene`: Namen der Anmerkungen der Hinweise; Live 05.12.:
+    `IView.GetFirstNote` liefert sie, Text „SCHNITT “ in Zeile 2, Anker Mitte oben; `IAnnotation.SetPosition2` setzt
+    sie um). Sonst bleibt sie."""
+    for rolle, v in views.items():
+        try:
+            if _ruf(v, "Type") != anf.SCHNITTANSICHT:
+                continue
+            notizen, n = [], _ruf(v, "GetFirstNote")
+            while n is not None:
+                a = _ruf(n, "GetAnnotation")
+                if _ruf(a, "GetName") not in eigene:
+                    notizen.append(a)
+                n = _ruf(n, "GetNext")
+        except Exception:  # noqa: BLE001 – COM: Beschriftung bleibt, wo SolidWorks sie hinsetzt
+            continue
+        if len(notizen) != 1:
+            continue
+        x, y = (c * 1000 for c in list(_ruf(notizen[0], "GetPosition"))[:2])
+        lage = seitenwahl.beschriftung_lage((koerper or {}).get(rolle) or _umriss_mm(v), _masslinien({rolle: v}),
+                                            (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)])
+        if lage is not None:
+            notizen[0].SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
+
+
+def _eigene_namen(hinweise: list | None) -> set[str]:
+    aus = set()
+    for h in hinweise or []:
+        try:
+            aus.add(_ruf(h.ann, "GetName"))
+        except Exception:  # noqa: BLE001 – COM: Anmerkung ohne Namen
+            continue
+    return aus
 
 
 def _rand(fest: dict | None, rolle: str):
@@ -1833,13 +1876,18 @@ def _schraffur_vorwahl(mu, views: dict, fest: dict | None
         masse = [m for _, m, _ in _lineare_masse(v)]
         kanten = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
         umriss = _rand(fest, rolle) or _umriss_mm(v)
+        seiten_ = {k: s for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items()}
+        eigene = {}
         for m in masse:
-            lage = seitenwahl.stummel(m, umriss, schraffur, kanten)
+            fremd: dict[str, list[float]] = {}   # Hilfslinien der Maße quer zum Stummel, je Seite ihrer Reihe
+            for n in masse:
+                if n.richtung != m.richtung:
+                    fremd.setdefault(seiten_.get(n.schluessel) or seite(n, umriss), []).extend((n.von, n.bis))
+            lage = seitenwahl.stummel(m, umriss, schraffur, kanten, fremd)
             if lage is not None:
-                stummel[(rolle, namen[m.schluessel])] = lage
-        for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items():
-            if (rolle, namen[k]) not in stummel:
-                aus[(rolle, namen[k])] = s
+                eigene[m.schluessel] = lage
+        stummel.update({(rolle, namen[k]): lage for k, lage in eigene.items()})
+        aus.update({(rolle, namen[k]): s for k, s in seiten_.items() if k not in eigene})
     return aus, stummel
 
 
@@ -1908,7 +1956,8 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). `schnitt_wahl` (`_schraffur_vorwahl`): je
     (Rolle, Name) die Seite mit weniger Schraffur im Weg der Hilfslinien – geht der Vorwahl und dem Seitenwechsel an
     einer Ansichtsbeschriftung vor (Organizer 05.12.2026: Funktionsmaß, kürzere Strecke) – und die Stummelmaße direkt
-    an ihrer Kante (außerhalb der Reihen). Ein Befund an einer Maßzahl rückt alle
+    an ihrer Kante (außerhalb der Reihen). Nach den Reihen rückt die Beschriftung jeder Schnittansicht unter deren
+    unterstes Maß (`_beschriftungen_setzen`). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
     Buchstabe, Umsetzen auf die nächste Rahmenecke → False, wenn keine mehr) setzt ihn um (Live 19.11.: „A“ lag auf der
@@ -1940,6 +1989,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten, stummel)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
+        _beschriftungen_setzen(views, koerper, umrisse, sperren, zeichenfeld(format_), _eigene_namen(hinweise))
         _ruf(drw, "EditRebuild3")
         _speichern(ext, pdf)
         if not pruefen:

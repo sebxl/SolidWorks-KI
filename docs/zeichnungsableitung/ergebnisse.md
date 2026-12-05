@@ -1240,6 +1240,10 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
 - **Schnittlinie neben der Mitte** (`zeichnen.schnitthoehe`): hat das geschnittene Merkmal senkrechte gerade Kanten
   (Langloch, Tasche), liegt die Schnittlinie 3 mm neben der Mitte, höchstens im halben Abstand zum Ende des geraden
   Teils; ein Kreis bleibt auf der Mitte. Vorher lag die Hilfslinie des Lagemaßes zur Langlochmitte (30,00) auf A-A.
+  Versetzt wird zur Schnittansicht hin (Nachtrag lauf-6 neu gezeichnet): Pfeile und Kennbuchstaben stehen auf der
+  anderen Seite, eine Pfeillänge (~12 mm) weit; 3 mm darüber stand das „A“ auf der Hilfslinie der oberen Bogenmitte.
+  Ein Umsetzen wie beim Einzelheitenbuchstaben gibt es für die Schnittlinie nicht (`IDrSection` hat keine Textlage
+  zum Setzen); der Pfeilschaft kreuzt jetzt die Hilfslinie der Langlochmitte (Linie über Linie, kein Text).
 - **Kleinere Maße innen** (`reihen._seite_anlegen`, DIN 406-11): eine klemmende Zahl rückt ihr Maß nur noch nach
   außen, wenn dabei keine Hilfslinie eine Maßlinie zwischen deren Hilfslinien kreuzt. Kamerasäule: 5,00 steht wieder
   innen vor 12,50/15,00 (vorher zwei Reihen außen, ihre Hilfslinie kreuzte die 12,50). Bewusste Änderung zum Live-Fall
@@ -1250,7 +1254,12 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   jenseits der Hilfslinie der 38,50), wechselt eines der beiden Maße auf eine Seite ohne Nachbaransicht, nur so tief,
   wie dort Platz ist. Die Zahl wählt zuerst Lagen ohne solche Kreuzung.
 - **Hinweislinie** (`angaben.hinweis_lagen_bewertet(linien=…)`): kreuzt die Hinweislinie einer Bohrungsangabe eine
-  Maß- oder Hilfslinie oder einen Pfeil, ist die Lage schlechter (1,5) als jede freie und jede nur nahe.
+  Maß- oder Hilfslinie oder einen Pfeil, ist die Lage schlechter (1,5) als jede freie und jede nur nahe. Nachtrag:
+  die Hinweislinie wird wie bei SolidWorks zur ersten Zeile gerechnet (zur Textmitte unter 45° verfehlte sie den Pfeil
+  der 16,35, den sie traf), und kreuzt sie ohnehin, zählt die Nähe des Texts weiter (1,75) – sonst gewann die Lage
+  12 mm mit dem Text 0,4 mm neben der Hilfslinie der 38,50 (ANGABE_ZU_NAH f3, lauf-6 neu gezeichnet). Am oberen Loch
+  des Kamerahalters kreuzt jede Lage etwas (Maße darüber); gewählt ist jetzt 25 mm: Hinweislinie über die Hilfslinie
+  der 38,50 und die Pfeilspitze der 16,35, Text frei.
 - **Schraffur** (`seiten.schraffur_seiten`, `zeichnen._schraffur_vorwahl`): in Schnittansichten nimmt jedes lineare
   Maß die Seite, auf der seine Hilfslinien kürzer durch die Schraffur laufen (Anfang der Hilfslinie am Ende der Kante,
   an der das Maß hängt); geht der Vorwahl und dem Seitenwechsel an „SCHNITT A-A“ vor (Organizer 05.12.: Funktionsmaß
@@ -1261,7 +1270,19 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   an der es hängt – Hilfslinien so kurz wie möglich und ohne Schraffur, Maßlinie außerhalb des Materials, Zahl außen
   auf der Seite ohne Schraffur. Kamerahalter 1,50: Maßlinie bei x 173, Hilfslinie bei y 68,5 3 mm, y 70 auf der Kante
   von Schenkel A, Zahl unter der Stufe (links lief die Hilfslinie bei y 70 15 mm durch die Schraffur, rechts 25 mm
-  1,5 mm unter Schenkel A). Gibt es keinen solchen Ort (2,50), bleibt das Maß in der Reihe.
+  1,5 mm unter Schenkel A). Gibt es keinen solchen Ort (2,50), bleibt das Maß in der Reihe. Nachtrag: die Zahl
+  meidet die Hilfslinien der Maße quer dazu, deren Reihe auf ihrer Seite liegt (die Maßlinie rückt in 1-mm-Schritten
+  bis 5 mm weiter weg; 1,50 jetzt bei x 176, die Hilfslinie der 2,50 bei x 170 lief durch „1,50“), und die Reihen
+  dieser Seite beginnen 1,5 mm hinter der Zahl (`seiten.stummel_vorlauf`; die Maßlinie der 2,50 lief durch „1,50“).
+- **Beschriftung des Schnitts unter das unterste Maß** (Organizer 05.12.2026; `seiten.beschriftung_lage`,
+  `zeichnen._beschriftungen_setzen`): „SCHNITT A-A“ ist eine Notiz der Schnittansicht (`IView.GetFirstNote`, Live
+  05.12.: Zeile 1 leer, Zeile 2 „SCHNITT “, Anker Mitte oben, `IAnnotation.SetPosition2` wirkt); nach jeder
+  Reihenanlage rückt sie 2 mm unter das unterste Maß der Ansicht – nur nach unten, nur im Zeichenfeld, nie auf eine
+  andere Ansicht oder das Schriftfeld; sonst bleibt sie. Kamerahalter: vorher lagen die Zahl der 1,50 und die
+  Hilfslinien der 2,50 auf der Beschriftung.
+- **Rückleser: Hilfslinie auf einer Kante** (`seiten.strecke_in_schraffur`): Stücke näher als 0,05 mm an einem Rand
+  der Schraffur zählen nicht. Die 10,00 (Dicke Schenkel B) setzt am Skizzenpunkt y 80 an, ihre Hilfslinien liegen auf
+  den Kanten von Schenkel B; gerade/ungerade auf dem Rand hatte 37,4 mm gemeldet (und 10,8 mm am Stummel 1,50).
 - **Mittelpunktkreuze nur mit Maß** (Nutzer 05.12. „Ja, nur dann“; `anforderungen_setzen.marken_boegen`,
   `zeichnen._bogen_marken`, `IDrawingDoc.InsertCenterMark3(Einzeln)`): an jedem Bogen ohne Vollkreis, an dessen Mitte
   ein lineares Maß ansetzt (nach dem Umhängen der tolerierten Maße); das Maß hängt an der Bogenmitte (Skizzenmaß bzw.

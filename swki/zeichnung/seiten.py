@@ -23,7 +23,7 @@ import math
 from dataclasses import replace
 
 from swki.zeichnung.lesbarkeit import _schneidet
-from swki.zeichnung.reihen import LinMass, reihen, seite
+from swki.zeichnung.reihen import ERSTE_MM, LinMass, reihen, seite
 
 ZAHL_MM = 5.0         # Maßzahl samt Abstand jenseits der äußersten Maßlinie
 UMWEG_MM = 30.0       # Seitenwechsel nur, wenn die Hilfslinien dadurch höchstens so viel länger werden
@@ -102,12 +102,27 @@ def _in_flaeche(p, strecken: list[tuple]) -> bool:
     return innen
 
 
+RAND_MM = 0.05                # so nah an einem Rand der Schraffur liegt ein Punkt auf der Kante, nicht in der Fläche
+
+
+def _auf_rand(p, strecken: list[tuple]) -> bool:
+    x, y = p
+    for (ax, ay), (bx, by) in strecken:
+        dx, dy = bx - ax, by - ay
+        t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+        if math.dist(p, (ax + t * dx, ay + t * dy)) < RAND_MM:
+            return True
+    return False
+
+
 def strecke_in_schraffur(a, e, schraffur: list[tuple]) -> float:
-    """Länge der Strecke a–e (Blatt-mm) in den schraffierten Flächen (Ränder `schraffur`, gerade/ungerade)."""
+    """Länge der Strecke a–e (Blatt-mm) in den schraffierten Flächen (Ränder `schraffur`, gerade/ungerade). Stücke auf
+    einem Rand zählen nicht: eine Hilfslinie auf der Kante der geschnittenen Fläche läuft nicht durch die Schraffur
+    (Rückleser lauf-6 Kamerahalter, 05.12.2026: gerade/ungerade auf dem Rand zählte zufällig 37,4 mm für die 10,00)."""
     laenge = math.dist(a, e)
     n = max(1, int(laenge / SCHRAFFUR_SCHRITT_MM))
-    innen = sum(_in_flaeche((a[0] + (e[0] - a[0]) * (i + 0.5) / n, a[1] + (e[1] - a[1]) * (i + 0.5) / n), schraffur)
-                for i in range(n))
+    punkte = [(a[0] + (e[0] - a[0]) * (i + 0.5) / n, a[1] + (e[1] - a[1]) * (i + 0.5) / n) for i in range(n)]
+    innen = sum(_in_flaeche(p, schraffur) and not _auf_rand(p, schraffur) for p in punkte)
     return laenge * innen / n
 
 
@@ -140,6 +155,26 @@ def schraffur_laenge(m: LinMass, umriss: Rechteck, s: str, schraffur: list[tuple
 STUMMEL_MM = 3.0          # Maßlinie eines Stummelmaßes so weit hinter dem Kantenende
 KANTE_NAH_MM = 2.5        # eine Hilfslinie so nah parallel an einer Kante …
 KANTE_LANG_MM = 10.0      # … über so viel Länge täuscht eine Kante vor
+STUMMEL_WEITER = 5        # so viele mm (je 1 mm) darf die Maßlinie weiter weg, wenn die Zahl sonst eine Linie trifft
+# Lage der Zahl quer zur Maßlinie (Live lauf-6: „1,50“ bei x 168,1–172,0, Maßlinie bei x 173,2)
+ZAHL_ABSTAND_MM, ZAHL_HOEHE_MM = 1.2, 3.9
+STUMMEL_FREI_MM = 1.5     # die erste Reihe der Gegenrichtung beginnt so weit hinter der Zahl eines Stummels
+
+
+def stummel_vorlauf(m: LinMass, quer: float, t: float, umriss: Rechteck) -> tuple[tuple[str, str], float] | None:
+    """Reihen der Maße quer zum Stummel `m` (Maßlinie bei `quer`, Zahlmitte `t` entlang) auf der Seite seiner Zahl
+    beginnen hinter ihr (lauf-6: die Maßlinie der 2,50 lief durch „1,50“): ((Richtung, Seite), zusätzlicher Abstand
+    der ersten Reihe in mm wie `reihen.reihen(vorlauf=…)`) oder None, wenn die Zahl die erste Reihe nicht erreicht."""
+    andere ="h" if m.richtung == "v" else "v"
+    q = 1 if m.richtung == "v" else 0                  # Achse entlang des Stummels = Achse der Reihen von `andere`
+    mitte = (umriss[q] + umriss[q + 2]) / 2
+    if t < mitte:
+        reihe, weit = umriss[q] - ERSTE_MM, t - m.text / 2 - STUMMEL_FREI_MM
+        mehr, s = reihe - weit, "-"
+    else:
+        reihe, weit = umriss[q + 2] + ERSTE_MM, t + m.text / 2 + STUMMEL_FREI_MM
+        mehr, s = weit - reihe, "+"
+    return ((andere, s), round(mehr, 3)) if mehr > EPS else None
 
 
 def _parallel_nah(a, e, kanten: list[tuple]) -> bool:
@@ -166,13 +201,16 @@ def _hilfslinien_seite(m: LinMass, umriss: Rechteck, s: str, kanten: list[tuple]
     return aus
 
 
-def stummel(m: LinMass, umriss: Rechteck, schraffur: list[tuple], kanten: list[tuple]) -> tuple[float, float] | None:
+def stummel(m: LinMass, umriss: Rechteck, schraffur: list[tuple], kanten: list[tuple],
+            fremd: dict[str, list[float]] | None = None) -> tuple[float, float] | None:
     """Kurzes Maß direkt an der Kante, an der es hängt (Organizer 05.12.2026, Kamerahalter 1,50: „an die Stufe“), statt
     in einer Reihe außen: nur in einer Schnittansicht, wenn auf beiden Seiten eine Hilfslinie durch die Schraffur liefe
-    oder eine Kante vortäuschte. Maßlinie `STUMMEL_MM` hinter einem Ende einer Kante, an der das Maß hängt; beide
-    Hilfslinien (vom nächsten Kantenende) und die Maßlinie außerhalb der Schraffur, die Hilfslinien so kurz wie möglich.
-    Zahl außen neben der Spanne, auf der Seite ohne Schraffur. Liefert (Lage der Maßlinie quer, Zahlmitte entlang) oder
-    None (dann wie bisher in Reihen)."""
+    oder eine Kante vortäuschte. Maßlinie `STUMMEL_MM` (bis `STUMMEL_WEITER` mm mehr) hinter einem Ende einer Kante, an
+    der das Maß hängt; beide Hilfslinien (vom nächsten Kantenende) und die Maßlinie außerhalb der Schraffur, die
+    Hilfslinien so kurz wie möglich. Zahl außen neben der Spanne, auf der Seite ohne Schraffur und ohne eine fremde
+    Hilfslinie durch die Zahl (`fremd`: je Seite entlang („-“/„+“) die Lagen quer der Hilfslinien der Maße, deren Reihe
+    dort liegt – lauf-6: die Hilfslinie der 2,50 bei x 170 lief durch „1,50“). Liefert (Lage der Maßlinie quer, Zahlmitte
+    entlang) oder None (dann wie bisher in Reihen)."""
     if not schraffur or m.fuss is None:
         return None
     for s in ("+", "-"):
@@ -191,9 +229,12 @@ def stummel(m: LinMass, umriss: Rechteck, schraffur: list[tuple], kanten: list[t
     def punkt(entlang, quer):
         return (entlang, quer) if m.richtung == "h" else (quer, entlang)
 
+    lo_m, hi_m = sorted((m.von, m.bis))
+    zahl = ((-ZAHL_ABSTAND_MM - ZAHL_HOEHE_MM, -ZAHL_ABSTAND_MM) if m.richtung == "v"     # Zahl links der Maßlinie
+            else (ZAHL_ABSTAND_MM, ZAHL_ABSTAND_MM + ZAHL_HOEHE_MM))                      # … bzw. darüber
     beste = None
-    for kandidat in sorted({c + d for stuecke in enden.values() for lo, hi in stuecke
-                            for c, d in ((lo, -STUMMEL_MM), (hi, STUMMEL_MM))}):
+    for kandidat in sorted({c + d * (STUMMEL_MM + k) for stuecke in enden.values() for lo, hi in stuecke
+                            for c, d in ((lo, -1), (hi, 1)) for k in range(STUMMEL_WEITER + 1)}):
         laenge, sauber = 0.0, True
         for lage, stuecke in enden.items():
             fuss = min((min(max(kandidat, lo), hi) for lo, hi in stuecke), key=lambda f: abs(f - kandidat))
@@ -204,16 +245,40 @@ def stummel(m: LinMass, umriss: Rechteck, schraffur: list[tuple], kanten: list[t
         mitte = punkt((m.von + m.bis) / 2, kandidat)
         if not sauber or _in_flaeche(mitte, schraffur):
             continue
-        if beste is None or laenge < beste[0]:
-            beste = (laenge, kandidat)
-    if beste is None:
+        for s, t in (("-", lo_m - 1.5 - m.text / 2), ("+", hi_m + 1.5 + m.text / 2)):  # Zahl außen …
+            a, e = punkt(t - m.text / 2, kandidat), punkt(t + m.text / 2, kandidat)
+            frei = all(not kandidat + zahl[0] - 0.5 < f < kandidat + zahl[1] + 0.5 for f in (fremd or {}).get(s, ()))
+            if strecke_in_schraffur(a, e, schraffur) == 0.0 and frei:   # … ohne Schraffur, keine fremde Hilfslinie
+                if beste is None or laenge < beste[0]:
+                    beste = (laenge, kandidat, t)
+                break
+    return None if beste is None else (beste[1], beste[2])
+
+
+BESCHRIFTUNG_ABSTAND_MM = 2.0      # Oberkante der Beschriftungsnotiz unter dem untersten Maß (die Notiz beginnt mit
+#                                    einer Leerzeile, ~3,3 mm: sichtbarer Abstand ~5 mm)
+BESCHRIFTUNG_MM = (46.0, 10.0)     # „SCHNITT A-A“ samt Leerzeile (Live lauf-6 Kamerahalter: 43,6 × 9,3 mm)
+
+
+def beschriftung_lage(koerper: Rechteck, strecken: list[tuple], heute: tuple[float, float], feld: Rechteck,
+                      hindernisse: list[Rechteck], groesse: tuple[float, float] = BESCHRIFTUNG_MM
+                      ) -> tuple[float, float] | None:
+    """Ansichtsbeschriftung eines Schnitts unter das unterste Maß der Ansicht (Zeichnungsprüfer lauf-6 Kamerahalter,
+    Organizer 05.12.2026: die Zahl des Stummels 1,50 lag auf „SCHNITT A-A“, die Hilfslinie der 2,50 lief hindurch;
+    die Beschriftung gehört uns, also rückt sie statt der Maße). `strecken`: Maß-, Hilfslinien und Zahlrechtecke der
+    Ansicht; `heute`: Anker der Notiz (Mitte oben, Blatt-mm). Liefert den neuen Anker – nur nach unten, nur im
+    Zeichenfeld und ohne ein Hindernis (andere Ansichten, Schriftfeld) – oder None (bleibt, wo sie ist)."""
+    unten = min([koerper[1]] + [p[1] for a, e in strecken for p in (a, e)])
+    oben = unten - BESCHRIFTUNG_ABSTAND_MM
+    if oben >= heute[1] - EPS:
         return None
-    lo, hi = sorted((m.von, m.bis))
-    for t in (lo - 1.5 - m.text / 2, hi + 1.5 + m.text / 2):   # Zahl außen, ihre Strecke ohne Schraffur
-        a, e = punkt(t - m.text / 2, beste[1]), punkt(t + m.text / 2, beste[1])
-        if strecke_in_schraffur(a, e, schraffur) == 0.0:
-            return beste[1], t
-    return None
+    b, h = groesse
+    r = (heute[0] - b / 2, oben - h, heute[0] + b / 2, oben)
+    if r[0] < feld[0] or r[1] < feld[1] or r[2] > feld[2]:
+        return None
+    if any(r[0] < s[2] and s[0] < r[2] and r[1] < s[3] and s[1] < r[3] for s in hindernisse):
+        return None
+    return heute[0], oben
 
 
 def schraffur_paar(richtung: str, linien, umriss: Rechteck, schraffur: list[tuple],
