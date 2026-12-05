@@ -45,6 +45,16 @@ def test_kodieren_rundreise_schluessel_und_strecken():
     assert dekodiere(kodiert, [list(s) for s in aufz.tabelle_liste(tabelle)]) == wert
 
 
+def test_gemischte_liste_strecken_in_der_tabelle_rest_eingebettet():
+    """Ein Element, das keine Strecke aus Tupeln ist (Liste statt Tupel, Rechteck), bettet nicht die ganze Liste ein."""
+    tabelle: dict = {}
+    kanten = [((float(i), 0.0), (float(i), 5.0)) for i in range(5)]
+    gemischt = kanten[:3] + [[(0.0, 0.0), (1.0, 1.0)], (0.0, 0.0, 2.0, 2.0)] + kanten[3:]
+    kodiert = json.loads(json.dumps(kodiere(gemischt, tabelle)))
+    assert len(tabelle) == 5 and kodiert["$s"][0] == [0, 3] and kodiert["$s"][-1] == [3, 2]
+    assert dekodiere(kodiert, aufz.tabelle_liste(tabelle)) == gemischt
+
+
 def test_ruf_ohne_aufzeichnung_nur_die_funktion():
     assert aufz.aktiv is None
     assert aufz.ruf("f", lambda x, y=0: x + y, 1, y=2) == 3
@@ -95,6 +105,11 @@ def test_schreiben_atomar_und_ohne_abbruch(tmp_path):
     assert daten["schema"] == aufz.SCHEMA == 1 and daten["blatt"] == {"name": "x"} and len(daten["aufrufe"]) == 1
     assert aufz.schreibe(tmp_path / "fehlt" / "platzierung.json", a, {"name": "x"}) is None   # kein Abbruch
     assert aufz.schreibe(ziel, None, {"name": "x"}) is None
+    gesperrt = tmp_path / "gesperrt.platzierung.json"
+    gesperrt.mkdir()                                     # unlink scheitert (wie eine gesperrte Datei): kein Abbruch
+    aufz.loesche(gesperrt)
+    aufz.loesche(ziel)
+    assert gesperrt.exists() and not ziel.exists()
 
 
 def test_groesse_bei_vielen_strecken_und_hinweisen():
@@ -155,7 +170,6 @@ def test_score_misst_nicht_mit_der_bewertung_der_funktion(monkeypatch):
     Hinweislinie durch den eigenen Text ohne 1,9 → der Nachlauf meldet abweichende Aufrufe und einen schlechteren
     Score."""
     from swki.zeichnung import angaben
-    from swki.zeichnung.reihen import seite
 
     aufz_mini = json.loads(MINI.read_text("utf-8"))
     vorher = nachrechnen(aufz_mini)
@@ -169,7 +183,6 @@ def test_score_misst_nicht_mit_der_bewertung_der_funktion(monkeypatch):
     namen = {aufz_mini["aufrufe"][i]["name"] for i in nachher["abweichend"]}
     assert {"stummel", "hinweis_lagen_bewertet"} <= namen, nachher
     assert nachher["score"] > vorher["score"], (vorher, nachher)
-    assert seite  # Import geprüft
 
 
 def test_cli_exit_1_bei_schlechterem_score(tmp_path, capsys):
@@ -261,6 +274,73 @@ def test_vorwahl_wird_mit_rohdaten_aufgezeichnet(monkeypatch):
     [e] = a.aufrufe
     assert e["name"] == "vorwahl" and dekodiere(e["roh"])["rolle"] == "haupt"
     assert nachrechnen(json.loads(json.dumps(a.als_dict({"name": "v"}))))["abweichend"] == []
+
+
+def test_radiuszahl_wird_aufgezeichnet(monkeypatch):
+    """Aufrufstelle `_radien_setzen` mit Fake-COM (Nut unter der Taschenecke wie test_reihen): Hindernisse wie
+    übergeben, Nachlauf ohne Abweichung."""
+    mitte, a, e = (140.5, 214.5), (140.5, 212.5), (142.5, 214.5)
+    nut = [((100.0, 205.0), (160.0, 205.0)), ((100.0, 207.0), (160.0, 207.0))]
+    gesetzt = []
+
+    class _Ann:
+        def SetPosition2(self, x, y, _):
+            gesetzt.append((x * 1000, y * 1000))
+
+    class _Daten:
+        GetLineCount, GetTextCount = 1, 1
+
+        def GetLineAtIndex3(self, i):
+            return (0, 0, 0, 0, 0, 0, 0, mitte[0] / 1000, mitte[1] / 1000, 0)
+
+        def GetTextAtIndex(self, i):
+            return "R4,00"
+
+    class _DD:
+        Type2, GetDisplayData, GetAnnotation = z.RADIAL, _Daten(), _Ann()
+
+    class _V:
+        ScaleDecimal = 1.0
+        GetDisplayDimensions = [_DD()]
+
+    monkeypatch.setattr(z, "_kanten", lambda mu, v: {"f": [(a, e, (mitte, 2.0))]})
+    monkeypatch.setattr(z, "_strecken", lambda kanten, massstab: list(nut))
+    aufzeichnung_ = aufz.starte()
+    z._radien_setzen(None, {"haupt": _V()})
+    aufz.beende()
+    [eintrag] = aufzeichnung_.aufrufe
+    assert eintrag["name"] == "radius_zahl_frei" and "fehler" not in eintrag and len(gesetzt) == 1
+    r = nachrechnen(json.loads(json.dumps(aufzeichnung_.als_dict({"name": "r"}))))
+    assert r["fehler"] is None and r["abweichend"] == []
+
+
+def test_schnitt_vorwahl_zeichnet_stummel_mit_rohdaten_auf(monkeypatch):
+    """Aufrufstelle der Abnahme (e230dd3): `_schraffur_vorwahl` mit Fakes (T-Querschnitt des Kamerahalters) zeichnet
+    `schraffur_seiten` und je Maß `stummel` mit `roh["masse"]` auf; der Nachlauf rechnet ohne Abweichung nach und
+    sieht eine Änderung in `_stummel_fremd`."""
+    from swki.zeichnung import anforderungen_setzen as anf
+    from tests.zeichnung.test_seiten import T_SCHNITT, T_UMRISS
+
+    masse = [LinMass(0, "h", 167.5, 170.0, 130.0, 10.0, (118.5, 70.0)),
+             LinMass(1, "v", 68.5, 70.0, 205.0, 10.0, (170.0, 195.0))]
+    monkeypatch.setattr(anf, "schraffur_strecken", lambda mu, v: (T_SCHNITT, None))
+    monkeypatch.setattr(z, "_ruf", lambda v, n: [object(), object()] if n == "GetDisplayDimensions" else 1.0)
+    namen = iter(["2,50", "1,50"])
+    monkeypatch.setattr(z, "kurzname", lambda dd: next(namen))
+    monkeypatch.setattr(z, "_lineare_masse", lambda v: [(None, m, 0.0) for m in masse])
+    monkeypatch.setattr(z, "_kanten", lambda mu, v: {})
+    monkeypatch.setattr(z, "_strecken", lambda kanten, massstab: list(T_SCHNITT))
+    monkeypatch.setattr(z, "_umriss_mm", lambda v: T_UMRISS)
+    a = aufz.starte()
+    seiten_, stummel = z._schraffur_vorwahl(None, {"schnitt": object()}, None)
+    aufz.beende()
+    assert stummel == {("schnitt", "1,50"): (176.0, 62.0)} and seiten_ == {("schnitt", "2,50"): "-"}
+    assert [e["name"] for e in a.aufrufe] == ["schraffur_seiten", "stummel", "stummel"]
+    assert all("fehler" not in e for e in a.aufrufe)
+    daten = json.loads(json.dumps(a.als_dict({"name": "schnitt"})))
+    assert nachrechnen(daten)["abweichend"] == [] and nachrechnen(daten)["fehler"] is None
+    monkeypatch.setattr(z, "_stummel_fremd", lambda m, masse: {})
+    assert nachrechnen(daten)["abweichend"] == [2]
 
 
 def test_zeichnen_beendet_die_aufzeichnung_auch_im_fehlerfall(monkeypatch, tmp_path):

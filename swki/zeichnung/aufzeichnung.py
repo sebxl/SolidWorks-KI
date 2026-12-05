@@ -13,9 +13,10 @@ mit `fehler` festgehalten (der Nachlauf meldet das Blatt dann als nicht nachrech
 zurück; Fehler der Funktion selbst gehen unverändert durch.
 
 Kodierung (JSON): Tupel `{"$t": [...]}`, Wörterbücher `{"$m": [[Schlüssel, Wert], ...]}` (Schlüssel sind int oder
-Tupel), `LinMass` `{"$LinMass": {...}}`. Strecken ((x0, y0), (x1, y1)) stehen einmal in der Streckentabelle des Blatts;
-eine Liste von Strecken wird zu `{"$s": [[Anfang, Anzahl], ...]}` (Läufe von Indizes): Hindernislisten setzt
-`zeichnen.py` je Aufruf neu zusammen, die Strecken bleiben dieselben. Von einer Ergebnisliste (die ~80 Lagen eines
+Tupel), `LinMass` `{"$LinMass": {...}}`. Strecken ((x0, y0), (x1, y1), Zahlen int/float) stehen einmal in der
+Streckentabelle des Blatts; eine Liste mit Strecken wird zu `{"$s": [[Anfang, Anzahl] | {"e": <eingebettet>}, ...]}`
+(Läufe von Indizes, andere Elemente eingebettet): Hindernislisten setzt `zeichnen.py` je Aufruf neu zusammen, die
+Strecken bleiben dieselben. Von einer Ergebnisliste (die ~80 Lagen eines
 Hinweises, beste zuerst) stehen die ersten `ERGEBNIS_MAX` und die Anzahl (`ergebnis_anzahl`) in der Aufzeichnung.
 """
 from __future__ import annotations
@@ -30,24 +31,27 @@ from swki.zeichnung.reihen import LinMass
 
 SCHEMA = 1
 DATENKLASSEN = {"LinMass": LinMass}
-STRECKEN_AB = 2          # Listen mit so vielen Strecken (und nur Strecken) gehen in die Streckentabelle
+STRECKEN_AB = 2          # Listen mit so vielen Strecken gehen (Element für Element) in die Streckentabelle
 ERGEBNIS_MAX = 10        # von einer Ergebnisliste (Lagen eines Hinweises, beste zuerst) die ersten so vielen und die Anzahl
 
 
 def _ist_strecke(x) -> bool:
     return (type(x) is tuple and len(x) == 2
-            and all(type(p) is tuple and len(p) == 2 and all(isinstance(c, Real) and not isinstance(c, bool)
-                                                              for c in p) for p in x))
+            and all(type(p) is tuple and len(p) == 2 and all(type(c) in (int, float) for c in p) for p in x))
 
 
-def _laeufe(indizes: list[int]) -> list[list[int]]:
-    aus: list[list[int]] = []
-    for i in indizes:
-        if aus and aus[-1][0] + aus[-1][1] == i:
-            aus[-1][1] += 1
+def _mit_tabelle(liste: list, tabelle: dict) -> dict:
+    aus: list = []
+    for x in liste:
+        if _ist_strecke(x):
+            i = tabelle.setdefault(x, len(tabelle))
+            if aus and isinstance(aus[-1], list) and aus[-1][0] + aus[-1][1] == i:
+                aus[-1][1] += 1
+            else:
+                aus.append([i, 1])
         else:
-            aus.append([i, 1])
-    return aus
+            aus.append({"e": kodiere(x, tabelle)})
+    return {"$s": aus}
 
 
 def kodiere(obj, tabelle: dict | None = None):
@@ -60,8 +64,8 @@ def kodiere(obj, tabelle: dict | None = None):
     if isinstance(obj, tuple):
         return {"$t": [kodiere(x, tabelle) for x in obj]}
     if isinstance(obj, list):
-        if tabelle is not None and len(obj) >= STRECKEN_AB and all(_ist_strecke(s) for s in obj):
-            return {"$s": _laeufe([tabelle.setdefault(s, len(tabelle)) for s in obj])}
+        if tabelle is not None and sum(map(_ist_strecke, obj)) >= STRECKEN_AB:
+            return _mit_tabelle(obj, tabelle)
         return [kodiere(x, tabelle) for x in obj]
     if isinstance(obj, dict):
         return {"$m": [[kodiere(k, tabelle), kodiere(v, tabelle)] for k, v in obj.items()]}
@@ -88,7 +92,8 @@ def dekodiere(obj, strecken: list | None = None):
     if "$s" in obj:
         if strecken is None:
             raise ValueError("Streckenliste ohne Streckentabelle")
-        return [_als_tupel(strecken[i]) for anfang, n in obj["$s"] for i in range(anfang, anfang + n)]
+        return [x for teil in obj["$s"] for x in ([dekodiere(teil["e"], strecken)] if isinstance(teil, dict) else
+                                                  (_als_tupel(strecken[i]) for i in range(teil[0], teil[0] + teil[1])))]
     for name, klasse in DATENKLASSEN.items():
         if f"${name}" in obj:
             return klasse(**{k: dekodiere(v, strecken) for k, v in obj[f"${name}"].items()})
@@ -167,6 +172,14 @@ def neue_runde() -> None:
     """Eine Runde = eine Reihenanlage in `zeichnen._lesbar_anlegen` (Runde 0: Vorwahl, Schnitt, Bohrungsangaben)."""
     if aktiv is not None:
         aktiv.runde += 1
+
+
+def loesche(pfad: Path) -> None:
+    """Alte Aufzeichnung entfernen; scheitert das (Datei gesperrt), bleibt sie – nie ein Abbruch des Zeichenlaufs."""
+    try:
+        pfad.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def datei(uebergabe: Path) -> Path:

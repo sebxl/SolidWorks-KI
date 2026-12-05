@@ -1269,7 +1269,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     ausgabe.mkdir(exist_ok=True)
     uebergabe_ziel = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
     uebergabe_ziel.unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
-    aufz.datei(uebergabe_ziel).unlink(missing_ok=True)  # … und keine alte Aufzeichnung der Platzierung
+    aufz.loesche(aufz.datei(uebergabe_ziel))  # … und keine alte Aufzeichnung der Platzierung
     lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht").unlink(missing_ok=True)  # alter Prüfbericht gilt nicht mehr
     sha_teil = _sha(teil)
     ansichten = waehle_ansichten(spec)
@@ -1838,8 +1838,9 @@ def _beschriftungen_setzen(views: dict, koerper: dict | None, umrisse: dict, spe
         if len(notizen) != 1:
             continue
         x, y = (c * 1000 for c in list(_ruf(notizen[0], "GetPosition"))[:2])
-        lage = aufz.ruf("beschriftung_lage", seitenwahl.beschriftung_lage, (koerper or {}).get(rolle) or _umriss_mm(v), _masslinien({rolle: v}),
-                                            (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)], roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren})
+        lage = aufz.ruf("beschriftung_lage", seitenwahl.beschriftung_lage, (koerper or {}).get(rolle) or _umriss_mm(v),
+                        _masslinien({rolle: v}), (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)],
+                        roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren})
         if lage is not None:
             notizen[0].SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
 
@@ -1924,7 +1925,8 @@ def _vorwahl(views: dict, fest: dict | None, feld: tuple, sperren: list[tuple]) 
     for rolle, v in views.items():
         namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
         masse = [m for _, m, _ in _lineare_masse(v)]
-        for k, s in aufz.ruf("vorwahl", seitenwahl.vorwahl, masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren), feld, roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren}).items():
+        for k, s in aufz.ruf("vorwahl", seitenwahl.vorwahl, masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren),
+                             feld, roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren}).items():
             aus[(rolle, namen[k])] = s
     return aus
 
