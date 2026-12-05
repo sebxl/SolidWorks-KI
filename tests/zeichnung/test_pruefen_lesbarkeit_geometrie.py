@@ -87,7 +87,7 @@ def test_sauber_kein_befund_alle_teilpruefungen_gelaufen():
     assert befunde == [] and gruende == []
 
 
-def test_hinweislinie_durch_pfeil_16_35():
+def test_hinweislinie_durch_pfeil_16_35(scharf):
     """Prüfer 05.12. (Kamerahalter, Seitenansicht): die Hinweislinie von „3 × Ø3,4“ lief durch die Pfeilspitze der
     16,35 und kreuzte die Hilfslinie der 38,50."""
     m16 = mass("16,35", 16.35, [((132.5, 118.65), (132.5, 135))],
@@ -95,7 +95,7 @@ def test_hinweislinie_durch_pfeil_16_35():
     bohrung = angabe("3 × Ø3,4", [((120, 120), (145, 150), (150, 150))], rechteck=(150, 149, 170, 153))
     befunde, _ = lesbarkeit_geometrie(ist([M38, m16], [bohrung]), REGELN, None)
     hk = [b for b in befunde if b["merkmal"] == "hinweislinie_kreuzt"]
-    assert len(hk) == 2 and all(b["regel"] == pruefen.les_regel() for b in hk)
+    assert len(hk) == 2 and all(b["regel"] == "Z-LES-2" for b in hk)
     zu16 = next(b["text"] for b in hk if "16,35" in b["text"])
     zu38 = next(b["text"] for b in hk if "38,50" in b["text"])
     assert "3 × Ø3,4" in zu16 and "Pfeilspitze" in zu16 and SEITE in zu16
@@ -131,13 +131,13 @@ def _vom_langloch(name, wert, x0):
     return mass(name, wert, [((x0, 150), (x1, 150))], [((x0, 100), (x0, 152)), ((x1, 100), (x1, 152))])
 
 
-def test_hilfslinien_durch_koerper_5_50_17_00():
+def test_hilfslinien_durch_koerper_5_50_17_00(scharf):
     """Prüfer 05.12.: Hilfslinien der 5,50 und 17,00 liefen vom Langloch nach oben durch zwei Körperkanten; auf der
     Gegenseite kreuzten sie keine."""
     masse = [_vom_langloch("5,50", 5.5, 110), _vom_langloch("17,00", 17.0, 120)]
     befunde, _ = lesbarkeit_geometrie(ist(masse, ansichten=[_koerper_stufe()]), REGELN, None)
     assert _arten(befunde) == ["hilfslinie_durch_koerper"] * 2
-    assert all(b["regel"] == pruefen.les_regel() for b in befunde)
+    assert all(b["regel"] == "Z-LES-2" for b in befunde)
     assert any("5,50" in b["text"] and SEITE in b["text"] for b in befunde)
     # gleiche Lage, aber auch unten zwei Kanten: unvermeidbar, kein Befund
     unten = (((100, 95), (160, 95)), ((100, 90), (160, 90)))
@@ -175,7 +175,7 @@ def test_hilfslinie_30_kreuzt_schnittkennzeichnung(scharf):
     assert _arten(befunde) == ["linie_auf_schnittlinie"] and befunde[0]["regel"] == "Z-LES-2"
 
 
-def test_beschriftung_schnitt_a_a_ueberdeckt():
+def test_beschriftung_schnitt_a_a_ueberdeckt(scharf):
     """Prüfer 05.12.: „SCHNITT A-A“ überdeckte eine Maßzahl."""
     m = mass("12,00", 12.0, [((130, 70), (142, 70))], [((130, 60), (130, 72)), ((142, 60), (142, 72))],
              zahl=(140, 82, 148, 86))
@@ -183,6 +183,7 @@ def test_beschriftung_schnitt_a_a_ueberdeckt():
                                     (120, 80, 145, 85))]
     befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN, None)
     assert _arten(befunde) == ["beschriftung_ueberdeckt"] and "12,00" in befunde[0]["text"]
+    assert befunde[0]["regel"] == "Z-LES-2"
     assert "A-A" in befunde[0]["text"] and gruende == []
 
 
@@ -208,12 +209,13 @@ def test_masslinien_kreuzen(scharf):
     assert "40,00" in befunde[0]["text"] and "10,00" in befunde[0]["text"]
 
 
-def test_ausserhalb_aus_zahl():
+def test_ausserhalb_aus_zahl(scharf):
     """Zahlkasten außerhalb des Zeichenfelds (`blatt.zeichenfeld`) oder im Schriftfeld; Angabe außerhalb."""
     m = mass("12,00", 12.0, [((395, 150), (407, 150))], [((395, 141), (395, 152)), ((407, 141), (407, 152))],
              zahl=(405, 151, 415, 155))
     befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=[ansicht()]), REGELN, None)
     assert _arten(befunde) == ["ausserhalb"] and "12,00" in befunde[0]["text"] and gruende == []
+    assert befunde[0]["regel"] == "Z-LES-2"
     im_schriftfeld = mass("13,00", 13.0, [((395, 20), (408, 20))], zahl=(398, 20, 404, 24))
     assert _arten(lesbarkeit_geometrie(ist([im_schriftfeld]), REGELN, None)[0]) == ["ausserhalb"]
     draussen = angabe("Rz 6,3", [((120, 120), (100, 5))], rechteck=(90, 2, 110, 6))
@@ -357,3 +359,11 @@ def test_bewerte_ausserhalb_meldung_nach_daten():
     assert les(ist([M38])) == []                                      # Zahl gelesen: die Prüfung rechnet selbst
     ohne_zahl = ist([replace(M38, zahl=None)])
     assert len(les(ohne_zahl)) == 1                                   # sonst bleibt die Meldung ein Befund
+
+
+def test_hilfslinie_mit_luecke_durch_ganzen_koerper():
+    """Die Hilfslinie beginnt 1 mm (Lücke) über dem Messpunkt an der Unterkante und läuft durch den ganzen Körper; auf der
+    Gegenseite begänne sie 1 mm unter dem Messpunkt und kreuzte nichts (Review Task 7)."""
+    m = mass("20,00", 20.0, [((110, 150), (130, 150))], [((110, 101), (110, 152)), ((130, 101), (130, 152))])
+    befunde, _ = lesbarkeit_geometrie(ist([m]), REGELN, None)
+    assert _arten(befunde) == ["hilfslinie_durch_koerper"] and "auf der Gegenseite 0" in befunde[0]["text"]

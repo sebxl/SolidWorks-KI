@@ -989,6 +989,8 @@ def hilfslinien_durch_schraffur(ist: Ist, regeln: list[Regel]) -> list[dict]:
 # --- Lesbarkeit aus der Rückleser-Geometrie (Design 2026-12-05 §5.1, §5.4; Plan Task 7) --------------------------------
 
 PFEIL_MM = 0.5   # so nah an der Spitze eines Maßpfeils läuft eine Hinweislinie durch den Pfeil (halbe Pfeilbreite)
+HILFSLINIE_LUECKE_MM = 1.0   # Lücke zwischen Messpunkt und Hilfslinie (wie zeichnen/anforderungen_setzen; die ziehen
+#                              pywin32 nach und bleiben hier ungeladen)
 # Teilprüfung (Befundart) → Rückleserdaten, ohne die sie nicht (vollständig) läuft. Die beiden Prüfungen aus dem
 # Rückleser vom 04./05.12. (fremde Ansicht, Schraffur) stehen mit: auch sie sind Z-LES-2-Teilprüfungen.
 _GEO_DATEN: dict[str, tuple[str, ...]] = {
@@ -1091,8 +1093,10 @@ def _durch_box(a, d, box) -> tuple[float, float] | None:
 
 
 def _gegenseite(linie: Strecke, box: Rechteck) -> Strecke:
-    """Hilfslinie an die andere Seite der Ansicht gespiegelt (wie `IstMass.schraffur`): vom Anfang a entgegen der
-    Richtung durch den Körper (Rechteck der Kanten) bis so weit hinter ihn, wie die Hilfslinie hier über ihn hinausragt."""
+    """Hilfslinie an die andere Seite der Ansicht gespiegelt (wie `IstMass.schraffur`): Der Anfang a liegt die Lücke
+    (`HILFSLINIE_LUECKE_MM`) vor dem Messpunkt; drüben begänne sie die Lücke hinter ihm und liefe entgegen der Richtung
+    durch den Körper (Rechteck der Kanten) bis so weit hinter ihn, wie die Hilfslinie hier über ihn hinausragt. Ohne die
+    Lücke kreuzte die Gegenseite die Kante am Messpunkt, die die Hilfslinie hier gar nicht berührt."""
     a, e = linie
     laenge = math.dist(a, e)
     if laenge < 1e-9:
@@ -1100,8 +1104,10 @@ def _gegenseite(linie: Strecke, box: Rechteck) -> Strecke:
     d = ((e[0] - a[0]) / laenge, (e[1] - a[1]) / laenge)
     t0, t1 = _durch_box(a, d, box) or (0.0, 0.0)
     ueber = max(0.0, laenge - max(t1, 0.0))
-    ende = min(t0, 0.0) - ueber
-    return ((a[0] + ende * d[0], a[1] + ende * d[1]), a)
+    anfang, ende = -2 * HILFSLINIE_LUECKE_MM, min(t0, 0.0) - ueber
+    if ende >= anfang:
+        return (a, a)
+    return ((a[0] + ende * d[0], a[1] + ende * d[1]), (a[0] + anfang * d[0], a[1] + anfang * d[1]))
 
 
 def _pfeilspitzen(m: IstMass) -> tuple:
