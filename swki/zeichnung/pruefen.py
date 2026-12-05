@@ -4,6 +4,7 @@ Jede Prüfung gibt ein dict `{id, regeln, ok, maengel, hinweis?}` zurück, Mäng
 `{regel, merkmal, text}`. `ok` ist True, False (harter Mangel) oder None (Hinweisregel oder nicht prüfbar, immer mit
 `hinweis` bzw. Mängeln als Begründung). „Nicht prüfbar“ ist nie „ok“."""
 
+import math
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +12,8 @@ from pathlib import Path
 from swki.zeichnung.angaben import _enthalten, kernlochzeile, zahl
 from swki.zeichnung import formatsatz as fs
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, schriftfeld, zeichenfeld
+from swki.zeichnung.geometrie_pruefen import (KOLLINEAR_MIN_MM, TOL_MM, Rechteck, Strecke, abstand, deckungsgleich,
+                                             kreuzungen_mit, rechteck_trifft, rechtecke_ueberlappen, zuege_kreuzen)
 from swki.zeichnung.ist import Ist, IstAngabe, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import pruefe_pdf, texte
 from swki.zeichnung.seiten import hilfslinien_fremd
@@ -983,40 +986,328 @@ def hilfslinien_durch_schraffur(ist: Ist, regeln: list[Regel]) -> list[dict]:
             and m.schraffur[1] + SCHRAFFUR_VORTEIL_MM < m.schraffur[0]]
 
 
+# --- Lesbarkeit aus der Rückleser-Geometrie (Design 2026-12-05 §5.1, §5.4; Plan Task 7) --------------------------------
+
+PFEIL_MM = 0.5   # so nah an der Spitze eines Maßpfeils läuft eine Hinweislinie durch den Pfeil (halbe Pfeilbreite)
+# Teilprüfung (Befundart) → Rückleserdaten, ohne die sie nicht (vollständig) läuft. Die beiden Prüfungen aus dem
+# Rückleser vom 04./05.12. (fremde Ansicht, Schraffur) stehen mit: auch sie sind Z-LES-2-Teilprüfungen.
+_GEO_DATEN: dict[str, tuple[str, ...]] = {
+    "masslinie_kreuzt_masslinie": ("masslinie",),
+    "hinweislinie_kreuzt": ("hinweislinien", "masslinie", "hilfslinien"),
+    "linie_auf_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
+    "hilfslinie_durch_koerper": ("hilfslinien", "kanten"),
+    "beschriftung_ueberdeckt": ("beschriftung_lage", "zahl", "rechteck", "masslinie", "hilfslinien", "hinweislinien",
+                                "kanten", "schnittlinie"),
+    "ausserhalb": ("format", "zahl", "rechteck"),
+    "hilfslinie_in_fremder_ansicht": ("hilfslinien", "koerper"),
+    "hilfslinie_durch_schraffur": ("schraffur",),
+    "hilfslinie_kreuzt": ("hilfslinien", "masslinie"),
+    "kreuzt_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
+}
+# Befundarten, die immer Z-LES-1 sind (DIN 406-11 „möglichst“: oft unvermeidbar); alle anderen über `les_regel`
+_GEO_LES_1 = ("hilfslinie_kreuzt", "kreuzt_schnittlinie")
+_BESCHRIFTUNG_PDF = re.compile(r"^(?:SCHNITT|DETAIL|AUSSCHNITT|EINZELHEIT|ANSICHT)\s+(\S+)", re.IGNORECASE)
+
+
+def _zug(punkte) -> list[Strecke]:
+    return [(punkte[i], punkte[i + 1]) for i in range(len(punkte) - 1)]
+
+
+def _hinweis_strecken(a: IstAngabe) -> list[Strecke]:
+    return [s for zug in a.hinweislinien or () for s in _zug(zug)]
+
+
+def _bez_mass(m: IstMass) -> str:
+    return f"{m.name} ({zahl(m.wert)}, {m.ansicht})"
+
+
+def _bez_angabe(a: IstAngabe) -> str:
+    return f"„{_erste_zeile(a.text)}“ ({a.ansicht})"
+
+
+def _bez_ansicht(v) -> str:
+    return f"{_norm(v.beschriftung)} ({v.name})" if _norm(v.beschriftung) else v.name
+
+
+def _namen(was: str, namen: list[str]) -> str:
+    return f"{was} ({len(namen)}: {', '.join(namen[:3])}{', …' if len(namen) > 3 else ''})"
+
+
+def _beschriftungen(ist: Ist, pdf_texte: list[tuple[str, Rechteck]] | None) -> dict[str, Rechteck]:
+    """Rechteck der Ansichts- und Schnittbeschriftung je Ansicht mit Beschriftung: vom Rückleser
+    (`beschriftung_lage`), sonst aus dem PDF über ihren Text („SCHNITT A-A“, „DETAIL Z“; Rückfall §5.4), nur bei genau
+    einem Treffer."""
+    aus = {}
+    for v in ist.ansichten:
+        b = _norm(v.beschriftung)
+        if not b:
+            continue
+        if v.beschriftung_lage is not None:
+            aus[v.name] = v.beschriftung_lage
+        elif pdf_texte is not None:
+            treffer = [r for t, r in pdf_texte if (g := _BESCHRIFTUNG_PDF.match(normtext(t)))
+                       and g.group(1) in (b, f"{b}-{b}")]
+            if len(treffer) == 1:
+                aus[v.name] = treffer[0]
+    return aus
+
+
+def _datenluecken(ist: Ist, beschriftungen: dict[str, Rechteck]) -> dict[str, str]:
+    """Datum → was davon der Rückleser nicht geliefert hat (None). Leere Tupel sind gelesen. Nur, wo das Datum
+    hingehört: Hilfslinien bei Längenmaßen, Schnittlinie bei Schnittansichten, Lage der Beschriftung bei Ansichten mit
+    Beschriftung, Körper nicht bei Einzelheiten (wie `hilfslinien_in_fremder_ansicht`)."""
+    luecken = {}
+    for datum, was, namen in (
+            ("format", "Format", [ist.format_] if ist.format_ not in FORMATE else []),
+            ("masslinie", "Maßlinie", [m.name for m in ist.masse if m.masslinie is None]),
+            ("hilfslinien", "Hilfslinien", [m.name for m in ist.masse if m.art == "laenge" and m.hilfslinien is None]),
+            ("zahl", "Maßzahl", [m.name for m in ist.masse if m.zahl is None]),
+            ("hinweislinien", "Hinweislinien", [_erste_zeile(a.text) for a in ist.angaben if a.hinweislinien is None]),
+            ("rechteck", "Kasten der Angabe", [_erste_zeile(a.text) for a in ist.angaben if a.rechteck is None]),
+            ("kanten", "Kanten", [v.name for v in ist.ansichten if v.kanten is None]),
+            ("koerper", "Körper", [v.name for v in ist.ansichten if v.koerper is None and v.art != "einzelheit"]),
+            ("schnittlinie", "Schnittlinie",
+             [v.name for v in ist.ansichten if v.art == "schnitt" and v.schnittlinie is None]),
+            ("beschriftung_lage", "Lage der Beschriftung",
+             [v.name for v in ist.ansichten if _norm(v.beschriftung) and v.name not in beschriftungen]),
+            ("schraffur", "Schraffur", [m.partition(": ")[2] for m in ist.meldungen
+                                        if meldungscode(m) == "SCHRAFFUR_UNGELESEN"])):
+        if namen:
+            luecken[datum] = f"Format {namen[0]} unbekannt" if datum == "format" else _namen(was, namen)
+    return luecken
+
+
+def _durch_box(a, d, box) -> tuple[float, float] | None:
+    """Parameterbereich [t0, t1] der Geraden a + t·d im Rechteck box; None, wenn sie es verfehlt."""
+    t0, t1 = -math.inf, math.inf
+    for i in (0, 1):
+        if abs(d[i]) < 1e-12:
+            if not box[i] <= a[i] <= box[i + 2]:
+                return None
+            continue
+        u, v = (box[i] - a[i]) / d[i], (box[i + 2] - a[i]) / d[i]
+        t0, t1 = max(t0, min(u, v)), min(t1, max(u, v))
+    return (t0, t1) if t0 <= t1 else None
+
+
+def _gegenseite(linie: Strecke, box: Rechteck) -> Strecke:
+    """Hilfslinie an die andere Seite der Ansicht gespiegelt (wie `IstMass.schraffur`): vom Anfang a entgegen der
+    Richtung durch den Körper (Rechteck der Kanten) bis so weit hinter ihn, wie die Hilfslinie hier über ihn hinausragt."""
+    a, e = linie
+    laenge = math.dist(a, e)
+    if laenge < 1e-9:
+        return (a, a)
+    d = ((e[0] - a[0]) / laenge, (e[1] - a[1]) / laenge)
+    t0, t1 = _durch_box(a, d, box) or (0.0, 0.0)
+    ueber = max(0.0, laenge - max(t1, 0.0))
+    ende = min(t0, 0.0) - ueber
+    return ((a[0] + ende * d[0], a[1] + ende * d[1]), a)
+
+
+def _pfeilspitzen(m: IstMass) -> tuple:
+    """Spitzen der Maßpfeile; ohne gelesene Pfeile die Enden der Maßlinie (Rückfall §5.4)."""
+    if m.pfeile is not None:
+        return m.pfeile
+    return (m.masslinie[0][0], m.masslinie[-1][1]) if m.masslinie else ()
+
+
+def _durch_pfeil(a: IstAngabe, m: IstMass) -> bool:
+    """Läuft eine Hinweislinie von a durch eine Pfeilspitze von m (nicht an ihren eigenen Enden)?"""
+    strecken = _hinweis_strecken(a)
+    enden = [p for zug in a.hinweislinien or () if zug for p in (zug[0], zug[-1])]
+    return any(any(abstand(s, k) <= PFEIL_MM for k in strecken) and all(math.dist(s, p) > PFEIL_MM for p in enden)
+               for s in _pfeilspitzen(m))
+
+
+def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechteck]] | None,
+               satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None
+               ) -> tuple[list[dict], dict[str, str]]:
+    """Befunde und Gründe je nicht (vollständig) gelaufener Teilprüfung (Befundart → Text)."""
+    befunde: list[dict] = []
+
+    def befund(art: str, text: str) -> None:
+        befunde.append(_mangel(regeln, "Z-LES-1" if art in _GEO_LES_1 else les_regel(), art, f"{art}: {text}"))
+
+    masse, angaben = ist.masse, ist.angaben
+    ml = {i: list(m.masslinie or ()) for i, m in enumerate(masse)}
+    hl = {i: list(m.hilfslinien or ()) for i, m in enumerate(masse)}
+    hw = {j: _hinweis_strecken(a) for j, a in enumerate(angaben)}
+
+    # Maßlinie kreuzt Maßlinie (Z-LES-2) und Hilfslinie kreuzt Maß- oder Hilfslinie (Z-LES-1)
+    for i, m in enumerate(masse):
+        for k, n in enumerate(masse):
+            if k == i:
+                continue
+            if k > i and ml[i] and ml[k] and zuege_kreuzen(ml[i], ml[k]):
+                befund("masslinie_kreuzt_masslinie", f"Maßlinie von {_bez_mass(m)} kreuzt Maßlinie von {_bez_mass(n)}")
+            if hl[i] and ml[k] and zuege_kreuzen(hl[i], ml[k]):
+                befund("hilfslinie_kreuzt", f"Hilfslinie von {_bez_mass(m)} kreuzt Maßlinie von {_bez_mass(n)}")
+            if k > i and hl[i] and hl[k] and zuege_kreuzen(hl[i], hl[k]):
+                befund("hilfslinie_kreuzt", f"Hilfslinie von {_bez_mass(m)} kreuzt Hilfslinie von {_bez_mass(n)}")
+
+    # Hinweislinie kreuzt Maß-, Hilfs- oder andere Hinweislinie, läuft durch eine Pfeilspitze (Z-LES-2)
+    for j, a in enumerate(angaben):
+        if not hw[j]:
+            continue
+        for i, m in enumerate(masse):
+            teile = [t for t, ja in (("Pfeilspitze", _durch_pfeil(a, m)),
+                                     ("Maßlinie", bool(ml[i]) and zuege_kreuzen(hw[j], ml[i])),
+                                     ("Hilfslinie", bool(hl[i]) and zuege_kreuzen(hw[j], hl[i]))) if ja]
+            if teile:
+                befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt {_bez_mass(m)}: "
+                                              f"{', '.join(teile)}")
+        for k in range(j + 1, len(angaben)):
+            if hw[k] and zuege_kreuzen(hw[j], hw[k]):
+                befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt Hinweislinie von "
+                                              f"{_bez_angabe(angaben[k])}")
+
+    # Linie auf der Schnittlinie (kollinear > KOLLINEAR_MIN_MM, Z-LES-2) bzw. quer zu ihr (Z-LES-1); Deckung gewinnt
+    linien = [(f"Linie von {_bez_mass(m)}", ml[i] + hl[i]) for i, m in enumerate(masse)] + \
+             [(f"Hinweislinie von {_bez_angabe(a)}", hw[j]) for j, a in enumerate(angaben)]
+    for v in ist.ansichten:
+        schnitt = _zug(v.schnittlinie) if v.art == "schnitt" and v.schnittlinie else []
+        for bez, strecken in linien if schnitt else ():
+            deckung = max((max(deckungsgleich(p, s), deckungsgleich(s, p)) for p in schnitt for s in strecken),
+                          default=0.0)
+            if deckung > KOLLINEAR_MIN_MM:
+                befund("linie_auf_schnittlinie", f"{bez} liegt {zahl(round(deckung, 1))} mm auf der Schnittlinie "
+                                                 f"{_bez_ansicht(v)}")
+            elif strecken and zuege_kreuzen(strecken, schnitt):
+                befund("kreuzt_schnittlinie", f"{bez} quert die Schnittlinie {_bez_ansicht(v)}")
+
+    # Hilfslinie durch den Körper, obwohl die Gegenseite weniger Kanten kreuzte (Z-LES-2)
+    ansichten = {v.name: v for v in ist.ansichten}
+    for i, m in enumerate(masse):
+        v = ansichten.get(m.ansicht)
+        if not hl[i] or v is None or not v.kanten:
+            continue
+        box = (min(p[0] for k in v.kanten for p in k), min(p[1] for k in v.kanten for p in k),
+               max(p[0] for k in v.kanten for p in k), max(p[1] for k in v.kanten for p in k))
+        hier = sum(kreuzungen_mit(s, v.kanten) for s in hl[i])
+        gegen = sum(kreuzungen_mit(_gegenseite(s, box), v.kanten) for s in hl[i])
+        if hier > gegen:
+            befund("hilfslinie_durch_koerper", f"Hilfslinien von {_bez_mass(m)} kreuzen {hier} Körperkanten, auf der "
+                                               f"Gegenseite {gegen}")
+
+    # Ansichts- oder Schnittbeschriftung überdeckt bzw. wird überdeckt (Z-LES-2): Kästen echt überlappend, Linien im
+    # Inneren (um die Toleranz verkleinert: eine Linie am Rand berührt nur)
+    lagen = _beschriftungen(ist, pdf_texte)
+    beschriftet = [v for v in ist.ansichten if v.name in lagen]
+    for n, v in enumerate(beschriftet):
+        r = lagen[v.name]
+        innen = (r[0] + TOL_MM, r[1] + TOL_MM, r[2] - TOL_MM, r[3] - TOL_MM)
+        andere: list[tuple[str, bool]] = [(f"Beschriftung {_bez_ansicht(w)}", rechtecke_ueberlappen(r, lagen[w.name]))
+                                          for w in beschriftet[n + 1:]]
+        for i, m in enumerate(masse):
+            andere += [(f"Maßzahl von {_bez_mass(m)}", m.zahl is not None and rechtecke_ueberlappen(r, m.zahl)),
+                       (f"Maß- oder Hilfslinie von {_bez_mass(m)}",
+                        any(rechteck_trifft(innen, s) for s in ml[i] + hl[i]))]
+        for j, a in enumerate(angaben):
+            andere += [(f"Angabe {_bez_angabe(a)}", a.rechteck is not None and rechtecke_ueberlappen(r, a.rechteck)),
+                       (f"Hinweislinie von {_bez_angabe(a)}", any(rechteck_trifft(innen, s) for s in hw[j]))]
+        for w in ist.ansichten:
+            andere += [(f"Kanten der Ansicht {w.name}", any(rechteck_trifft(innen, s) for s in w.kanten or ())),
+                       (f"Schnittlinie {_bez_ansicht(w)}",
+                        w.art == "schnitt" and any(rechteck_trifft(innen, s) for s in _zug(w.schnittlinie or ())))]
+        for bez, trifft in andere:
+            if trifft:
+                befund("beschriftung_ueberdeckt", f"Beschriftung {_bez_ansicht(v)} und {bez} überdecken sich")
+
+    # außerhalb: Maßzahl oder Angabe ragt aus dem Zeichenfeld (`blatt.zeichenfeld`) oder liegt im Schriftfeld, Logo
+    # oder Band der Sammelangaben (wie `zeichnen`); Angaben ohne Hinweislinie (Sammelangaben, Rauheitsfeld) stehen
+    # dort, sie prüft nur das Zeichenfeld
+    if ist.format_ in FORMATE:
+        feld = zeichenfeld(ist.format_)
+        sperren = belegt(ist.format_, satz) + ([band] if band else [])
+
+        def raus(r: Rechteck, mit_sperren: bool) -> bool:
+            return (r[0] < feld[0] - TOL_MM or r[1] < feld[1] - TOL_MM or r[2] > feld[2] + TOL_MM
+                    or r[3] > feld[3] + TOL_MM or (mit_sperren and any(rechtecke_ueberlappen(r, s) for s in sperren)))
+
+        for m in masse:
+            if m.zahl is not None and raus(m.zahl, True):
+                befund("ausserhalb", f"Maßzahl von {_bez_mass(m)} außerhalb des Zeichenfelds oder im Schriftfeld")
+        for j, a in enumerate(angaben):
+            if a.rechteck is not None and raus(a.rechteck, bool(hw[j]) or a.art in ("form_lage", "bezug")):
+                befund("ausserhalb", f"Angabe {_bez_angabe(a)} außerhalb des Zeichenfelds oder im Schriftfeld")
+
+    luecken = _datenluecken(ist, lagen)
+    gruende = {}
+    for art, daten in _GEO_DATEN.items():
+        fehlt = [luecken[d] for d in daten if d in luecken]
+        if fehlt:
+            gruende[art] = f"{art} nicht geprüft – nicht gelesen: {'; '.join(fehlt)}"
+    return befunde, gruende
+
+
+def lesbarkeit_geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechteck]] | None,
+                         satz: fs.Formatsatz = fs.SW_STANDARD, band: Rechteck | None = None
+                         ) -> tuple[list[dict], list[str]]:
+    """Lesbarkeit aus der Rückleser-Geometrie (Blatt-mm): Befunde `{regel, merkmal, text}` (Merkmal = Befundart, Text
+    nennt Maß bzw. Angabe und Ansicht) und je Teilprüfung, der Rückleserdaten fehlen, ein Grund („<Befundart> nicht
+    geprüft – nicht gelesen: …“; mit fehlenden Daten läuft sie über das Vorhandene, Befunde zählen). Befundarten:
+    `masslinie_kreuzt_masslinie`, `hinweislinie_kreuzt`, `linie_auf_schnittlinie`, `hilfslinie_durch_koerper`,
+    `beschriftung_ueberdeckt`, `ausserhalb` (Regel über `les_regel`), `hilfslinie_kreuzt`, `kreuzt_schnittlinie` (immer
+    Z-LES-1). Die Gründe nennen auch `hilfslinie_in_fremder_ansicht` und `hilfslinie_durch_schraffur`, deren Befunde
+    eigene Funktionen liefern. `pdf_texte`: Rückfall für die Lage der Beschriftung; `band`: Band der Sammelangaben
+    (Sperrfläche für `ausserhalb` wie in `zeichnen`)."""
+    befunde, gruende = _geometrie(ist, regeln, pdf_texte, satz, band)
+    return befunde, list(gruende.values())
+
+
+def ausserhalb_gerechnet(ist: Ist) -> bool:
+    """Rechnet `lesbarkeit_geometrie` `ausserhalb` selbst (Format bekannt, Zahl jedes Maßes und Kasten jeder Angabe
+    gelesen)? Dann ist die Meldung `LESBARKEIT: ausserhalb` von `swki zeichnen` nur Bericht (Design §5.1)."""
+    return (
+        ist.format_ in FORMATE and all(m.zahl is not None for m in ist.masse)
+        and all(a.rechteck is not None for a in ist.angaben))
+
+
 def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
-                      satz: fs.Formatsatz = fs.SW_STANDARD, ist: Ist | None = None) -> dict:
-    """Z-LES-1 (Hinweis) und Z-LES-2 (hart, Berichtsmodus siehe `les_regel`): Befunde der PDF-Prüfung stehen in
-    `maengel`. Ohne PDF, mit unbekanntem Format oder ohne pymupdf ist die Lesbarkeit nicht geprüft (`ok` None, mit
-    Grund). `rahmen_texte` (Task 4b): Texte der Toleranzrahmen; ihre Zeilen im PDF gehen als gelegte Rahmen an
-    `pruefe_pdf` (`rahmen=`), sonst gälte jede Zelltrennlinie als Linie durch den Text. Mit `ist`: auch Hilfslinien in
-    einer fremden Ansicht (unabhängig vom PDF, aus dem Rückleser). Im Berichtsmodus ist der Stand von Z-LES-2 immer None
-    (nicht gelaufen), `ok` bleibt wie vor Z-LES-2."""
+                      satz: fs.Formatsatz = fs.SW_STANDARD, ist: Ist | None = None, band: Rechteck | None = None) -> dict:
+    """Z-LES-1 (Hinweis) und Z-LES-2 (hart, Berichtsmodus siehe `les_regel`): Befunde der PDF-Prüfung und der
+    Rückleser-Geometrie (`lesbarkeit_geometrie`, Hilfslinien in fremder Ansicht und durch die Schraffur) stehen in
+    `maengel`. Ohne PDF, mit unbekanntem Format oder ohne pymupdf ist die PDF-Prüfung nicht gelaufen (`unpruefbar`, mit
+    Grund); die Geometrie läuft trotzdem. `rahmen_texte` (Task 4b): Texte der Toleranzrahmen; ihre Zeilen im PDF gehen
+    als gelegte Rahmen an `pruefe_pdf` (`rahmen=`), sonst gälte jede Zelltrennlinie als Linie durch den Text.
+
+    Stand: Z-LES-2 ist nur True, wenn alle Teilprüfungen liefen (PDF und jede Z-LES-2-Befundart der Geometrie); fehlen
+    Rückleserdaten (oder `ist`), ist sie nicht gelaufen, der Grund steht im `hinweis`. Im Berichtsmodus ist der Stand von
+    Z-LES-2 immer None und `ok` bleibt wie vor Z-LES-2 (fehlende Geometrie ändert es nicht)."""
     ids = ("Z-LES-1", "Z-LES-2")
-    fremd = hilfslinien_in_fremder_ansicht(ist, regeln) + hilfslinien_durch_schraffur(ist, regeln) \
-        if ist is not None else []
-
-    def ergebnis(maengel: list[dict], unpruefbar: str | None = None, lief_nicht: bool = False) -> dict:
-        nicht = ("Z-LES-2",) if (lief_nicht or not Z_LES_2_SCHARF) else ()
-        d = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=unpruefbar, nicht_gelaufen=nicht)
-        if not Z_LES_2_SCHARF and not lief_nicht:   # Berichtsmodus: `ok` wie bisher
-            d["ok"] = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=unpruefbar)["ok"]
-        return d
-
+    braucht_texte = ist is not None and any(_norm(v.beschriftung) and v.beschriftung_lage is None
+                                            for v in ist.ansichten)
+    pdf_grund, pdf_texte, befunde = None, None, []
     if pdf is None:
-        return ergebnis(fremd, "kein PDF: Lesbarkeit nicht geprüft", True)
-    if format_ not in FORMATE:
-        return ergebnis(fremd, f"Format {format_} unbekannt: Lesbarkeit nicht geprüft", True)
-    try:
-        rahmen = tuple((t, r) for t, r in texte(pdf) if t in set(rahmen_texte)) if rahmen_texte else ()
-        befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen)
-    except ImportError:
-        return ergebnis(fremd, "pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft", True)
-    maengel = list(fremd)
+        pdf_grund = "kein PDF: Lesbarkeit nicht geprüft"
+    elif format_ not in FORMATE:
+        pdf_grund = f"Format {format_} unbekannt: Lesbarkeit nicht geprüft"
+    else:
+        try:
+            alle = texte(pdf) if (rahmen_texte or braucht_texte) else None
+            rahmen = tuple((t, r) for t, r in alle if t in set(rahmen_texte)) if rahmen_texte else ()
+            befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen)
+            pdf_texte = alle
+        except ImportError:
+            pdf_grund = "pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft"
+    if ist is None:
+        geo, gruende = [], {"rueckleser": "Rückleser-Geometrie fehlt (kein Ist): Kreuzungen, Schnittlinie, Körper, "
+                                          "Beschriftung, außerhalb nicht geprüft"}
+    else:
+        geo, gruende = _geometrie(ist, regeln, pdf_texte, satz, band)
+    maengel = (hilfslinien_in_fremder_ansicht(ist, regeln) + hilfslinien_durch_schraffur(ist, regeln)
+               if ist is not None else []) + geo
     for b in befunde:
         text = f"{b.art}: {b.text}" + (f" mit {b.anderes}" if b.anderes else "")
         regel_id = les_regel() if b.art in _LES_2_ARTEN else "Z-LES-1"
         maengel.append(_mangel(regeln, regel_id, b.art, f"{text} (bei {b.rechteck_mm[0]:.0f}/{b.rechteck_mm[1]:.0f} mm)"))
-    return ergebnis(maengel)
+    les_2_fehlt = pdf_grund is not None or any(art not in _GEO_LES_1 for art in gruende)
+    hinweis = "; ".join(gruende.values()) or None
+    nicht = ("Z-LES-2",) if (les_2_fehlt or not Z_LES_2_SCHARF) else ()
+    d = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=pdf_grund, hinweis=hinweis, nicht_gelaufen=nicht)
+    if not Z_LES_2_SCHARF:   # Berichtsmodus: `ok` wie bisher (ohne den Stand von Z-LES-2)
+        d["ok"] = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=pdf_grund)["ok"]
+    return d
 
 
 # --- Soll-Lücken und Gesamturteil -----------------------------------------------------------------------------------------
@@ -1139,11 +1430,12 @@ def meldungscode(meldung: str) -> str | None:
     return t.group(1) if t else None
 
 
-def soll_luecken(meldungen: list[str]) -> list[dict]:
+def soll_luecken(meldungen: list[str], selbst_gerechnet: tuple[str, ...] = ()) -> list[dict]:
     """Meldungen (Maßplan `massplan_meldungen`, Übergabe von `swki zeichnen`, Rückleser) nach `MELDUNG_REGEL` als
     Mängel `{pruefung, regel, merkmal, text}`; gleicher Text zählt einmal. Codes aus `NUR_BERICHT` bleiben Meldungen.
     Ein unbekannter Code (oder eine Meldung ohne Code) ist ein Mangel Z-VOLL-1 „unbekannte Zeichnungsmeldung“ – nie
-    still (Plan Task 4b, Nachtrag 2)."""
+    still (Plan Task 4b, Nachtrag 2). `selbst_gerechnet`: weitere Befundarten hinter `LESBARKEIT:`, die die Prüfung
+    an diesem Blatt selbst erhebt (`ausserhalb`, wenn `ausserhalb_gerechnet`): nur Bericht."""
     aus, gesehen = [], set()
     for meldung in meldungen:
         if meldung in gesehen:
@@ -1155,7 +1447,7 @@ def soll_luecken(meldungen: list[str]) -> list[dict]:
         rest = meldung.partition(": ")[2]
         if code == "LESBARKEIT":   # nach der Befundart hinter dem Code (Design 2026-12-05 §5.1)
             art = rest.split(" ", 1)[0]
-            if art in _LES_SELBST_GEPRUEFT:
+            if art in _LES_SELBST_GEPRUEFT or art in selbst_gerechnet:
                 continue
             if art == "ausserhalb":
                 aus.append({"pruefung": "lesbarkeit", "regel": les_regel(), "merkmal": art, "text": meldung})
@@ -1247,6 +1539,16 @@ def _nachtragen(p: dict, regeln: list[Regel], neu: list[dict]) -> None:
                 p["stand"][m["regel"]] = None
 
 
+def _sperrband(format_: str, spec: dict, satz: fs.Formatsatz) -> Rechteck | None:
+    """Band der Sammelangaben bzw. der Hinweisnotiz (Formatsatz mit Feldern) wie in `zeichnen`: Sperrfläche für Maßzahlen
+    und angehängte Angaben (`ausserhalb`)."""
+    if format_ not in FORMATE:
+        return None
+    if satz.sammel_in_feldern:
+        return hinweisband(format_, satz, hinweis_zeilen(hinweise_als_notiz(spec), satz))
+    return sammelband_der_spec(format_, spec)
+
+
 def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list[Regel], pdf: Path | None = None,
             meldungen=(), meldungen_soll=(), formatsatz: str | None = None, auftrag: str = "") -> dict:
     """Alle neun Prüfungen und das Gesamturteil. `bestanden`: keine harte Prüfung mit `ok is False`; Hinweise und
@@ -1272,10 +1574,11 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
         pruefe_toleranzen(ohne_sammel, plan, regeln, anzahl), pruefe_sammelangaben(ist, spec, regeln, satz, pdf_texte),
         pruefe_schriftfeld(ist, standard, regeln, pdf_texte, satz, spec, auftrag),
         pruefe_ansichten(ist, regeln, pdf_texte),
-        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz, ist), pruefe_gewinde(ist, plan, regeln, spec),
+        pruefe_lesbarkeit(pdf, ist.format_, regeln, rahmen_texte(ist), satz, ist, _sperrband(ist.format_, spec, satz)),
+        pruefe_gewinde(ist, plan, regeln, spec),
         pruefe_drehteil(ist, plan, regeln))}
     alle = list(dict.fromkeys(list(meldungen_soll) + list(meldungen) + list(ist.meldungen)))
-    for luecke in soll_luecken(alle):
+    for luecke in soll_luecken(alle, ("ausserhalb",) if ausserhalb_gerechnet(ist) else ()):
         _nachtragen(pruefungen[luecke["pruefung"]], regeln, [{k: luecke[k] for k in ("regel", "merkmal", "text")}])
     return {"bestanden": all(p["ok"] is not False for p in pruefungen.values()),
             "nicht_geprueft": [p["id"] for p in pruefungen.values() if p["ok"] is None],

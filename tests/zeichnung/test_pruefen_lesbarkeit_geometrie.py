@@ -1,0 +1,359 @@
+"""Lesbarkeit aus der Rückleser-Geometrie (Plan 2026-12-05 Task 7, Design §5.1/§5.4): Kreuzungen, Schnittlinie, Körper,
+Beschriftung, außerhalb. Die Geometrie ist den Befunden der Zeichnungsprüfer vom 04./05.12.2026 nachgebaut (Kamerahalter,
+Seitenansicht; Blatt-mm, A3 quer, Zeichenfeld 20…410 × 10…287)."""
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+import yaml
+
+from swki.zeichnung import pruefen
+from swki.zeichnung.ist import Ist, IstAngabe, IstAnsicht, IstMass
+from swki.zeichnung.pruefen import lesbarkeit_geometrie, pruefe_lesbarkeit, soll_luecken
+from swki.zeichnung.regeln import lade_regeln
+from tests.zeichnung.ist_bau import ist_toleranz
+
+REGELN = lade_regeln()
+SEITE = "Seitenansicht"
+# Körper der Seitenansicht: Rechteck 100…160 × 100…140
+KOERPER = (((100, 100), (160, 100)), ((160, 100), (160, 140)), ((160, 140), (100, 140)), ((100, 140), (100, 100)))
+
+
+def _box(kanten):
+    xs = [p[0] for k in kanten for p in k]
+    ys = [p[1] for k in kanten for p in k]
+    return (min(xs), min(ys), max(xs), max(ys)) if kanten else None
+
+
+def mass(name, wert, masslinie, hilfslinien=(), zahl=None, pfeile=None, art="laenge", ansicht=SEITE):
+    """Maß mit gelesener Geometrie; Zahlkasten ohne Angabe 1 mm über der Mitte der ersten Maßlinie."""
+    if zahl is None:
+        (ax, ay), (bx, by) = masslinie[0]
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        zahl = (mx - 3, my + 1, mx + 3, my + 4) if abs(by - ay) < abs(bx - ax) else (mx - 4, my - 3, mx - 1, my + 3)
+    return IstMass(name, ansicht, art, wert, "", "", False, ist_toleranz(None), "h" if art == "laenge" else None, None,
+                   False, hilfslinien=tuple(hilfslinien) if art == "laenge" else None, zahl=zahl,
+                   masslinie=tuple(masslinie), pfeile=pfeile)
+
+
+def ansicht(name=SEITE, kanten=KOERPER, art="ansicht", beschriftung=None, schnittlinie=None, lage=None):
+    return IstAnsicht(name, None, art, "1:1", beschriftung, koerper=_box(kanten), kanten=tuple(kanten),
+                      schnittlinie=schnittlinie, beschriftung_lage=lage)
+
+
+def angabe(text, hinweislinien=(), rechteck=(60, 124, 84, 128), art="hinweis", ansicht=SEITE):
+    return IstAngabe(art, ansicht, text, None, None, (), hinweislinien=tuple(hinweislinien), rechteck=rechteck)
+
+
+def ist(masse=(), angaben=(), ansichten=None, meldungen=()):
+    return Ist("A3quer", "1:1", tuple(ansichten or (ansicht(),)), tuple(masse), tuple(angaben), meldungen=meldungen)
+
+
+# Maß 38,50 über der Seitenansicht: Hilfslinien 1 mm über dem Körper bis 2 mm über die Maßlinie
+M38 = mass("38,50", 38.5, [((100, 150), (138.5, 150))],
+           [((100, 141), (100, 152)), ((138.5, 141), (138.5, 152))], pfeile=((100, 150), (138.5, 150)))
+# Maß 16,35 rechts neben der Seitenansicht (senkrecht)
+M16 = mass("16,35", 16.35, [((170, 100), (170, 116.35))],
+           [((161, 100), (172, 100)), ((161, 116.35), (172, 116.35))], pfeile=((170, 100), (170, 116.35)))
+# Bohrungsangabe mit Hinweislinie von der Bohrung nach links aus der Ansicht
+BOHRUNG = angabe("3 × Ø3,4", [((120, 120), (85, 125), (84, 125))])
+
+
+def _arten(befunde):
+    return sorted(b["merkmal"] for b in befunde)
+
+
+@pytest.fixture
+def scharf(monkeypatch):
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", True)
+
+
+@pytest.fixture
+def pdf(monkeypatch, tmp_path):
+    monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw: [])
+    p = tmp_path / "z.pdf"
+    p.write_bytes(b"%PDF")
+    return p
+
+
+# --- je Befundart -------------------------------------------------------------------------------------------------
+
+def test_sauber_kein_befund_alle_teilpruefungen_gelaufen():
+    schnitt = ansicht("Schnitt A-A", [((250, 100), (300, 100)), ((300, 100), (300, 140)), ((300, 140), (250, 140)),
+                                      ((250, 140), (250, 100))], "schnitt", "A-A", ((130, 95), (130, 145)),
+                      (260, 90, 290, 95))
+    befunde, gruende = lesbarkeit_geometrie(ist([M38, M16], [BOHRUNG], [ansicht(), schnitt]), REGELN, None)
+    assert befunde == [] and gruende == []
+
+
+def test_hinweislinie_durch_pfeil_16_35():
+    """Prüfer 05.12. (Kamerahalter, Seitenansicht): die Hinweislinie von „3 × Ø3,4“ lief durch die Pfeilspitze der
+    16,35 und kreuzte die Hilfslinie der 38,50."""
+    m16 = mass("16,35", 16.35, [((132.5, 118.65), (132.5, 135))],
+               [((125, 118.65), (134.5, 118.65)), ((125, 135), (134.5, 135))], pfeile=((132.5, 118.65), (132.5, 135)))
+    bohrung = angabe("3 × Ø3,4", [((120, 120), (145, 150), (150, 150))], rechteck=(150, 149, 170, 153))
+    befunde, _ = lesbarkeit_geometrie(ist([M38, m16], [bohrung]), REGELN, None)
+    hk = [b for b in befunde if b["merkmal"] == "hinweislinie_kreuzt"]
+    assert len(hk) == 2 and all(b["regel"] == pruefen.les_regel() for b in hk)
+    zu16 = next(b["text"] for b in hk if "16,35" in b["text"])
+    zu38 = next(b["text"] for b in hk if "38,50" in b["text"])
+    assert "3 × Ø3,4" in zu16 and "Pfeilspitze" in zu16 and SEITE in zu16
+    assert "Hilfslinie" in zu38 and "Pfeilspitze" not in zu38
+
+
+def test_hinweislinie_durch_pfeilspitze_allein():
+    """Nur die Pfeilspitze (Maßlinie endet dort, keine Hilfslinie): `kreuzen` sieht einen Stoß, der Pfeil zählt."""
+    d = mass("Ø10", 10, [((122.5, 135), (132.5, 135))], art="durchmesser", pfeile=((132.5, 135),))
+    bohrung = angabe("3 × Ø3,4", [((120, 120), (145, 150), (150, 150))], rechteck=(150, 149, 170, 153))
+    befunde, _ = lesbarkeit_geometrie(ist([d], [bohrung]), REGELN, None)
+    assert _arten(befunde) == ["hinweislinie_kreuzt"] and "Pfeilspitze" in befunde[0]["text"]
+    ohne_pfeile = mass("Ø10", 10, [((122.5, 135), (132.5, 135))], art="durchmesser")   # Rückfall: Enden der Maßlinie
+    befunde, _ = lesbarkeit_geometrie(ist([ohne_pfeile], [bohrung]), REGELN, None)
+    assert _arten(befunde) == ["hinweislinie_kreuzt"]
+
+
+def test_hinweislinien_kreuzen_sich():
+    a = angabe("A", [((110, 110), (90, 130))], rechteck=(70, 129, 89, 133))
+    b = angabe("B", [((110, 130), (90, 110))], rechteck=(70, 106, 89, 110))
+    befunde, _ = lesbarkeit_geometrie(ist([], [a, b]), REGELN, None)
+    assert _arten(befunde) == ["hinweislinie_kreuzt"] and "„A“" in befunde[0]["text"] and "„B“" in befunde[0]["text"]
+
+
+def _koerper_stufe(unten=()):
+    """Seitenansicht mit einer Absatzkante bei y = 130; `unten`: weitere Kanten unter dem Körper."""
+    return ansicht(kanten=KOERPER + (((100, 130), (160, 130)),) + tuple(unten))
+
+
+def _vom_langloch(name, wert, x0):
+    """Maß über dem Körper, Hilfslinien vom Langloch an der Unterkante (y = 100) nach oben bis über die Maßlinie."""
+    x1 = x0 + wert
+    return mass(name, wert, [((x0, 150), (x1, 150))], [((x0, 100), (x0, 152)), ((x1, 100), (x1, 152))])
+
+
+def test_hilfslinien_durch_koerper_5_50_17_00():
+    """Prüfer 05.12.: Hilfslinien der 5,50 und 17,00 liefen vom Langloch nach oben durch zwei Körperkanten; auf der
+    Gegenseite kreuzten sie keine."""
+    masse = [_vom_langloch("5,50", 5.5, 110), _vom_langloch("17,00", 17.0, 120)]
+    befunde, _ = lesbarkeit_geometrie(ist(masse, ansichten=[_koerper_stufe()]), REGELN, None)
+    assert _arten(befunde) == ["hilfslinie_durch_koerper"] * 2
+    assert all(b["regel"] == pruefen.les_regel() for b in befunde)
+    assert any("5,50" in b["text"] and SEITE in b["text"] for b in befunde)
+    # gleiche Lage, aber auch unten zwei Kanten: unvermeidbar, kein Befund
+    unten = (((100, 95), (160, 95)), ((100, 90), (160, 90)))
+    befunde, _ = lesbarkeit_geometrie(ist(masse, ansichten=[_koerper_stufe(unten)]), REGELN, None)
+    assert befunde == []
+
+
+def test_masslinie_kreuzt_hilfslinie_10_50(scharf):
+    """Prüfer 05.12.: die Maßlinie der 10,50 schnitt die Hilfslinie der 38,50 – Z-LES-1 (oft unvermeidbar), auch
+    scharf."""
+    m10 = mass("10,50", 10.5, [((130, 145), (140.5, 145))], [((130, 141), (130, 147)), ((140.5, 141), (140.5, 147))],
+               zahl=(118, 145.5, 126, 148))
+    befunde, _ = lesbarkeit_geometrie(ist([M38, m10]), REGELN, None)
+    assert _arten(befunde) == ["hilfslinie_kreuzt"] and befunde[0]["regel"] == "Z-LES-1"
+    assert "38,50" in befunde[0]["text"] and "10,50" in befunde[0]["text"]
+
+
+def _mit_schnitt(schnittlinie):
+    schnitt = ansicht("Schnitt A-A", [((250, 100), (300, 100)), ((300, 100), (300, 140))], "schnitt", "A-A",
+                      schnittlinie, (260, 90, 290, 95))
+    return [ansicht(), schnitt]
+
+
+M30 = mass("30,00", 30.0, [((110, 150), (140, 150))], [((110, 105), (110, 152)), ((140, 105), (140, 152))])
+
+
+def test_hilfslinie_30_kreuzt_schnittkennzeichnung(scharf):
+    """Prüfer 04.12.: die Hilfslinie der 30,00 querte die Schnittlinie A (Z-LES-1); läge sie auf ihr, Z-LES-2."""
+    befunde, _ = lesbarkeit_geometrie(ist([M30], ansichten=_mit_schnitt(((95, 120), (165, 120)))), REGELN, None)
+    assert _arten(befunde) == ["kreuzt_schnittlinie"] and befunde[0]["regel"] == "Z-LES-1"
+    assert "30,00" in befunde[0]["text"] and "A-A" in befunde[0]["text"]
+    # 3 mm der Hilfslinie (x = 110, y 105…108) liegen auf der Schnittlinie
+    befunde, _ = lesbarkeit_geometrie(ist([M30], ansichten=_mit_schnitt(((90, 108), (110, 108), (110, 95)))),
+                                      REGELN, None)
+    assert _arten(befunde) == ["linie_auf_schnittlinie"] and befunde[0]["regel"] == "Z-LES-2"
+
+
+def test_beschriftung_schnitt_a_a_ueberdeckt():
+    """Prüfer 05.12.: „SCHNITT A-A“ überdeckte eine Maßzahl."""
+    m = mass("12,00", 12.0, [((130, 70), (142, 70))], [((130, 60), (130, 72)), ((142, 60), (142, 72))],
+             zahl=(140, 82, 148, 86))
+    ansichten = [ansicht(), ansicht("Schnitt A-A", KOERPER, "schnitt", "A-A", ((95, 120), (99, 120)),
+                                    (120, 80, 145, 85))]
+    befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN, None)
+    assert _arten(befunde) == ["beschriftung_ueberdeckt"] and "12,00" in befunde[0]["text"]
+    assert "A-A" in befunde[0]["text"] and gruende == []
+
+
+def test_beschriftung_lage_aus_pdf():
+    """Rückfall (§5.4): Rechteck der Beschriftung aus dem PDF über ihren Text; ohne PDF-Treffer entfällt die
+    Teilprüfung mit Grund."""
+    m = mass("12,00", 12.0, [((130, 70), (142, 70))], [((130, 60), (130, 72)), ((142, 60), (142, 72))],
+             zahl=(140, 82, 148, 86))
+    ansichten = [ansicht(), ansicht("Schnitt A-A", KOERPER, "schnitt", "A-A", ((95, 120), (99, 120)))]
+    befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN,
+                                            [("SCHNITT A-A", (120, 80, 145, 85)), ("12,00", (140, 82, 148, 86))])
+    assert _arten(befunde) == ["beschriftung_ueberdeckt"] and gruende == []
+    befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=ansichten), REGELN, None)
+    assert befunde == [] and len(gruende) == 1 and gruende[0].startswith("beschriftung_ueberdeckt")
+
+
+def test_masslinien_kreuzen(scharf):
+    x = mass("40,00", 40.0, [((100, 150), (140, 150))], [((100, 141), (100, 152)), ((140, 141), (140, 152))])
+    y = mass("10,00", 10.0, [((120, 145), (120, 155))], [((110, 145), (122, 145)), ((110, 155), (122, 155))],
+             zahl=(122, 147, 126, 153))
+    befunde, _ = lesbarkeit_geometrie(ist([x, y]), REGELN, None)
+    assert _arten(befunde) == ["masslinie_kreuzt_masslinie"] and befunde[0]["regel"] == "Z-LES-2"
+    assert "40,00" in befunde[0]["text"] and "10,00" in befunde[0]["text"]
+
+
+def test_ausserhalb_aus_zahl():
+    """Zahlkasten außerhalb des Zeichenfelds (`blatt.zeichenfeld`) oder im Schriftfeld; Angabe außerhalb."""
+    m = mass("12,00", 12.0, [((395, 150), (407, 150))], [((395, 141), (395, 152)), ((407, 141), (407, 152))],
+             zahl=(405, 151, 415, 155))
+    befunde, gruende = lesbarkeit_geometrie(ist([m], ansichten=[ansicht()]), REGELN, None)
+    assert _arten(befunde) == ["ausserhalb"] and "12,00" in befunde[0]["text"] and gruende == []
+    im_schriftfeld = mass("13,00", 13.0, [((395, 20), (408, 20))], zahl=(398, 20, 404, 24))
+    assert _arten(lesbarkeit_geometrie(ist([im_schriftfeld]), REGELN, None)[0]) == ["ausserhalb"]
+    draussen = angabe("Rz 6,3", [((120, 120), (100, 5))], rechteck=(90, 2, 110, 6))
+    assert _arten(lesbarkeit_geometrie(ist([], [draussen]), REGELN, None)[0]) == ["ausserhalb"]
+
+
+# --- Berührung ist keine Kreuzung (Review Focus 3) -----------------------------------------------------------------
+
+def test_beruehrung_kein_befund():
+    """Zwei Maße teilen eine Hilfslinie (Kettenmaß), eine Hilfslinie endet an einer fremden Maßlinie, eine Hinweislinie
+    endet an einer Kante: kein Befund."""
+    kette = mass("11,50", 11.5, [((138.5, 150), (150, 150))], [((138.5, 141), (138.5, 152)), ((150, 141), (150, 152))],
+                 zahl=(141, 151, 147, 154))
+    v = mass("40,00", 40.0, [((170, 100), (170, 140))], [((161, 100), (172, 100)), ((161, 140), (172, 140))])
+    w = mass("10,00", 10.0, [((168, 120), (168, 130))], [((161, 120), (170, 120)), ((161, 130), (170, 130))],
+             zahl=(163, 122, 167, 128))
+    an_kante = angabe("R2", [((80, 160), (100, 130))], rechteck=(60, 159, 79, 163))
+    befunde, gruende = lesbarkeit_geometrie(ist([M38, kette, v, w], [an_kante]), REGELN, None)
+    assert befunde == [] and gruende == []
+
+
+# --- fehlende Rückleserdaten (Review Focus 4) ----------------------------------------------------------------------
+
+def test_ohne_schnittlinie_nur_schnittpruefungen_entfallen():
+    x = mass("40,00", 40.0, [((100, 150), (140, 150))], [((100, 141), (100, 152)), ((140, 141), (140, 152))])
+    y = mass("10,00", 10.0, [((120, 145), (120, 155))], [((110, 145), (122, 145)), ((110, 155), (122, 155))],
+             zahl=(122, 147, 126, 153))
+    befunde, gruende = lesbarkeit_geometrie(ist([x, y], ansichten=_mit_schnitt(None)), REGELN, None)
+    assert _arten(befunde) == ["masslinie_kreuzt_masslinie"]          # die übrigen laufen
+    # nur, was die Schnittlinie braucht (auch die Beschriftung prüft gegen sie)
+    assert sorted(g.split(" ", 1)[0] for g in gruende) == ["beschriftung_ueberdeckt", "kreuzt_schnittlinie",
+                                                           "linie_auf_schnittlinie"]
+    assert all("Schnittlinie" in g and "Schnitt A-A" in g for g in gruende)
+
+
+def test_ohne_schnittansicht_keine_schnittlinie_noetig():
+    befunde, gruende = lesbarkeit_geometrie(ist([M38], ansichten=[ansicht(schnittlinie=None)]), REGELN, None)
+    assert befunde == [] and gruende == []
+
+
+def test_alter_bericht_ohne_geometrie_alle_teilpruefungen_mit_grund():
+    alt = Ist("A3quer", "1:1", (IstAnsicht(SEITE, None, "ansicht", "1:1", None),),
+              (IstMass("D1", SEITE, "laenge", 10.0, "", "", False, ist_toleranz(None), "h", None, False),),
+              (IstAngabe("hinweis", SEITE, "3 × Ø3,4", None, None, ()),))
+    befunde, gruende = lesbarkeit_geometrie(alt, REGELN, None)
+    arten = {g.split(" ", 1)[0] for g in gruende}
+    assert befunde == [] and arten >= {"masslinie_kreuzt_masslinie", "hinweislinie_kreuzt", "hilfslinie_durch_koerper",
+                                       "ausserhalb", "hilfslinie_kreuzt", "hilfslinie_in_fremder_ansicht"}
+
+
+def test_schraffur_ungelesen_ist_grund():
+    befunde, gruende = lesbarkeit_geometrie(ist([M38], meldungen=("SCHRAFFUR_UNGELESEN: Schnitt A-A – Fläche",)),
+                                            REGELN, None)
+    assert [g.split(" ", 1)[0] for g in gruende] == ["hilfslinie_durch_schraffur"]
+
+
+# --- Stand in pruefe_lesbarkeit -------------------------------------------------------------------------------------
+
+def _kreuzende():
+    x = mass("40,00", 40.0, [((100, 150), (140, 150))], [((100, 141), (100, 152)), ((140, 141), (140, 152))])
+    y = mass("10,00", 10.0, [((120, 145), (120, 155))], [((110, 145), (122, 145)), ((110, 155), (122, 155))],
+             zahl=(122, 147, 126, 153))
+    return ist([x, y])
+
+
+def test_ohne_pdf_geometrie_befunde_trotzdem():
+    """Review Focus 2: ohne PDF ist Z-LES-2 nicht gelaufen, die Geometrie-Befunde stehen trotzdem im Bericht."""
+    p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_kreuzende())
+    assert p["stand"]["Z-LES-2"] is None and p["ok"] is None
+    assert [m["merkmal"] for m in p["maengel"]] == ["masslinie_kreuzt_masslinie"] and "kein PDF" in p["hinweis"]
+
+
+def test_ohne_pdf_scharf_befund_entschieden(scharf):
+    p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_kreuzende())
+    assert p["ok"] is False and p["stand"]["Z-LES-2"] is False
+    p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=ist([M38]))
+    assert p["ok"] is None and p["stand"]["Z-LES-2"] is None
+
+
+def test_eine_teilpruefung_fehlt_stand_none(scharf, pdf):
+    ohne = ist([replace(M38, masslinie=None), replace(M16, masslinie=None)])
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ohne)
+    assert p["stand"]["Z-LES-2"] is None and p["ok"] is None
+    assert "masslinie_kreuzt_masslinie" in p["hinweis"]
+
+
+def test_scharf_alles_gelesen_stand_true(scharf, pdf):
+    """Scharf, PDF und alle Rückleserdaten da, kein Befund: Z-LES-2 ist entschieden (True)."""
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([M38, M16], [BOHRUNG]))
+    assert p["ok"] is True and p["stand"] == {"Z-LES-1": True, "Z-LES-2": True} and "hinweis" not in p
+
+
+def test_berichtsmodus_stand_none(pdf):
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([M38, M16], [BOHRUNG]))
+    assert pruefen.Z_LES_2_SCHARF is False
+    assert p["stand"]["Z-LES-2"] is None and p["ok"] is True
+
+
+def test_berichtsmodus_ok_wie_bisher_trotz_datenluecke(pdf):
+    """Bis der Rückleser die Felder füllt (Task 8), ändert die fehlende Geometrie `ok` im Berichtsmodus nicht."""
+    alt = Ist("A3quer", "1:1", (IstAnsicht(SEITE, None, "ansicht", "1:1", None),),
+              (IstMass("D1", SEITE, "laenge", 10.0, "", "", False, ist_toleranz(None), "h", None, False),), ())
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=alt)
+    assert p["ok"] is True and p["stand"]["Z-LES-2"] is None and "masslinie_kreuzt_masslinie" in p["hinweis"]
+
+
+def test_scharf_masslinien_kreuzen_ok_false(scharf, pdf):
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=_kreuzende())
+    assert p["ok"] is False and p["stand"] == {"Z-LES-1": True, "Z-LES-2": False}
+    assert p["maengel"][0]["regel"] == "Z-LES-2"
+
+
+def test_berichtsmodus_befund_ist_hinweis(pdf):
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=_kreuzende())
+    assert p["ok"] is None and p["maengel"][0]["regel"] == "Z-LES-1"
+
+
+def test_ohne_ist_z_les_2_nicht_gelaufen(scharf, pdf):
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN)
+    assert p["stand"]["Z-LES-2"] is None and "Rückleser" in p["hinweis"]
+
+
+# --- Meldung `LESBARKEIT: ausserhalb` von `zeichnen` nur Bericht, wenn die Prüfung sie selbst rechnet ---------------
+
+def test_ausserhalb_meldung_nur_bericht_wenn_selbst_gerechnet():
+    meldung = ["LESBARKEIT: ausserhalb „12,00“ bei 300/5 mm"]
+    assert [x["merkmal"] for x in soll_luecken(meldung)] == ["ausserhalb"]
+    assert soll_luecken(meldung, selbst_gerechnet=("ausserhalb",)) == []
+
+
+def test_bewerte_ausserhalb_meldung_nach_daten():
+    from swki.zeichnung.pruefen import bewerte
+
+    standard = yaml.safe_load((Path(__file__).parents[2] / "config" / "standard.yaml").read_text(encoding="utf-8"))
+    meldung = "LESBARKEIT: ausserhalb „12,00“ bei 300/5 mm"
+
+    def les(i):
+        u = bewerte(i, [], {"name": "T"}, standard, REGELN, meldungen=[meldung])
+        return [m for m in u["maengel"] if m["pruefung"] == "lesbarkeit" and meldung in m["text"]]
+
+    assert les(ist([M38])) == []                                      # Zahl gelesen: die Prüfung rechnet selbst
+    ohne_zahl = ist([replace(M38, zahl=None)])
+    assert len(les(ohne_zahl)) == 1                                   # sonst bleibt die Meldung ein Befund

@@ -219,7 +219,7 @@
   beleg: B
   art: hart
   herkunft: projekt
-  abdeckung: voll   # voll, sobald alle Teilprüfungen laufen (Kreuzungen, Schnittlinie, Körper, Beschriftung folgen mit der Rückleser-Geometrie). Bis dahin ist der Stand None (Berichtsmodus bzw. nicht gelaufene Teilprüfung).
+  abdeckung: voll   # alle Teilprüfungen gebaut (PDF; Rückleser-Geometrie: Kreuzungen, Schnittlinie, Körper, Schraffur, fremde Ansicht, Beschriftung, außerhalb – `pruefen.lesbarkeit_geometrie`). Stand None im Berichtsmodus und solange eine Teilprüfung mangels Rückleserdaten nicht läuft (Grund im `hinweis`).
 - id: Z-GEW-1
   pruefung: gewinde
   text: Ein Gewinde trägt Bezeichnung (z. B. M6) und Gewindetiefe; die Bohrtiefe steht getrennt.

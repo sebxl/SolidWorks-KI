@@ -52,8 +52,12 @@ def test_scharf_ohne_befund_stand_true(monkeypatch, tmp_path):
     pdf = tmp_path / "z.pdf"
     pdf.write_bytes(b"%PDF")
     assert les_regel() == "Z-LES-2"
-    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN)
+    # Task 7: Z-LES-2 ist nur True, wenn auch die Geometrie lief – hier ein leeres, vollständig gelesenes Blatt
+    from swki.zeichnung.ist import Ist
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=Ist("A3quer", "1:1", (), (), ()))
     assert p["ok"] is True and p["stand"] == {"Z-LES-1": True, "Z-LES-2": True}
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN)                       # ohne Ist: Geometrie nicht gelaufen
+    assert p["ok"] is None and p["stand"]["Z-LES-2"] is None
     p = pruefe_lesbarkeit(None, "A3quer", REGELN)
     assert p["ok"] is None and p["stand"]["Z-LES-2"] is None
 
