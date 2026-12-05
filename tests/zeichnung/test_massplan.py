@@ -885,3 +885,49 @@ def test_ursprung_im_teil_ganzer_plan_wie_vor_aufgabe_a():
         erwartet = [[*z[:6], "5 × M6 – 10 tief\nKernloch 12 tief\nSenkung Ø6 × 90°"]
                     if z[6] == "5 × M6 – 10 tief\nSenkung Ø6 × 90°" else z for z in soll[name]]
         assert ist == sorted(erwartet), name
+
+
+# --- Funktionsmaß direkt (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026) --------------------------------------------
+
+def _versatz_schenkel_b():
+    return {"name": "D1@Ebene3", "pfad": "features[3].skizze.ebene.versatz.abstand",
+            "art": "versatz", "roh": "=XB", "wert": 120}
+
+
+def test_neues_lagemass_misst_zur_funktionsflaeche():
+    """Kamerahalter: die Montagefläche der Kamera (Schenkel B +x) steht in `masse_pruefen` (vom Ursprung); das neue
+    Lagemaß misst von der Anlagekante direkt zu ihr (2,50) statt zur Skizzenebene (7,50). Im Winkel: f3 +x statt
+    der Skizzenebene X −120 → 13 ab der Anlagekante X −125."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = _lade_ref("zeichnung/ursprung_z.yaml")
+    mp = spec["pruefung"]["masse_pruefen"]
+    mp[1] = {"was": "Montagefläche", "von": {"punkt": [0, 0, 0]}, "zu": {"feature": "f3", "flaeche": "+x"},
+             "soll": "=-XB-TB"}
+    e = entscheide(spec, quadermodell(spec), "f3", _versatz_schenkel_b(), "f1")
+    assert (e.art, e.achse, e.von, e.bis) == ("neu", 0, -125.0, -112.0)
+
+
+def test_funktionsflaeche_nicht_aus_dem_eigenen_dickenmass():
+    """Eine Dicke (beide Enden am selben Feature) macht keine Fläche zur Funktionsfläche: ohne andere Angabe bleibt
+    das Maß an der Skizzenebene."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = _lade_ref("zeichnung/ursprung_z.yaml")
+    spec["pruefung"]["masse_pruefen"] = [spec["pruefung"]["masse_pruefen"][2]]   # nur Schenkel B Dicke
+    e = entscheide(spec, quadermodell(spec), "f3", _versatz_schenkel_b(), "f1")
+    assert (e.von, e.bis) == (-125.0, -120.0)
+
+
+def test_funktionsflaeche_aus_einem_bezug():
+    """Ist eine Fläche des Features Anker eines `bezug`, ist sie Funktionsfläche (hier f3 +x als Bezug der M3)."""
+    from swki.zeichnung.quader import quadermodell
+    from swki.zeichnung.ursprung import entscheide
+
+    spec = _lade_ref("zeichnung/ursprung_z.yaml")
+    spec["pruefung"]["masse_pruefen"] = []
+    spec["features"][5]["bezug"]["u"] = {"flaeche": {"feature": "f3", "flaeche": "+x"}}
+    e = entscheide(spec, quadermodell(spec), "f3", _versatz_schenkel_b(), "f1")
+    assert (e.von, e.bis) == (-125.0, -112.0)

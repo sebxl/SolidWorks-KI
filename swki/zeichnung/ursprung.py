@@ -66,16 +66,18 @@ def _wert(x, p: dict) -> float | None:
         return None
 
 
-def _anker_flaechen(spec: dict, modell: Modell, achse: int) -> tuple[list[float], list[float]]:
-    """(Bezüge aus `bezuege`, Anlageflächen aus `bezug: {flaeche: …}` der Features) quer zur Achse."""
-    def lage(anker) -> float | None:
-        if not isinstance(anker, dict) or not isinstance(anker.get("flaeche"), str) or "feature" not in anker:
-            return None
-        if "xyz".index(anker["flaeche"][1]) != achse or anker["feature"] not in modell.quader:
-            return None
-        return modell.quader[anker["feature"]].flaeche(anker["flaeche"])
+def _flaechenlage(modell: Modell, achse: int, anker) -> float | None:
+    """Lage eines Flächenankers `{feature, flaeche}` quer zur Achse im Quadermodell; None sonst."""
+    if not isinstance(anker, dict) or not isinstance(anker.get("flaeche"), str) or "feature" not in anker:
+        return None
+    if anker["flaeche"][1:] not in ("x", "y", "z") or "xyz".index(anker["flaeche"][1]) != achse             or anker["feature"] not in modell.quader:
+        return None
+    return modell.quader[anker["feature"]].flaeche(anker["flaeche"])
 
-    def bezuege_in(x):  # `bezug` an Bohrungen und an Skizzenelementen (rechteck, langloch …), beliebig tief
+
+def _bezugsanker(spec: dict) -> list[dict]:
+    """Flächenanker aller `bezug: {flaeche: …}` der Features (an Bohrungen und Skizzenelementen, beliebig tief)."""
+    def bezuege_in(x):
         if isinstance(x, dict):
             for k, v in x.items():
                 if k == "bezug" and isinstance(v, dict):
@@ -86,10 +88,30 @@ def _anker_flaechen(spec: dict, modell: Modell, achse: int) -> tuple[list[float]
             for v in x:
                 yield from bezuege_in(v)
 
-    bezuege = [x for a in (spec.get("bezuege") or {}).values() if (x := lage(a)) is not None]
-    anlagen = [x for e in bezuege_in(spec.get("features", []))
-               if isinstance(e, dict) and (x := lage(e.get("flaeche"))) is not None]
+    return [e["flaeche"] for e in bezuege_in(spec.get("features", [])) if isinstance(e, dict)
+            and isinstance(e.get("flaeche"), dict)]
+
+
+def _anker_flaechen(spec: dict, modell: Modell, achse: int) -> tuple[list[float], list[float]]:
+    """(Bezüge aus `bezuege`, Anlageflächen aus `bezug: {flaeche: …}` der Features) quer zur Achse."""
+    bezuege = [x for a in (spec.get("bezuege") or {}).values() if (x := _flaechenlage(modell, achse, a)) is not None]
+    anlagen = [x for a in _bezugsanker(spec) if (x := _flaechenlage(modell, achse, a)) is not None]
     return bezuege, anlagen
+
+
+def _funktionsflaechen(spec: dict, modell: Modell, fid: str, achse: int) -> list[float]:
+    """Flächen des Features quer zur Achse, die eine Funktion tragen (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.):
+    in `pruefung.masse_pruefen` gegen einen Punkt oder ein anderes Feature gemessen (eine Dicke am selben Feature
+    zählt nicht), oder Anker eines Bezugs (`bezuege`, `bezug: {flaeche: …}`)."""
+    aus = []
+    for mp in (spec.get("pruefung") or {}).get("masse_pruefen") or []:
+        for a, b in ((mp.get("von"), mp.get("zu")), (mp.get("zu"), mp.get("von"))):
+            if isinstance(a, dict) and a.get("feature") == fid and isinstance(b, dict)                     and ("punkt" in b or b.get("feature") not in (None, fid)):
+                aus.append(_flaechenlage(modell, achse, a))
+    for a in list((spec.get("bezuege") or {}).values()) + _bezugsanker(spec):
+        if isinstance(a, dict) and a.get("feature") == fid:
+            aus.append(_flaechenlage(modell, achse, a))
+    return [x for x in aus if x is not None]
 
 
 def _ursprung_aussen(modell: Modell, achse: int) -> bool:
@@ -189,10 +211,17 @@ def entscheide(spec: dict, modell: Modell, fid: str, m: dict, basis: str | None)
         return BEHALTEN
     ziel = c
     e = _element(spec, m.get("pfad", ""))
-    if e is not None and "rechteck" in e and len(kanten) == 2 and m.get("art") == "lage":
+    rechteck = e is not None and "rechteck" in e and len(kanten) == 2 and m.get("art") == "lage"
+    if rechteck:
         ziel = min(kanten, key=lambda x: (abs(x - r), x))   # Rechteckmitte hat keine Kante: die nähere Rechteckkante
-        if abs(ziel - r) < EPS:
-            return Entscheidung("weg", "bündig mit der Bezugsfläche")
+    if rechteck or m.get("art") == "versatz":
+        # Funktionsmaß direkt (05.12.): eine Kante, die eine Funktionsfläche ist, geht vor der Skizzenebene bzw. der
+        # näheren Kante (Kamerahalter: Montagefläche 2,50 ab der Anlagekante statt Skizzenebene 7,50)
+        funktion = [k for k in kanten if any(abs(k - f) < EPS for f in _funktionsflaechen(spec, modell, fid, achse))]
+        if funktion:
+            ziel = min(funktion, key=lambda x: (abs(x - r), x))
+    if rechteck and abs(ziel - r) < EPS:
+        return Entscheidung("weg", "bündig mit der Bezugsfläche")
     return Entscheidung("neu", "Lage zur Teilfläche", achse, round(r, 6), round(ziel, 6))
 
 
