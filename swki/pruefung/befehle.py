@@ -267,6 +267,10 @@ def bericht(spec_pfad: Path) -> dict:
     if teil and (zb := _lies(lauf_datei(spec_pfad, letzter, "zeichnung.pruefbericht"))) is not None:
         zeichnung = {"pruefbericht": zb, "urteil": lies_urteil(lauf_datei(spec_pfad, letzter, "zeichnungspruefer")),
                      "pruefbericht_veraltet": pruefbericht_veraltet(zb)}
+        if zb.get("pdf"):   # Lizenz der Sitzung (Ausnahmen); fehlt die Übergabe, gilt None
+            from swki.durchlauf import lies_uebergabe
+
+            zeichnung["uebergabe"] = lies_uebergabe(zb["pdf"], spec_pfad, bool(stand.get("baugruppe")))
     elif teil and zeichnung_liegt_vor(lauf_ordner(lade_rechner(), auftrag_name(spec_pfad), letzter), *namen):
         # Gesamtreview I2: `swki zeichnen` löscht den alten Prüfbericht, `zeichnung pruefen` bei Abbruch – nie still
         zeichnung = {"pruefbericht": None, "urteil": None, "pruefbericht_fehlt": True}

@@ -169,3 +169,43 @@ def test_befehl_bericht_meldet_zeichnung_ohne_pruefbericht(tmp_path, monkeypatch
     erg = befehle.bericht(spec)
     assert erg["zeichnung"] == "ungeprueft"
     assert "ZEICHNUNG_PRUEFBERICHT_FEHLT" in (spec.parent / "bericht.md").read_text(encoding="utf-8")
+
+
+# --- Hinweise gesammelt (Design 2026-12-05 §5.2) -------------------------------------------------------------------------
+
+ABSCHNITT = "Hinweise zur Zeichnung (ändern oder hinnehmen)"
+GUT = {"bestanden": True, "maengel": [], "sha256_slddrw": "abc"}
+
+
+def _hinweis_md(hinweise, lizenz="swLicenseType_Full", maengel=()):
+    pb = {**PRUEFBERICHT, "maengel": list(maengel)}
+    return _md({"pruefbericht": pb, "urteil": {**GUT, "hinweise": hinweise}, "uebergabe": {"lizenz": lizenz}})
+
+
+def test_hinweise_stehen_im_abschnitt_mit_z_les_1():
+    les = {"pruefung": "lesbarkeit", "regel": "Z-LES-1", "merkmal": "m3", "text": "M3 nahe der Maßzahl"}
+    md = _hinweis_md(["Schraffur dicht"], maengel=[les])
+    teil = md.split(f"### {ABSCHNITT}")[1]
+    assert "Schraffur dicht" in teil and "M3 nahe der Maßzahl" in teil
+    assert md.count("M3 nahe der Maßzahl") == 1 and md.count("Schraffur dicht") == 1   # nicht doppelt
+
+
+def test_ausnahme_fehlt_bei_student_und_steht_bei_vollversion():
+    h = "Wasserzeichen SOLIDWORKS Lehrprodukt im PDF"
+    assert "Wasserzeichen" not in _hinweis_md([h], lizenz="swLicenseType_Education")
+    assert h in _hinweis_md([h], lizenz="swLicenseType_Full")
+
+
+def test_ohne_hinweise_kein_abschnitt():
+    assert ABSCHNITT not in _hinweis_md([])
+
+
+def test_offene_ausnahmen_unter_offene_entscheidungen():
+    md = _hinweis_md([])
+    teil = md.split("### Offene Entscheidungen")[1]
+    assert "A-PROJEKTIONSSYMBOL" in teil and "Projektionssymbol fehlt" in teil
+
+
+def test_offene_ausnahme_hinweis_wird_nicht_als_hinweis_gelistet():
+    md = _hinweis_md(["Projektionssymbol fehlt im Schriftfeld"])
+    assert ABSCHNITT not in md and "A-PROJEKTIONSSYMBOL" in md

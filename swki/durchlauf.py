@@ -105,23 +105,26 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict, baugrup
     return " ".join(teile)
 
 
+def lies_uebergabe(pdf: str | Path, spec_pfad: Path, aus_baugruppe: bool) -> dict | None:
+    """Die Übergabe `zeichnung.json` neben dem PDF; fehlt oder ist sie unlesbar: `None`."""
+    import json
+
+    from swki.zeichnung.zeichnen import uebergabe_datei
+
+    try:
+        return json.loads(uebergabe_datei(Path(pdf).parent, spec_pfad, aus_baugruppe).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def _pruefstand_saetze(bericht: dict, spec_pfad: Path, aus_baugruppe: bool, bilder: list[str]) -> list[str]:
     """Drei Sätze für den Zeichnungsprüfer (Design 2026-12-05 §5.3): was die Maschine entschieden hat, was offen bleibt,
     welche Ausnahmen gelten. Die Übergabe `zeichnung.json` liegt neben dem PDF; fehlt sie, gilt `uebergabe=None`."""
-    import json
-
     from swki.zeichnung.ausnahmen import geltende, lade_ausnahmen
     from swki.zeichnung.pruefen import maschinell_entschieden
     from swki.zeichnung.regeln import lade_regeln
-    from swki.zeichnung.zeichnen import uebergabe_datei
 
-    uebergabe = None
-    if bilder:
-        datei = uebergabe_datei(Path(bilder[0]).parent, spec_pfad, aus_baugruppe)
-        try:
-            uebergabe = json.loads(datei.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            uebergabe = None
+    uebergabe = lies_uebergabe(bilder[0], spec_pfad, aus_baugruppe) if bilder else None
     entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
     ausnahmen = geltende(lade_ausnahmen(), uebergabe)
     return [f"Maschinell entschieden (nicht systematisch nachprüfen): {', '.join(entschieden) or 'nichts'}.",

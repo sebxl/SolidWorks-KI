@@ -239,18 +239,35 @@ def _zeichnung_abschnitt(zeichnung: dict, hinweise: list[str]) -> list[str]:
     if pb.get("nicht_geprueft"):
         zeilen.append(f"- nicht geprüft (ok: null): {', '.join(pb['nicht_geprueft'])}")
     zeilen += [f"- {m.get('merkmal') or 'Zeichnung'}: {m.get('text')} ({m.get('regel')}, {m.get('pruefung')})"
-               for m in pb.get("maengel", [])]
+               for m in pb.get("maengel", []) if m.get("regel") != "Z-LES-1"]   # Z-LES-1 sind Hinweise: unten gesammelt
     zeilen += [f"- Meldung: {m}" for m in pb.get("meldungen", [])]
     zeilen += [f"- {h}" for h in hinweise]
     if urteil is not None:
         zeilen.append(f"- Zeichnungsprüfer: {'bestanden' if urteil.get('bestanden') else 'Mängel'}")
         zeilen += [f"  - {', '.join(m['knoten']) or 'Zeichnung'}: {m['beschreibung']}"
                    + (f" ({m['regel']})" if m.get("regel") else "") for m in urteil.get("maengel", [])]
-        hinweise_urteil = urteil.get("hinweise", [])
-        if isinstance(hinweise_urteil, list):
-            zeilen += [f"  - Hinweis: {h}" for h in hinweise_urteil]
-        else:
+        if not isinstance(urteil.get("hinweise", []), list):
             zeilen.append("  - Das Feld hinweise des Urteils ist keine Liste und wird ignoriert")
+    zeilen += _hinweise_gesammelt(zeichnung)
+    return zeilen
+
+
+def _hinweise_gesammelt(zeichnung: dict) -> list[str]:
+    """Design 2026-12-05 §5.2: Hinweise des Prüfers und Z-LES-1-Befunde des Prüfberichts gesammelt für den Nutzer, ohne die
+    geltenden Ausnahmen (Lizenz aus der Übergabe `zeichnung["uebergabe"]`); offene Ausnahmen als offene Entscheidung."""
+    from swki.zeichnung.ausnahmen import geltende, lade_ausnahmen
+
+    ausnahmen = geltende(lade_ausnahmen(), zeichnung.get("uebergabe"))
+    urteil_hinweise = (zeichnung.get("urteil") or {}).get("hinweise", [])
+    alle = [str(h) for h in urteil_hinweise] if isinstance(urteil_hinweise, list) else []
+    alle += [f"{m.get('merkmal') or 'Zeichnung'}: {m.get('text')} ({m.get('regel')})"
+             for m in (zeichnung.get("pruefbericht") or {}).get("maengel", []) if m.get("regel") == "Z-LES-1"]
+    uebrig = [h for h in alle if not any(a.erkannt(h) for a in ausnahmen)]
+    zeilen = []
+    if uebrig:
+        zeilen += ["", "### Hinweise zur Zeichnung (ändern oder hinnehmen)", ""] + [f"- {h}" for h in uebrig]
+    if offen := [a for a in ausnahmen if a.offen]:
+        zeilen += ["", "### Offene Entscheidungen", ""] + [f"- {a.id}: {a.text} ({a.grund})" for a in offen]
     return zeilen
 
 

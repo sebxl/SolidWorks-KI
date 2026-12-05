@@ -249,6 +249,9 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   `swki durchlauf <spec> --zeichnung` zeichnet und prüft den letzten bestandenen Lauf ohne Bauen; ist noch keiner bestanden,
   läuft der normale Durchlauf und `naechstes` nennt zuerst den Prüfer. Ohne Urteil meldet `swki bericht` `ZEICHNUNGSPRUEFER_FEHLT`, bei einem Urteil zu einer anderen Zeichnung
   `ZEICHNUNGSPRUEFER_VERALTET`, bei einem Prüfbericht zu einer anderen SLDDRW `ZEICHNUNG_PRUEFBERICHT_VERALTET` (jeweils "Zeichnung ungeprüft").
+  Eine Runde endet, wenn Prüfbericht und Zeichnungsprüfer bestanden sind. Hinweise (Abschnitt „Hinweise zur Zeichnung (ändern oder
+  hinnehmen)“ im Bericht) gehen gesammelt an den Nutzer; aus einem Hinweis wird erst nach seiner Entscheidung eine neue Regel oder
+  ein Eintrag in `swki/wissen/zeichnung_ausnahmen.yaml`.
 
 ### Modellierregeln (Feature-Baum wie vom Konstrukteur)
 Änderbarkeit zuerst, dann der Baum, wie ihn ein Konstrukteur anlegt; Standard des Nutzers (01.11.2026) in Regel 3, 6, 8:
