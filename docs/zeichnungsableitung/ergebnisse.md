@@ -1356,6 +1356,55 @@ bzw. zur Ecke des PDF-Textrechtecks (`lesbarkeit.texte`, pymupdf).
 Nicht im Spike: Schraffurstrecken (vorhandener Weg `schraffur_strecken`; der Rückleser meldet einen Lesefehler bisher
 nicht als `SCHRAFFUR_UNGELESEN` – wird mit dem Rückleser nachgezogen).
 
+## Regressionsblätter und Lauf A (Zeichnungsprüfung schärfen, Task 10, 05.12.2026)
+
+**Lauf A:** Live-Suite Zeichnen und Prüfen mit `-m werkzeuge.live_frisch … --grenze-mb 4000`, Sammel-Schalter
+`SWKI_PLATZIERUNG_SAMMELN`.
+- Ablauf: 21:29–21:50 (20,7 min), 18/19 OK, 2 Neustarts von SolidWorks (Start 7790 MB, vor Test 12 4231 MB).
+- Speicherspitze: 6155 MB.
+- `--grenze-mb` prüft nur den Stand vor jedem Test. Spitzen über der Grenze sind damit möglich; der Plan hatte „Spitze
+  < 4000 MB“ erwartet.
+- Gegenüber der Live-Suite mit Neustart vor jedem Test entfallen 17 Neustarts zu je etwa 15 s.
+
+**Einziger Fehler:** `test_zeichnen_ursprung_aussen` – „(42,00)“ fehlt im PDF-Text.
+- Das Hilfsmaß ist gesetzt (`ShowParenthesis` zurückgelesen).
+- Die Maßzahl ist senkrecht, im PDF-Text steht „ 42,00 “: Die Klammern kommen als Leerzeichen bzw. nicht als Text.
+- Die Erwartung stammt aus fb66ab1 (Gesamtmaß als Hilfsmaß), nicht aus diesem Paket. Offen: Prüfung über die
+  Rückleser-Eigenschaft statt über den PDF-Text, oder die Klammer im PDF anders finden.
+
+**Blätter** (`tests/zeichnung/daten/blaetter/`), je Spec und Formatsatz eines:
+
+| Blatt | Score (Baseline) |
+|---|---|
+| buchse | 10,52 |
+| buchse_z_sw | 11,52 |
+| einzelheit_spannplatte_z | 502,99 |
+| kamerahalter | 143,14 |
+| kamerasaeule | 16,0 |
+| lochbild_z_sw | 101,0 |
+| spannplatte | 510,99 |
+| spannplatte_z | 502,99 |
+| spannplatte_z_sw | 520,99 |
+| ursprung_z | 313,20 |
+
+- Dazu kommt `mini` (Testblatt).
+- Die Kamerateile sind in einer Kopie des Auftrags gezeichnet (`zps-mess-kamerateile`, lauf-6, 35 s bzw. 31 s), nicht
+  im Original-Lauf.
+- Die Aufzeichnungen sind 50–220 KB groß.
+- Den Score der Spannplatten treibt `text` (≈ 400): Das ist ein Punkt für den Messlauf (Task 11).
+
+**Abnahme des Nutzens (Spec §5.5):** Die Logik von e230dd3 wurde in einer Wegwerf-Worktree zurückgenommen (Hinweislinie
+durch den eigenen Text 1,9; `_stummel_fremd` wieder nur auf der Seite der Reihe).
+- Erster Versuch: UrsprungZ war schlechter (316,2 → 320,2), LochbildZ aber besser (105 → 102).
+  - Ursache: Der Score zählte jede Strecke. Die aufgezeichneten Linienlisten enthalten doppelte und kollineare Stücke;
+    LochbildZ Aufruf 1 zählte 5 statt 3 Kreuzungen.
+- Nach der Umstellung auf Kreuzungen je Kreuzungspunkt (8d4fea7): LochbildZ 101 → 102 und UrsprungZ 313,2 → 317,2,
+  beide abweichend und schlechter, Exit 1.
+  - Die Lücke bei LochbildZ ist knapp (1,0) und hängt an den Gewichten.
+
+**Nebenbefund:** `sammle` lief vor `_png`, die PNG fehlte in jedem Sammelordner. Behoben in e9e4d74; die PNGs aus Lauf A
+sind aus den PDFs nachgerendert (110 dpi).
+
 ## Offen für Z1.3/Z1.4
 
 - **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec
