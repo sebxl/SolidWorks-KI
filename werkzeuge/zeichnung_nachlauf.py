@@ -43,7 +43,8 @@ import sys
 from pathlib import Path
 
 from swki.zeichnung import angaben, aufzeichnung, reihen, seiten, zeichnen
-from swki.zeichnung.geometrie_pruefen import TOL_MM, abstand, kreuzungen_mit, rechteck_trifft, rechtecke_ueberlappen
+from swki.zeichnung.geometrie_pruefen import (
+    TOL_MM, _seite, abstand, kreuzen, kreuzungen_mit, rechteck_trifft, rechtecke_ueberlappen, schnittpunkt)
 
 BLAETTER = Path(__file__).resolve().parents[1] / "tests" / "zeichnung" / "daten" / "blaetter"
 BASELINE = "baseline.json"
@@ -181,6 +182,41 @@ def _fuss(m, i: int, s: str, kanten) -> float | None:
     return max(enden) if s == "+" else min(enden)
 
 
+
+def _kreuzungspunkte(s, linien) -> int:
+    """Zahl der verschiedenen Kreuzungsstellen der Strecke s mit den Linien. Grund: Die aufgezeichneten Listen enthalten
+    dieselbe Strecke mehrfach oder kollineare, überlappende Stücke; `kreuzungen_mit` zählt jede Strecke und macht eine
+    Lage mit solchen Listen schlechter, als sie ist (LochbildZ Aufruf 1: 5 gezählt, 3 Stellen; Abnahme Spec §5.5).
+    Punkte näher als TOL_MM zählen einmal. Regeln wie `kreuzungen_mit`: echte Kreuzung je Strecke; Durchgang durch
+    einen Eckpunkt zählt, wenn die anderen Enden der dort endenden Kanten auf beiden Seiten von s liegen."""
+    if math.dist(*s) < 1e-9:
+        return 0
+    punkte: list[tuple[float, float]] = []
+    ecken: list[tuple[tuple[float, float], int]] = []
+    for k in linien:
+        if kreuzen(s, k):
+            p = schnittpunkt(s, k)
+            if p is not None:
+                punkte.append(p)
+            continue
+        for i, p in enumerate(k):
+            if abstand(p, s) <= TOL_MM and math.dist(p, s[0]) > TOL_MM and math.dist(p, s[1]) > TOL_MM:
+                ecken.append((p, _seite(k[1 - i], s, TOL_MM)))
+    gruppen: list[tuple[tuple[float, float], set[int]]] = []
+    for p, seite in ecken:
+        for q, seiten in gruppen:
+            if math.dist(p, q) <= 2 * TOL_MM:
+                seiten.add(seite)
+                break
+        else:
+            gruppen.append((p, {seite}))
+    punkte += [q for q, seiten in gruppen if {1, -1} <= seiten]
+    stellen: list[tuple[float, float]] = []
+    for p in punkte:
+        if all(math.dist(p, q) > TOL_MM for q in stellen):
+            stellen.append(p)
+    return len(stellen)
+
 def _s_reihen(args, kw, roh, erg) -> dict:
     """Maßlinie (bis zur außen stehenden Zahl), Hilfslinien vom Umriss bis zur Maßlinie und Zahl je Maß: Hilfslinie
     durch eine fremde Maßlinie, Linie durch eine Zahl, Zahlen übereinander. Eine gemeinsame Hilfslinie (gleiche Lage
@@ -208,7 +244,7 @@ def _s_reihen(args, kw, roh, erg) -> dict:
             m2, l2, h2, z2 = geo[n]
             fremd = [h for x, h in h2 if m2.richtung != m.richtung
                      or all(abs(x - e) > GEMEINSAM_MM for e in (m.von, m.bis))]
-            kreuz += sum(kreuzungen_mit(h, [masslinie]) for h in fremd)
+            kreuz += sum(_kreuzungspunkte(h, [masslinie]) for h in fremd)
             text += _text_getroffen(zahl, fremd + [l2])
             if j > i and rechtecke_ueberlappen(zahl, z2):
                 text += 1
@@ -293,7 +329,7 @@ def _s_radius(args, kw, roh, erg) -> dict:
     text = sum(1 for h in hindernisse if any(kreuzungen_mit(s, [h]) for s in seiten_))
     r = math.dist(anfang, mitte)
     bogen = (mitte[0] + d[0] * r, mitte[1] + d[1] * r)
-    return {"text": text * GEWICHT_TEXT, "kreuzung": kreuzungen_mit((bogen, a), hindernisse) * GEWICHT_KREUZUNG}
+    return {"text": text * GEWICHT_TEXT, "kreuzung": _kreuzungspunkte((bogen, a), hindernisse) * GEWICHT_KREUZUNG}
 
 
 def _s_hinweis(args, kw, roh, erg) -> dict:
@@ -311,7 +347,7 @@ def _s_hinweis(args, kw, roh, erg) -> dict:
     ansatz = (mx + (ziel[0] - mx) * radius / dz, my + (ziel[1] - my) * radius / dz)
     hinweislinie = (ansatz, ziel)
     eigen = 1 if rechteck_trifft(_innen(r), hinweislinie) else 0
-    return {"kreuzung": kreuzungen_mit(hinweislinie, linien) * GEWICHT_KREUZUNG,
+    return {"kreuzung": _kreuzungspunkte(hinweislinie, linien) * GEWICHT_KREUZUNG,
             "text": (eigen + _text_getroffen(r, list(hindernisse) + linien)) * GEWICHT_TEXT}
 
 

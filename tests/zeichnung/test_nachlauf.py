@@ -470,3 +470,42 @@ def test_zeichnen_beendet_die_aufzeichnung_auch_im_fehlerfall(monkeypatch, tmp_p
         z.zeichnen(tmp_path / "s.yaml", 1)
     assert waehrend and waehrend[0] is not None and aufz.aktiv is None
     assert not (ordner / "zeichnung" / "platzierung.json").exists()   # nie eine alte Aufzeichnung neben der Zeichnung
+
+
+# --- Kreuzungen je Kreuzungspunkt (Abnahme §5.5, LochbildZ) -----------------------------------------------------------
+
+def test_kreuzungspunkte_doppelte_strecke_zaehlt_einmal():
+    s = ((0.0, 0.0), (10.0, 10.0))
+    k = ((0.0, 10.0), (10.0, 0.0))
+    assert nl._kreuzungspunkte(s, [k, k]) == 1
+
+
+def test_kreuzungspunkte_kollineare_ueberlappende_stuecke_zaehlen_einmal():
+    s = ((5.0, -5.0), (5.0, 5.0))
+    assert nl._kreuzungspunkte(s, [((0.0, 0.0), (8.0, 0.0)), ((3.0, 0.0), (12.0, 0.0))]) == 1
+
+
+def test_kreuzungspunkte_verschiedene_linien_zaehlen_je_stelle():
+    s = ((5.0, -5.0), (5.0, 5.0))
+    assert nl._kreuzungspunkte(s, [((0.0, 0.0), (8.0, 0.0)), ((0.0, 3.0), (8.0, 3.0))]) == 2
+
+
+def test_kreuzungspunkte_durchgang_durch_eckpunkt_eines_kantenzugs():
+    s = ((-5.0, 0.0), (5.0, 0.0))
+    zug = [((-2.0, 4.0), (0.0, 0.0)), ((0.0, 0.0), (2.0, -4.0))]
+    assert nl._kreuzungspunkte(s, zug) == 1
+
+
+def test_kreuzungspunkte_keine_kreuzung():
+    s = ((0.0, 0.0), (10.0, 0.0))
+    assert nl._kreuzungspunkte(s, [((0.0, 5.0), (10.0, 5.0)), ((20.0, -3.0), (20.0, 3.0))]) == 0
+
+
+def test_kreuzungspunkte_lochbild_z_aufruf_1():
+    """LochbildZ Aufruf 1: kreuzungen_mit zählte 5, sichtbar sind 3 Kreuzungsstellen."""
+    hl = ((90.2, 172.8), (60.2, 145.4))
+    a = ((66.78, 149.44), (66.78, 219.44))
+    b = ((91.0, 159.44), (71.78, 159.44))
+    c1 = ((72.78, 159.44), (72.78, 149.44))
+    c2 = ((72.78, 159.44), (72.78, 153.09))
+    assert nl._kreuzungspunkte(hl, [a, b, b, c1, c2]) == 3
