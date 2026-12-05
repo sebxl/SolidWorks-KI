@@ -12,28 +12,32 @@ Prüfer-Agent findet → Code-Agent schreibt eine neue Platzierungsregel → Reg
 
 | Top-3-Zeitfresser | Beleg |
 |---|---|
-| 1. Code-Nachbesserung durch Agenten (Modellarbeit, Kontextaufbau, Verdichtungen) | 04./05.12.: 168 von 489 min Agentenzeit; der Agent vom 05.12. wurde in 110 min dreimal verdichtet |
-| 2. Regressionsnachweis nur live | Live-Suite 19 Tests: 25,5 min plus 4,9 min Neustarts je Lauf, mindestens 4 Läufe am 04./05.12.; volle pytest-Suite 68 Läufe, Median 137 s |
+| 1. Regressionsnachweis nur live | 04./05.12.: 194 von 489 min Agentenzeit in Werkzeugen, davon 108 min Warten auf Live-Läufe; Live-Suite 19 Tests 20–31 min je Lauf, mindestens 4 Läufe; volle pytest-Suite 68 Läufe seit 27.11., Median 137 s |
+| 2. Code-Nachbesserung durch Agenten (Modellarbeit, Kontextaufbau, Verdichtungen) | 168 von 489 min; der Agent vom 05.12. wurde in 110 min dreimal verdichtet |
 | 3. Leerlauf und Warten | 128 von 489 min: Hintergrundläufe, SolidWorks-Sperren (~30 min), Rückfragen über den Organizer, Prüfer 4–6 min je Lauf |
 
 | Top-3-Fehlerquellen | Beleg |
 |---|---|
-| 1. Platzierung als Kette lokaler Heuristiken: Jede Regel wird an einem Blatt abgestimmt und verschlechtert ein anderes. | 18 Commits zur Lage, davon 10 Korrekturen einer kurz vorher eingeführten Regel |
-| 2. Die maschinelle Prüfung sieht keine Linienkreuzungen. Z-LES-1 ist nur ein Hinweis, deshalb „bestanden“ trotz Befunden. | Kamerahalter 05.12.: Maschine 0 Befunde, Prüfer 1 Mangel und 5 Hinweise am selben Blatt |
+| 1. Platzierung als Kette lokaler Heuristiken: Jede Regel wird an einem Blatt abgestimmt und verschlechtert ein anderes. | 18 Commits zur Lage, davon 7 belegte Korrekturen einer kurz vorher eingeführten Regel, alle am 04./05.12. |
+| 2. Die maschinelle Prüfung sieht keine Linienkreuzungen, dem Rückleser fehlen Hinweislinien, Zahlenlagen, Kanten und Schnittlinie. Z-LES-1 ist nur ein Hinweis, deshalb „bestanden“ trotz Befunden. | Kamerahalter 05.12.: Maschine 0 Befunde, Prüfer 1 Mangel und 5 Hinweise am selben Blatt |
 | 3. Ohne Abbruchkriterium treiben die Hinweise des Prüfers die Runden. | 05.12.: von 9 Code-Commits 1 aus dem Mangel, 6 aus Hinweisen, 2 aus Regressionen dieser Korrekturen; 35 von 55 Prüfer-Hinweisen ohne Regel-ID, viele wiederkehrend |
 
 | Top-3-Vorschläge | geschätzter Effekt |
 |---|---|
-| 1. Prüfer-Befunde maschinell prüfen (Kreuzungen aus dem Rückleser) und harte Z-LES-1-Befunde zum Mangel machen | Befunde in 5 s statt 6 min Prüfer plus neue Runde; Prüfer nur noch einmal je Teil |
+| 1. Prüfer-Befunde maschinell prüfen (Rückleser erweitern, Kreuzungen prüfen) und harte Z-LES-1-Befunde zum Mangel machen | Befunde in 5 s statt 6 min Prüfer plus neue Runde; Prüfer nur noch einmal je Teil |
 | 2. Regressionsblätter offline: Platzierung auf gespeicherten SolidWorks-Fakten der Referenzblätter, Score je Blatt | Regressionen in ~1 min statt 31 min; Live-Suite einmal je Runde |
-| 3. Abbruchkriterium: bestanden = keine Mängel; bekannte Hinweise in einer Ausnahmeliste, der Nutzer entscheidet über den Rest | etwa die Hälfte der Runden entfällt (05.12.: 8 von 9 Code-Commits folgten aus Hinweisen) |
+| 3. Abbruchkriterium: bestanden = keine Mängel; bekannte Hinweise in einer Ausnahmeliste, der Nutzer entscheidet über den Rest | wiederkehrende Hinweise ohne Regel-ID (35 von 55) entfallen; die Säule wäre am 05.12. nach dem ersten Prüfer-Lauf fertig gewesen |
 
 ## Datenbasis
 
 - Sitzung `zeichnung-pruefstation` (JSONL, 72 MB, seit 16.11.) mit 88 Subagenten. Auswertung per Skript: Werkzeugzeit =
   offener Tool-Aufruf; Leerlauf = Lücke > 90 s ohne offenen Aufruf (Hintergrundlauf, Nachricht, Rückfrage);
   Modellarbeit = Rest. Ausgenommen ist der Agent „Implement Stufe 4 Task 5“ (27.11., 556 min, davon 461 min Leerlauf).
-- Git: 98 Commits an `swki/zeichnung` (main bis eeb7ec8 und Branch `claude/zeichnung-baugruppenteile` bis e230dd3).
+- Git: 98 Commits an `swki/zeichnung` oder `tests/zeichnung` (main bis eeb7ec8 und Branch
+  `claude/zeichnung-baugruppenteile` bis e230dd3). Zeilenangaben zum Code gelten für den Branch-Stand e230dd3.
+- Die 13 `*.zeichnung.json` im Arbeitsordner tragen kein `dauer_s` (das steht nur in der Ausgabe von `swki zeichnen`).
+  Häufigste `meldungen`: `LAUF_NICHT_BESTANDEN` 11, `LESBARKEIT` 7, `MASS_ENTFAELLT` 6, `ANSICHT_DICHT` 3,
+  `EINZELHEIT*` 6.
 - Urteile der 7 Läufe des `zeichnungspruefer` (28.11. Spannplatte Z und Buchse Z; 29.11. und 05.12. Kamerasäule und
   Kamerahalter) aus den Agentenprotokollen. Maschinelle Prüfberichte zum selben Blatt aus dem Scratchpad der Sitzung
   (`l6_*`: Neuzeichnung 05.12. 15:05, `l6c_*`: 16:04). Die Dateien in `auftraege/…/protokolle/` werden bei jedem Lauf
@@ -52,7 +56,7 @@ Prüfer-Agent findet → Code-Agent schreibt eine neue Platzierungsregel → Reg
 | Vorschau beider Kamerateile (Agent, Kopie) | 76–85 s | Protokoll 05.12. 16:19, 16:25, 17:04 |
 | `pytest tests/zeichnung` (849 Tests) | 16–24 s | 05.12. 15:43–16:24, nach fast jeder Änderung |
 | volle pytest-Suite (4700 Tests) | Median 137 s, bis 180 s | 68 Läufe seit 27.11., ~100 min im Vordergrund |
-| Live-Suite Zeichnung (19 Tests, je frisches SolidWorks) | 25,5 min + 4,9 min Neustarts | `live_suite.jsonl` 05.12.; 04.12.: 16,3 + 4,2 und 20,1 + 4,1 min |
+| Live-Suite Zeichnung (18–19 Tests, je frisches SolidWorks) | 20–31 min | 05.12.: 25,5 + 4,9 min Neustarts (`live_suite.jsonl`); 04.12.: 16,3 + 4,2 und 20,1 + 4,1 min |
 | `zeichnungspruefer` je Teil | 4–6 min, zwei Teile parallel | 29.11.: 4,1/5,1 min; 05.12.: 5,8/5,8/5,7 min |
 
 ### Typische Nachbesserungsrunde (05.12.2026, Kamerahalter und Kamerasäule, lauf-6)
@@ -74,8 +78,8 @@ Prüfer-Agent findet → Code-Agent schreibt eine neue Platzierungsregel → Reg
 | 16:40–17:01 | Diagnose der Regressionen, Commit e230dd3 | 21 min (überlappt) | Schleife (Modell) |
 | 17:01–17:05 | Spannplatte Z einzeln (grün), volle pytest-Suite (151 s), Vorschau 76 s | 4 min | Maschine |
 
-Ergebnis nach 2 h: Die Säule hat bestanden. Der Halter ist maschinell sauber, aber noch nicht vom Prüfer bestätigt. Er ist
-seit dem 29.11. nicht bestanden.
+Ergebnis nach 2 h: Die Säule hat bestanden. Beim Halter war um 17:05 nur die Vorschau auf einer Kopie ohne Befund;
+lauf-6 war noch nicht neu gezeichnet und nicht vom Prüfer bestätigt. Der Halter ist seit dem 29.11. nicht bestanden.
 
 **Aufteilung der Runde:** SolidWorks ~42 min (davon 31 min Live-Suite, ~4 min für die beiden Zielblätter), Prüfer
 12 min, Modellarbeit ~60 min, Reibung ~15 min. Die meisten Schritte laufen nacheinander, weil es nur eine
@@ -106,20 +110,21 @@ Seit dem 28.11. kamen 1196 min Agentenzeit zusammen: Werkzeuge 34 %, Leerlauf 24
 
 ## 2. Fehlerarten, Häufigkeit, Ursache
 
-### Commits je Befundart (98 Commits an `swki/zeichnung`, 17.11.–05.12.)
+### Commits je Befundart (98 Commits, 17.11.–05.12.)
 
 | Befundart | Commits | Code-Zeilen ± | davon Korrektur einer früheren Regel |
 |---|---|---|---|
-| Lage/Layout (Maße, Hilfslinien, Hinweise, Seiten, Format/Maßstab) | 18 | 2075 | **10** |
+| Lage/Layout (Maße, Hilfslinien, Hinweise, Seiten, Format/Maßstab) | 18 | 2075 | **7** |
 | Angaben, Toleranzen, Rauheit (Stufe 3/4) | 17 | 4815 | 0 (dafür 5 Live-Runden A–E an Task 5) |
 | Infrastruktur, Teillauf, Doku | 16 | 549 | 0 |
 | Prüfung, Rückleser (Z1.4) | 13 | 2113 | 0 (eine Rückleser-Korrektur in 23f0e45) |
 | Schriftfeld, Format, Sammelangaben | 12 | 1989 | 0 |
-| Ansichten, Schnitt, Einzelheit, Mittellinien | 11 | 1691 | 2 |
-| Maßplan, Bezug | 11 | 1668 | 2 |
+| Ansichten, Schnitt, Einzelheit, Mittellinien | 11 | 1691 | 0 |
+| Maßplan, Bezug | 11 | 1668 | 2 (df0a971, 8fc443e: Seitenwechsel, Umhängen) |
 
-Am 04./05.12. betrafen 12 von 24 Code-Commits die Lage. 8 der 10 Lage-Korrekturen fallen in diese zwei Tage. Belegte
-Ketten:
+Am 04./05.12. betrafen 12 von 24 Code-Commits die Lage, darunter alle 7 Lage-Korrekturen. Als Korrektur zählt nur, was
+der Commit-Text als Folge eines früheren Stands belegt; neue Regeln auf Wunsch des Nutzers (0cd01eb, 2364d11) zählen
+nicht. Belegte Ketten:
 
 - **Format und Maßstab** 9fe5492 → eeab4d9 → 1bb9b49 → 604ef01, vier Commits in 65 min:
   - „Größe aus den Kanten“: Bei UrsprungZ liegt die oberste Maßreihe außerhalb des Rahmens.
@@ -134,9 +139,10 @@ Ketten:
   „2,00“.
 - **Maßreihen** 8025faf (18.11., Ausrücken) → edc2092 (05.12., „kleinere Maße innen, Ausrücken nur ohne neue
   Kreuzung“). Das ändert bewusst den Live-Fall vom 18.11., der Test wurde angepasst.
-- **Einzelheit** 21460b7 → 0cd01eb → 2364d11 → d3d413a.
+- **Prüflücke statt Korrektur:** d3d413a (28.11.): Der Rahmen der Einzelheit brach das R von R4,00. Gesehen hat es der
+  Nutzer; die PDF-Prüfung las den Rahmen nicht, weil SolidWorks ihn als Viereck (`qu`) schreibt.
 
-**Ursache:** `_lesbarkeit_schleife` in `zeichnen.py` (Zeilen 1958–2070) legt die Reihen in SolidWorks an. Danach baut
+**Ursache:** `_lesbar_anlegen` in `zeichnen.py` (Zeilen 1953–2070) legt die Reihen in SolidWorks an. Danach baut
 sie neu, speichert das PDF, prüft es und rückt nach, höchstens `runden` Mal. Davor und danach laufen eigene Schritte:
 Vorwahl, Schraffur-Vorwahl, Gegenseiten, Stummel, Seitenwechsel, Beschriftung rückt nach. Jeder Schritt kennt nur
 seinen Teil. Bewertungen sind feste Stufen: Eine Hinweislinie, die kreuzt, zählt 1,5; mit Text in der Nähe 1,75; durch
@@ -167,8 +173,19 @@ prüft es nicht. Seit dem 04./05.12. kommen sie Stück für Stück aus dem Rück
 - 82b9a96: Hilfslinie durch Schraffur
 - 092c5ba: Bogenmitte ohne Kreuz
 
-Jede dieser Prüfungen entstand erst nach einem Prüfer-Befund. Die erste meldete am Halter einen Fehlalarm: 37,4 mm
-Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
+Jede dieser Prüfungen entstand erst nach einem Prüfer-Befund. Die Schraffur-Prüfung meldete am Halter zuerst einen
+Fehlalarm: 37,4 mm Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
+
+**Fehlende Daten im Rückleser** (Prüfbericht `l6c_kamerahalter_rev2_pruefen.json`, Feld `ist`):
+
+- Je Maß stehen Messpunkte, Hilfslinien und die Schraffurlänge. Die Maßlinie ergibt sich nur aus den Enden der
+  Hilfslinien.
+- Es fehlen: Lage und Größe der Maßzahl, Pfeile, die Hinweislinie einer Bohrungsangabe (Angaben tragen nur `lage`),
+  die Kanten in einer Ansicht (Ansichten tragen nur ein Körper-Rechteck), die Schnittlinie und die Lage der
+  Ansichtsbeschriftung.
+
+Genau diese Daten bräuchten die Befunde des Prüfers vom 05.12.: Hinweislinie kreuzt Maßpfeil, Hilfslinie auf der
+Schnittlinie, Beschriftung überdeckt.
 
 ### Das Gate stimmt nicht mit dem Ziel überein
 
@@ -176,7 +193,7 @@ Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
   auf `None`, nie auf `False` (`pruefen.py` Zeilen 951–976 und 1190–1221). Ein Bericht mit 11 Lesbarkeitsbefunden ist
   „bestanden“ (Halter, 16:05). 4 dieser 11 stehen doppelt, einmal aus der PDF-Prüfung und einmal als Meldung
   `LESBARKEIT`. Verschieden sind 7.
-- Die Schleife soll aber „Prüfer bestanden und keine Z-LES-1“ erreichen. Am 05.12. folgten von 9 Code-Commits 6 aus
+- Gearbeitet wurde aber, bis auch die Hinweise weg waren. Am 05.12. folgten von 9 Code-Commits 6 aus
   Hinweisen (Z-LES-1 und Funktionsmaß), 2 aus Regressionen dieser Korrekturen (23f0e45, e230dd3) und einer aus dem
   Mangel Z-ANS-1 (092c5ba). Die Säule war schon bestanden; ihre
   beiden Hinweise lösten edc2092 aus.
@@ -208,9 +225,11 @@ Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
 ## 3. Vorschläge
 
 1. **Prüfer-Befunde zur maschinellen Prüfung machen, harte Z-LES-1 als Mangel.**
-   - Der Rückleser kennt Ansichtskörper, Kanten, Schraffur, Maß- und Hilfslinien, Pfeile und Hinweislinien je Maß
-     (`ist.masse`, c00041b, 82b9a96). Daraus lassen sich ohne Schätzung prüfen: Linie kreuzt Linie, Hilfslinie durch
-     Körper oder Schraffur, Linie auf Schnittlinie, Maß an einem nicht gezeichneten Punkt, Beschriftung überdeckt.
+   - Den Rückleser um die fehlenden Daten erweitern: Zahlenrechteck und Pfeile je Maß, Hinweislinien der Angaben,
+     Kanten je Ansicht, Schnittlinie, Lage der Ansichtsbeschriftung. Hilfslinien, Messpunkte und Schraffur hat er
+     schon (`ist.masse`, c00041b, 82b9a96).
+   - Damit lassen sich ohne Schätzung prüfen: Linie kreuzt Linie, Hilfslinie durch Körper oder Schraffur, Linie auf
+     der Schnittlinie, Maß an einem nicht gezeichneten Punkt, Beschriftung überdeckt.
    - Diese Befunde zählen als Mangel (neue Regel-ID oder Z-LES-1 `art: mangel` für die geometrisch eindeutigen Fälle).
    - Der Prüfer bekommt im Auftrag die Liste dessen, was schon maschinell geprüft ist, und urteilt nur über den Rest.
    - Effekt: Am Halter 05.12. wären 6 von 7 Befunden in `zeichnung pruefen` (5 s) aufgefallen statt im Prüfer (6 min)
@@ -223,8 +242,10 @@ Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
    - Darauf die Platzierung als reine Funktion laufen lassen. `seiten.py`, `reihen.py` und `angaben.hinweis_lagen_bewertet`
      sind schon ohne SolidWorks testbar. Je Blatt einen Score berechnen (Kreuzungen, Überdeckungen, Schraffurlänge,
      Abstand zur Ansicht) und gegen den letzten Stand vergleichen.
-   - Effekt: Die Regressionen vom 05.12. (LochbildZ, UrsprungZ, Schnitt A-A) wären vor dem Commit sichtbar gewesen,
-     in ~1 min statt 31 min. Die Live-Suite läuft dann einmal je Runde, nicht je Regel.
+   - Effekt: Die beiden Regressionen der Live-Suite vom 05.12. (LochbildZ, UrsprungZ) entstanden in der Wahl der
+     Hinweis- und Stummellage. Sie wären wahrscheinlich vor dem Commit sichtbar gewesen, in ~1 min statt 31 min. Die
+     Überdeckung der Beschriftung im Schnitt A-A hängt an Notizlagen aus SolidWorks. Sie wäre nur sichtbar, wenn diese
+     Lagen mit gespeichert sind. Die Live-Suite läuft dann einmal je Runde, nicht je Regel.
    - Grenze: Die PDF-Schleife (Reihen anlegen → PDF → nachrücken) bleibt live. Offline lässt sich nur die Wahl vor dem
      Anlegen nachrechnen.
 3. **Abbruchkriterium und Ausnahmeliste.**
@@ -233,15 +254,17 @@ Schraffur, obwohl die Hilfslinie auf der Kante lag. Behoben in 23f0e45.
      Einpassung im Schriftfeld, Projektionssymbol bis zur Entscheidung, ungeschnittene Draufsicht.
    - Übrige Hinweise gehen gesammelt an den Nutzer („ändern oder hinnehmen“), statt jeden sofort in eine neue Regel zu
      gießen.
-   - Effekt: Am 05.12. wäre die Säule nach dem ersten Prüfer-Lauf fertig gewesen; beim Halter blieben der Mangel und
-     die harten Kreuzungen. Der Prüfer-Auftrag wird kürzer.
+   - Effekt: Am 05.12. wäre die Säule nach dem ersten Prüfer-Lauf fertig gewesen (ihre beiden Hinweise lösten
+     edc2092 aus). Beim Halter blieben der Mangel und die harten Kreuzungen: Diese Runden entfallen nicht, mit
+     Vorschlag 1 werden sie nur früher gefunden. Wegfallen die wiederkehrenden Hinweise ohne Regel-ID (35 von 55), und
+     der Prüfer-Auftrag wird kürzer.
 4. **Ein gemeinsames Bewertungsmodell für Platzieren und Prüfen** (größerer Umbau, nach Vorschlag 2).
    - Eine Kostenfunktion: Kreuzungen, Überdeckungen, Schraffur, kleinere Maße innen nach DIN 406-11, Nähe zur Ansicht.
    - Kandidaten je Maß (Seite, Reihe, Lage der Zahl) und je Hinweis, gelöst mit Greedy plus lokaler Suche über alle
      Ansichten eines Blatts, statt der festen Schrittfolge mit Stufen 1,5/1,75/1,9/2.
    - `zeichnen` und `zeichnung pruefen` nutzen dieselbe Funktion. Dann gibt es keine Befunde, die das Platzieren nicht
      kennt.
-   - Effekt: Das Muster „Regel für Blatt X verschlechtert Blatt Y“ (10 Korrekturen) entfällt weitgehend. Aufwand nach
+   - Effekt: Das Muster „Regel für Blatt X verschlechtert Blatt Y“ (9 Korrekturen) entfällt weitgehend. Aufwand nach
      Schätzung 2–3 Arbeitstage plus Live-Abgleich.
 5. **Ablauf straffen.**
    - Live-Suite für Zeichnungen in einer SolidWorks-Sitzung, Neustart nur über der Speichergrenze: Zeichnungen haben
@@ -259,6 +282,7 @@ Reihenfolge der Umsetzung: 3 (sofort, nur Regeln und Prüfer-Auftrag) → 1 → 
 - Die Zuordnung „Modellarbeit“ ist eine Restgröße. Lücken unter 90 s gelten als Denken, auch wenn ein kurzer
   Hintergrundlauf läuft.
 - Die Klassifizierung der Commits ist von Hand nach Betreff und geänderten Modulen gemacht. Als „Korrektur“ zählt nur,
-  was der Commit-Text als Folge eines früheren Stands belegt.
+  was der Commit-Text als Folge eines früheren Stands belegt. Nachgelesen sind die Commit-Texte der Ketten oben;
+  7d24edc zählt nicht, weil die Lochbild-Tests schon vorher rot waren.
 - Von früheren Runden fehlen die Urteile auf der Platte, weil sie überschrieben werden. Die Zählung stützt sich auf die
   Agentenprotokolle. Läufe des Prüfers vor dem 28.11. gingen über allgemeine Agenten und sind nicht mitgezählt.
