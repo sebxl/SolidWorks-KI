@@ -1465,6 +1465,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
                   namen, satz.name, lizenz_sitzung))
+    aufz.sammle([aufz.datei(uebergabe_ziel), pdf, pdf.with_suffix(".png"), uebergabe_pfad],
+                f"{auftrag}__{zeichnung.stem}__lauf{lauf}")  # Referenzblätter (nur mit Schalter)
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
     return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,

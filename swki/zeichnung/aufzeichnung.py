@@ -23,6 +23,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import shutil
+import sys
 from collections.abc import Callable
 from numbers import Real
 from pathlib import Path
@@ -35,7 +38,8 @@ STRECKEN_AB = 2          # Listen mit so vielen Strecken gehen (Element für Ele
 # Aufrufe, deren Argumente und Ergebnis COM-Objekte tragen (Annotation je Maß): aufgezeichnet werden nur `roh` und das
 # Ergebnis über die Abbildung hier (ohne COM); der Nachlauf baut die Argumente aus `roh` (`gewechselte_masse`)
 NUR_ROH: dict[str, Callable] = {"gewechselte_masse": lambda erg: [(m, versatz) for _, m, versatz in erg]}
-ERGEBNIS_MAX = 10        # von einer Ergebnisliste (Lagen eines Hinweises, beste zuerst) die ersten so vielen und die Anzahl
+SAMMELN = "SWKI_PLATZIERUNG_SAMMELN"   # Umgebungsvariable: Sammelordner der Referenzblätter (nur Messläufe)
+ERGEBNIS_MAX = 10       # von einer Ergebnisliste (Lagen eines Hinweises, beste zuerst) die ersten so vielen und die Anzahl
 
 
 def _ist_strecke(x) -> bool:
@@ -220,3 +224,23 @@ def ablegen(pfad: Path, aufzeichnung: Aufzeichnung | None, meldungen: list[str],
         meldungen.append(f"PLATZIERUNG_NICHT_GESCHRIEBEN: {pfad.name} – Regressionsblatt fehlt (Nachlauf), "
                          "Zeichnung nicht betroffen")
     return ziel
+
+
+def sammle(dateien: list[Path], schluessel: str) -> Path | None:
+    """Referenzblätter für `werkzeuge.zeichnung_nachlauf` (Plan Task 10): Ist `SWKI_PLATZIERUNG_SAMMELN` gesetzt, werden
+    die vorhandenen `dateien` nach `<ordner>/<schluessel>/` kopiert (die Live-Tests löschen ihren Auftragsordner);
+    fehlende Dateien entfallen. Liefert den Zielordner, ohne Schalter oder bei einem Fehler None – ein Fehler (eine Zeile
+    auf stderr) bricht nie den Lauf ab. Nur für Messläufe, nie im Normalbetrieb."""
+    ordner = os.environ.get(SAMMELN)
+    if not ordner:
+        return None
+    try:
+        ziel = Path(ordner) / schluessel
+        ziel.mkdir(parents=True, exist_ok=True)
+        for d in dateien:
+            if d.exists():
+                shutil.copy2(d, ziel / d.name)
+        return ziel
+    except Exception as e:  # noqa: BLE001 – das Sammeln bricht nie einen Lauf ab
+        print(f"Blatt {schluessel} nicht gesammelt ({SAMMELN}) – {_grund(e)}", file=sys.stderr)
+        return None

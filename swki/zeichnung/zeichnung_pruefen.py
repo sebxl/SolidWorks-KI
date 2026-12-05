@@ -16,6 +16,7 @@ from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.konfig import lade_rechner, lade_standard
 from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
 from swki.spec.laden import lade_spec, lade_yaml
+from swki.zeichnung import aufzeichnung as aufz
 from swki.zeichnung.ist import Ist, ist_zu_dict
 from swki.zeichnung.massplan import Mass, _rund, massplan, massplan_meldungen
 from swki.zeichnung.pruefen import bewerte, masse_umbenennen, merkmale_zuordnen
@@ -129,5 +130,6 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
     bericht.update({"lauf": lauf, "kopf": {"ok": not kopf, "meldungen": kopf}, "ist": ist_zu_dict(ist),
                     "pdf": str(pdf) if pdf_ok else None,
                     "png": str(png) if png.exists() else None, "zeichnung": str(zeichnung)})
-    schreibe_uebergabe(lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht"), bericht)
+    pruefbericht = schreibe_uebergabe(lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht"), bericht)
+    aufz.sammle([pruefbericht], f"{auftrag}__{zeichnung.stem}__lauf{lauf}")  # Referenzblätter (nur mit Schalter)
     return bericht
