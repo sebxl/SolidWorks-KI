@@ -11,7 +11,7 @@ PRUEFUNGEN = (
 PFLICHT_IDS = (
     "Z-VOLL-1", "Z-VOLL-2", "Z-UEB-1", "Z-TOL-1", "Z-TOL-2", "Z-TOL-3", "Z-TOL-4", "Z-TOL-5", "Z-TOL-6",
     "Z-SAM-1", "Z-SAM-2", "Z-SAM-3", "Z-SAM-4", "Z-SAM-5", "Z-SAM-6", "Z-SAM-7", "Z-SCH-1", "Z-SCH-2", "Z-SCH-3",
-    "Z-ANS-1", "Z-ANS-2", "Z-ANS-3", "Z-LES-1", "Z-GEW-1", "Z-DRE-1",
+    "Z-ANS-1", "Z-ANS-2", "Z-ANS-3", "Z-LES-1", "Z-LES-2", "Z-GEW-1", "Z-DRE-1",
 )
 
 
@@ -72,3 +72,18 @@ def test_leere_datei(tmp_path):
     p.write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="leer"):
         lade_regeln(p)
+
+
+def test_z_les_2_im_katalog():
+    r = regel(lade_regeln(), "Z-LES-2")
+    assert (r.pruefung, r.art, r.herkunft, r.abdeckung) == ("lesbarkeit", "hart", "projekt", "voll")
+
+
+def test_abdeckung_vorgabe_und_werte():
+    assert _regel().abdeckung == "teil"
+    with pytest.raises(ValueError):
+        _regel(abdeckung="halb")
+
+
+def test_katalog_teil_hat_luecke():
+    assert all(r.abdeckung_luecke.strip() for r in lade_regeln() if r.abdeckung == "teil")

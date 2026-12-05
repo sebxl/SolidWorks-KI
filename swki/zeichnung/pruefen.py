@@ -73,15 +73,27 @@ def _mangel(regeln: list[Regel], id_: str, merkmal: str, text: str) -> dict:
 
 
 def _pruefung(id_: str, regeln: list[Regel], ids: tuple[str, ...], maengel: list[dict], unpruefbar: str | None = None,
-              hinweis: str | None = None) -> dict:
-    """Gemeinsame Form: harter Mangel → False; nur Hinweismängel oder nicht prüfbar → None; sonst True."""
+              hinweis: str | None = None, nicht_gelaufen: tuple[str, ...] = ()) -> dict:
+    """Gemeinsame Form: harter Mangel → False; nur Hinweismängel oder nicht prüfbar → None; sonst True. `stand` je
+    Regel in `ids`: True = gelaufen ohne Befund, False = harter Mangel dieser Regel, None = nicht gelaufen (`unpruefbar`
+    betrifft alle, `nicht_gelaufen` nur die genannten IDs) oder nur Hinweisbefund. Eine nicht gelaufene Regel macht `ok`
+    None, wenn kein harter Mangel vorliegt."""
     if any(regel(regeln, m["regel"]).art == "hart" for m in maengel):
         ok = False
-    elif maengel or unpruefbar:
+    elif maengel or unpruefbar or nicht_gelaufen:
         ok = None
     else:
         ok = True
-    d = {"id": id_, "regeln": list(ids), "ok": ok, "maengel": maengel}
+    stand = {}
+    for i in ids:
+        eigene = [m for m in maengel if m["regel"] == i]
+        if eigene and regel(regeln, i).art == "hart":
+            stand[i] = False
+        elif eigene or unpruefbar or i in nicht_gelaufen:
+            stand[i] = None
+        else:
+            stand[i] = True
+    d = {"id": id_, "regeln": list(ids), "stand": stand, "ok": ok, "maengel": maengel}
     text = "; ".join(t for t in (unpruefbar, hinweis) if t)
     if text:
         d["hinweis"] = text
@@ -929,26 +941,40 @@ def rahmen_texte(ist: Ist) -> tuple[str, ...]:
     return tuple(aus)
 
 
+# Z-LES-2 (harte Lesbarkeit, Design 2026-12-05 §5.1) bleibt im Berichtsmodus: Befunde gehen an Z-LES-1, `ok` ändert sich
+# nicht, der Stand von Z-LES-2 ist None. Scharf erst nach dem Messlauf (§5.6).
+Z_LES_2_SCHARF = False
+# Befundarten (PDF und Meldungen von `zeichnen`), die im Zielzustand Z-LES-2 sind; andere bleiben Z-LES-1
+_LES_2_ARTEN = ("text_ueber_text", "linie_durch_text", "ausserhalb")
+# Meldungen `LESBARKEIT: <art>`, die `zeichnung pruefen` selbst erhebt (PDF bzw. Rückleser): nur Bericht
+_LES_SELBST_GEPRUEFT = ("text_ueber_text", "linie_durch_text", "hilfslinie_in_fremder_ansicht")
+
+
+def les_regel() -> str:
+    """Regel für Befunde, die im Zielzustand Z-LES-2 sind: im Berichtsmodus Z-LES-1."""
+    return "Z-LES-2" if Z_LES_2_SCHARF else "Z-LES-1"
+
+
 def hilfslinien_in_fremder_ansicht(ist: Ist, regeln: list[Regel]) -> list[dict]:
-    """Z-LES-1 (Nutzer 04.12.2026, Kamerasäule: Hilfslinien der Hauptansicht liefen quer durch die Lücke bis in die
+    """Z-LES-2 (Berichtsmodus Z-LES-1; Nutzer 04.12.2026, Kamerasäule: Hilfslinien der Hauptansicht liefen quer durch die Lücke bis in die
     Seitenansicht und verbanden beide zu einem Rechteck): je Maß, dessen Hilfslinie in den Körper einer anderen Ansicht
     reicht (`seiten.hilfslinien_fremd`). Ansichten ohne gelesenen Körper (Einzelheit, ältere Prüfberichte) zählen
     nicht."""
     koerper = {a.name: a.koerper for a in ist.ansichten}
     masse = [(m.ansicht, m.name, m.hilfslinien) for m in ist.masse if m.hilfslinien]
-    return [_mangel(regeln, "Z-LES-1", "hilfslinie_in_fremder_ansicht",
+    return [_mangel(regeln, les_regel(), "hilfslinie_in_fremder_ansicht",
                     f"hilfslinie_in_fremder_ansicht: {name} ({ansicht}) reicht in {fremd}")
             for ansicht, name, fremd in hilfslinien_fremd(masse, koerper)]
 
 
 def hilfslinien_durch_schraffur(ist: Ist, regeln: list[Regel]) -> list[dict]:
-    """Z-LES-1 (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026: die Hilfslinie der 7,50 lief durch den ganzen
+    """Z-LES-2 (Berichtsmodus Z-LES-1; Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026: die Hilfslinie der 7,50 lief durch den ganzen
     Querschnitt und teilte ihn scheinbar): je Maß einer Schnittansicht, dessen Hilfslinien durch die Schraffur laufen,
     obwohl die Gegenseite weniger hätte (`IstMass.schraffur`). Ist es unvermeidbar, kein Befund (Organizer 05.12.:
     Funktionsmaß vor freier Seite, die kürzere Strecke)."""
     from swki.zeichnung.seiten import SCHRAFFUR_VORTEIL_MM
 
-    return [_mangel(regeln, "Z-LES-1", "hilfslinie_durch_schraffur",
+    return [_mangel(regeln, les_regel(), "hilfslinie_durch_schraffur",
                     f"hilfslinie_durch_schraffur: {m.name} ({m.ansicht}) {m.schraffur[0]:.1f} mm in der Schraffur, "
                     f"auf der Gegenseite {m.schraffur[1]:.1f} mm")
             for m in ist.masse if m.schraffur and m.schraffur[0] > SCHRAFFUR_VORTEIL_MM
@@ -957,30 +983,38 @@ def hilfslinien_durch_schraffur(ist: Ist, regeln: list[Regel]) -> list[dict]:
 
 def pruefe_lesbarkeit(pdf: Path | None, format_: str, regeln: list[Regel], rahmen_texte: tuple[str, ...] = (),
                       satz: fs.Formatsatz = fs.SW_STANDARD, ist: Ist | None = None) -> dict:
-    """Z-LES-1 (Hinweis): Befunde der PDF-Prüfung stehen in `maengel`, `ok` ist dann None. Ohne PDF, mit unbekanntem
-    Format oder ohne pymupdf ist die Lesbarkeit nicht geprüft (`ok` None, mit Grund). `rahmen_texte` (Task 4b): Texte
-    der Toleranzrahmen; ihre Zeilen im PDF gehen als gelegte Rahmen an `pruefe_pdf` (`rahmen=`), sonst gälte jede
-    Zelltrennlinie als Linie durch den Text. Mit `ist`: auch Hilfslinien in einer fremden Ansicht (unabhängig vom
-    PDF, aus dem Rückleser)."""
-    ids = ("Z-LES-1",)
+    """Z-LES-1 (Hinweis) und Z-LES-2 (hart, Berichtsmodus siehe `les_regel`): Befunde der PDF-Prüfung stehen in
+    `maengel`. Ohne PDF, mit unbekanntem Format oder ohne pymupdf ist die Lesbarkeit nicht geprüft (`ok` None, mit
+    Grund). `rahmen_texte` (Task 4b): Texte der Toleranzrahmen; ihre Zeilen im PDF gehen als gelegte Rahmen an
+    `pruefe_pdf` (`rahmen=`), sonst gälte jede Zelltrennlinie als Linie durch den Text. Mit `ist`: auch Hilfslinien in
+    einer fremden Ansicht (unabhängig vom PDF, aus dem Rückleser). Im Berichtsmodus ist der Stand von Z-LES-2 immer None
+    (nicht gelaufen), `ok` bleibt wie vor Z-LES-2."""
+    ids = ("Z-LES-1", "Z-LES-2")
     fremd = hilfslinien_in_fremder_ansicht(ist, regeln) + hilfslinien_durch_schraffur(ist, regeln) \
         if ist is not None else []
+
+    def ergebnis(maengel: list[dict], unpruefbar: str | None = None, lief_nicht: bool = False) -> dict:
+        nicht = ("Z-LES-2",) if (lief_nicht or not Z_LES_2_SCHARF) else ()
+        d = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=unpruefbar, nicht_gelaufen=nicht)
+        if not Z_LES_2_SCHARF and not lief_nicht:   # Berichtsmodus: `ok` wie bisher
+            d["ok"] = _pruefung("lesbarkeit", regeln, ids, maengel, unpruefbar=unpruefbar)["ok"]
+        return d
+
     if pdf is None:
-        return _pruefung("lesbarkeit", regeln, ids, fremd, unpruefbar="kein PDF: Lesbarkeit nicht geprüft")
+        return ergebnis(fremd, "kein PDF: Lesbarkeit nicht geprüft", True)
     if format_ not in FORMATE:
-        return _pruefung("lesbarkeit", regeln, ids, fremd,
-                         unpruefbar=f"Format {format_} unbekannt: Lesbarkeit nicht geprüft")
+        return ergebnis(fremd, f"Format {format_} unbekannt: Lesbarkeit nicht geprüft", True)
     try:
         rahmen = tuple((t, r) for t, r in texte(pdf) if t in set(rahmen_texte)) if rahmen_texte else ()
         befunde = pruefe_pdf(pdf, _ausschluss(format_, satz), rahmen=rahmen)
     except ImportError:
-        return _pruefung("lesbarkeit", regeln, ids, fremd,
-                         unpruefbar="pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft")
+        return ergebnis(fremd, "pymupdf fehlt (Extra pdf): Lesbarkeit nicht geprüft", True)
     maengel = list(fremd)
     for b in befunde:
         text = f"{b.art}: {b.text}" + (f" mit {b.anderes}" if b.anderes else "")
-        maengel.append(_mangel(regeln, "Z-LES-1", b.art, f"{text} (bei {b.rechteck_mm[0]:.0f}/{b.rechteck_mm[1]:.0f} mm)"))
-    return _pruefung("lesbarkeit", regeln, ids, maengel)
+        regel_id = les_regel() if b.art in _LES_2_ARTEN else "Z-LES-1"
+        maengel.append(_mangel(regeln, regel_id, b.art, f"{text} (bei {b.rechteck_mm[0]:.0f}/{b.rechteck_mm[1]:.0f} mm)"))
+    return ergebnis(maengel)
 
 
 # --- Soll-Lücken und Gesamturteil -----------------------------------------------------------------------------------------
@@ -1117,6 +1151,13 @@ def soll_luecken(meldungen: list[str]) -> list[dict]:
         if code in NUR_BERICHT:
             continue
         rest = meldung.partition(": ")[2]
+        if code == "LESBARKEIT":   # nach der Befundart hinter dem Code (Design 2026-12-05 §5.1)
+            art = rest.split(" ", 1)[0]
+            if art in _LES_SELBST_GEPRUEFT:
+                continue
+            if art == "ausserhalb":
+                aus.append({"pruefung": "lesbarkeit", "regel": les_regel(), "merkmal": art, "text": meldung})
+                continue
         if code in MELDUNG_REGEL:
             pruefung, regel_id = _regel_der_meldung(code, meldung)
             merkmal = "sammelangabe" if code.startswith("SAMMELANGABE") else re.split(r"[\s:]", rest)[0]
@@ -1196,6 +1237,12 @@ def _nachtragen(p: dict, regeln: list[Regel], neu: list[dict]) -> None:
         p["ok"] = False
     elif p["ok"] is True and neu:
         p["ok"] = None
+    for m in neu:   # Stand je Regel fortschreiben (alte Berichte ohne `stand` bleiben ohne)
+        if m["regel"] in p.get("stand", {}):
+            if regel(regeln, m["regel"]).art == "hart":
+                p["stand"][m["regel"]] = False
+            elif p["stand"][m["regel"]] is True:
+                p["stand"][m["regel"]] = None
 
 
 def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list[Regel], pdf: Path | None = None,

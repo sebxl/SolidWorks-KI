@@ -23,6 +23,8 @@ class Regel:
     beleg: str  # A | B | C: nur die Norm- und Praxisstütze
     art: str  # hart | hinweis
     herkunft: str  # norm | projekt (Entscheidung des Nutzers oder des Designs)
+    abdeckung: str = "teil"  # voll | teil | nein: wie weit die maschinelle Prüfung die Regel abdeckt
+    abdeckung_luecke: str = ""  # bei teil: was die Prüfung nicht abdeckt (der Prüfer prüft es mit)
 
     def __post_init__(self):
         def fehler(grund: str):
@@ -36,6 +38,8 @@ class Regel:
             fehler(f"art {self.art!r} ungültig")
         if self.herkunft not in ("norm", "projekt"):
             fehler(f"herkunft {self.herkunft!r} ungültig")
+        if self.abdeckung not in ("voll", "teil", "nein"):
+            fehler(f"abdeckung {self.abdeckung!r} ungültig")
         if not self.text.strip() or not self.quelle.strip():
             fehler("text und quelle dürfen nicht leer sein")
         if self.herkunft == "projekt" and "Nutzer" not in self.quelle and "Design" not in self.quelle:
