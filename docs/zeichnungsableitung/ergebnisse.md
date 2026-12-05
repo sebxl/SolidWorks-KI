@@ -1238,6 +1238,15 @@ Grenzen:
 - **Bauweg-Änderung braucht neue Freigabe (Plan 2026-12-04, offener Punkt):** Änderungsaufträge bauen aus der
   freigegebenen Kopie – eine reine Bauweg-Änderung braucht deshalb eine neue Freigabe, auch bei gleicher Prüfsumme.
   Für swki klären: Bauweg aus der Arbeitsdatei, Anforderungen aus der Kopie (wie bei Einzelteilen)?
+- **Offene Abweichung: Mittellinie am Langloch (Nutzerentscheidung 18.11.2026 „keine automatischen Langloch-Marken“):**
+  Seit 04.12.2026 zeichnet swki am Langloch eine Mittellinie, aber nur, wenn ein toleriertes Lagemaß sie als Bezug braucht
+  (Kamerahalter AP68-KH-R2: „17,00 ±0,10“ ab der Anlagekante zur Langlochmitte), sonst keine Marke. Dem Nutzer zweimal
+  vorgelegt (über den Organizer), keine Antwort; Organizer 05.12.2026: so lassen und als offene Abweichung führen.
+- **`halbzeug` ist kein reines Zeichnungsfeld:** Eine Änderung nur des Halbzeugs (Schriftfeld Rohmaß) macht einen
+  gebauten Lauf veraltet (`freigabe.ZEICHNUNGSFELDER` enthält nur `zeichnungsnummer`, `werkstoff`,
+  `zeichnungshinweise`). Die Felder Halbzeug und Rohmaß kommen noch als Teil-Eigenschaft (`$PRPSHEET`) ins Schriftfeld;
+  als Zeichnungsfeld bräuchten sie das Umhängen wie Nummer und Werkstoff. Prüfen, ob `halbzeug` dazugehört (ändert die
+  Geometrie nicht). Anlass: Prüfstation Rev2 auf 7075 (05.12.2026) – dort ohnehin Neubau wegen `material`.
 - **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet; mit Krampe-Format seit 28.11. erledigt, gilt nur noch im SW-Rückfall):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
   durch, weil die SW-2025-Vorlage Benennung und Dokumentart nicht zeigt (auch an der Prüfstation). Alternative: bis
   Z1.5 nur als Hinweis führen.
