@@ -280,6 +280,28 @@ def kante_auf_gerade(punkt: tuple[float, float], richtung: str, kanten: list[Kan
     return min(kandidaten, key=lambda k: _abstand_strecke(ende, k.a, k.e)) if kandidaten else None
 
 
+def leere_bogenmitte(p: tuple[float, float], k: Kante, kanten: list[Kante]) -> bool:
+    """Setzt ein Maß in `p` an der Mitte eines Bogens an (Kante `k`, z. B. aus `kante_am_punkt`), um die kein Vollkreis
+    liegt (Langloch, Nutende)? Dort braucht es ein Mittelpunktkreuz (Nutzer 05.12.2026, Kamerahalter)."""
+    if not k.kreis or math.dist(k.kreis[0], p) > PUNKT_TOL_MM or math.dist(k.a, k.e) < 1e-3:
+        return False
+    return not any(x.kreis and math.dist(x.a, x.e) < 1e-3 and math.dist(x.kreis[0], k.kreis[0]) <= PUNKT_TOL_MM
+                   for x in kanten)
+
+
+def marken_boegen(punkte: list[tuple[str, tuple[float, float], tuple | None]], kanten: list[Kante]) -> list[Kante]:
+    """Bögen, an deren Mitte ein Maß ansetzt (`punkte`: (Richtung, Bezugspunkt, Hilfslinie) je Maßende, Blatt-mm) und
+    um die kein Vollkreis liegt – sie bekommen ein Mittelpunktkreuz (Nutzer 05.12.2026: „Ja, nur dann“; sonst keine
+    automatischen Langloch-Marken, 18.11.). Je Bogenmitte einer."""
+    aus: list[Kante] = []
+    for richtung, p, h in punkte:
+        k = kante_am_punkt(p, richtung, kanten, h)
+        if k is not None and leere_bogenmitte(p, k, kanten) and \
+                all(math.dist(k.kreis[0], x.kreis[0]) > PUNKT_TOL_MM for x in aus):
+            aus.append(k)
+    return aus
+
+
 def bogen_des_langlochs(loch: tuple, kanten: list[Kante], ende: tuple[float, float]) -> Kante | None:
     """Toleriertes Lagemaß zur Langlochmitte (Nachbesserung A): der Langlochbogen (Mitte auf einer der beiden
     Bogenmitten von `mittellinien.langloch`), dessen Mitte der Maßlinie am nächsten liegt – er trägt die gemessene

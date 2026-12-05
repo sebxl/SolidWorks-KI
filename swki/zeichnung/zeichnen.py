@@ -86,7 +86,8 @@ EINZELHEIT_RAND_MM = 2.0                     # Rand des Einzelheit-Rechtecks um 
 KANTE_SICHTBAR = 1                           # swViewEntityType_e.swViewEntityType_Edge
 RADIAL = 5                                   # swDimensionType_e.swRadialDimension
 HILFSLINIE_LUECKE_MM = 1.0                   # Lücke zwischen Bezug und Hilfslinie (Live: Ursprung 223,0, Hilfslinie ab 222,0)
-MITTELLINIE_UEBERSTAND_MM = 3.0              # Mittellinie so weit über den Körper hinaus
+SCHNITT_VERSATZ_MM = 3.0                     # Schnittlinie so weit neben der Merkmalsmitte (Blatt-mm, `schnitthoehe`)
+MITTELLINIE_UEBERSTAND_MM = 3.0             # Mittellinie so weit über den Körper hinaus
 MITTENBEZUG = ("ursprung", "mitte")          # Maßprotokoll: Bezüge, die eine Mittellinie brauchen
 RADIUS_ABSTAND_MM = 8.0                      # Zahl eines Radiusmaßes so weit hinter dem Bogen (Blatt-mm)
 ZEICHENBREITE_MM = 2.6                       # geschätzte Breite eines Zeichens der Maßzahl (Live: „200,00“ 16,8 mm)
@@ -217,16 +218,34 @@ def _laengsschnitt(drw, stirn, buchstabe: str = "A"):
     return drw.CreateSectionViewAt5(x0 - ABSTAND_PROBE_M, ym, 0, buchstabe, 0, None, 0)
 
 
+def schnitthoehe(kanten: list[tuple]) -> float:
+    """Blatt-y der waagrechten Schnittlinie durch ein Merkmal (Kanten wie `_kanten`: (Anfang, Ende, Bogen)). Mitte der
+    Kanten – außer das Merkmal hat senkrechte gerade Kanten (Langloch, Tasche): dann `SCHNITT_VERSATZ_MM` neben der
+    Mitte, höchstens ein Viertel ihrer Länge, also noch im geraden Teil. Auf der Mitte lag die Hilfslinie des
+    Lagemaßes zur Langlochmitte genau auf der Schnittlinie (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026); ein
+    Kreis bleibt auf der Mitte (dort zeigt der Schnitt den ganzen Durchmesser)."""
+    ys = [p[1] for a, e, _ in kanten for p in (a, e)]
+    ym = (min(ys) + max(ys)) / 2
+    gerade = [(a, e) for a, e, b in kanten if b is None and abs(a[0] - e[0]) < 0.01 and abs(a[1] - e[1]) > 0.01]
+    if not gerade:
+        return ym
+    lo = max(min(a[1], e[1]) for a, e in gerade)   # Bereich, den alle senkrechten Kanten abdecken
+    hi = min(max(a[1], e[1]) for a, e in gerade)
+    if not lo < ym < hi:
+        return ym
+    return ym + min(SCHNITT_VERSATZ_MM, (hi - ym) / 2)
+
+
 def _fraesschnitt(drw, mu, haupt, durch: tuple[str, ...], buchstabe: str = "A"):
     """Nutzer 19.11.2026: Taschentiefe in der unteren Ansicht ohne sichtbaren Bezug → untere Ansicht als Schnitt A-A.
     Schnittlinie waagrecht durch die Mitte des ersten Merkmals aus `durch` (seine sichtbaren Kanten in der Hauptansicht),
     über den Umriss hinaus; Schnitt darunter, Blick von oben wie die Projektion nach Methode 1
     (spikes/z1_diag_frässchnitt.py: ohne `ChangeDirection` liegt die Taschenöffnung unten wie in der Projektion)."""
     kanten = _kanten(mu, haupt)
-    punkte = next(([p for a, e, _ in kanten[m] for p in (a, e)] for m in durch if kanten.get(m)), None)
-    if not punkte:
+    eigene = next((kanten[m] for m in durch if kanten.get(m)), None)
+    if not eigene:
         return None
-    ym = (min(p[1] for p in punkte) + max(p[1] for p in punkte)) / 2
+    ym = schnitthoehe(eigene)
     x0, y0, x1, _ = _umriss_mm(haupt)
     _waehle_ansicht(drw, haupt)
     a, b = _in_ansicht(haupt, (x0 - 5) / 1000, ym / 1000), _in_ansicht(haupt, (x1 + 5) / 1000, ym / 1000)
@@ -518,6 +537,38 @@ def _mittellinien(drw, mu, views: dict, plan: list
         drw.ClearSelection2(True)
         je[rolle] = linien_rolle
     return je, meldungen, umhaengen, langloecher
+
+
+KREUZ_EINZELN = 2   # swCenterMarkStyle_e.swCenterMark_Single
+
+
+def _bogen_marken(drw, mu, views: dict) -> list[str]:
+    """Nutzer 05.12.2026 („Ja, nur dann“, Kamerahalter): ein Mittelpunktkreuz an jedem Bogen (Langloch, Nutende), an
+    dessen Mitte ein lineares Maß ansetzt (`anforderungen_setzen.marken_boegen`) – Bogen wählen
+    (`IView.SelectEntity`), `IDrawingDoc.InsertCenterMark3(Einzeln, nicht fortpflanzen, kein Langloch-Satz)`. Sonst
+    keine automatischen Langloch-Marken (18.11.). Das Maß hängt an der Bogenmitte (Modellmaß der Skizze bzw.
+    Zeichnungsmaß mit Bogenbedingung Mitte); die Zeichnungsprüfung erkennt die Kreuze als Bezug."""
+    meldungen = []
+    for rolle, v in views.items():
+        punkte = []
+        for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
+            try:
+                h = anf.hilfslinien(dd)
+            except Exception:  # noqa: BLE001 – COM: Maß ohne lesbare Hilfslinien
+                h = None
+            if h is not None:
+                punkte += [(h[0], p, linie) for p, linie in zip(h[2], h[1])]
+        if not punkte:
+            continue
+        kanten = anf.sichtbare_kanten(mu, v)
+        for k in anf.marken_boegen(punkte, kanten):
+            drw.ClearSelection2(True)
+            drw.ActivateView(_ruf(v, "GetName2"))
+            if k.obj is None or not v.SelectEntity(k.obj, False) or drw.InsertCenterMark3(KREUZ_EINZELN, False,
+                                                                                          False) is None:
+                meldungen.append(f"KREUZ_NICHT_GESETZT: Bogenmitte ({k.kreis[0][0]:.0f}, {k.kreis[0][1]:.0f}) in {rolle}")
+        drw.ClearSelection2(True)
+    return meldungen
 
 
 EINZELHEIT_BUCHSTABEN = "ZYXWVUTSRPNMLKJHGFEDCBA"  # ab Z rückwärts, ohne I, O, Q (recherche.md: TUM, Beleg B)
@@ -1321,6 +1372,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         # verbreitern die Zahl). Toleranz und Zusatz nur an Zeichnungsmaßen (Spike Stufe 4: am Modellmaß verloren).
         namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan, umhaengen, langloecher)
         meldungen += d_meld + anf.zusaetze_setzen(views, plan, namen, nur=set(namen))
+        meldungen += _bogen_marken(drw, mu, views)   # nach dem Umhängen: auch die neuen Zeichnungsmaße zählen
         anmerkungen: list[anf.Anmerkung] = []
         meldungen += anf.anmerkungen_setzen(drw, mu, views, plan, achsen,
                                             {f["id"]: f.get("typ") for f in spec.get("features", [])},

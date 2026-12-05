@@ -785,3 +785,23 @@ def test_kantenmass_abgelehnt_naechste_ansicht(monkeypatch):
     drw = _Drw()
     assert z._kantenmasse_setzen(drw, _Mu(), views, [m], {"haupt": 2, "seite": 1}, meld) == {"seite": 1}
     assert meld == [] and drw.aufrufe == 2
+
+
+def test_schnittlinie_neben_der_langlochmitte():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): die Schnittlinie A-A lag auf der Langlochmitte, die
+    Hilfslinie des Lagemaßes zur Mitte (30,00) genau darauf. Jetzt 3 mm daneben, im geraden Teil des Langlochs."""
+    s, r = 184.12, 2.75   # senkrechtes Langloch: Bögen um y 184,12 und 214,12
+    kanten = [((185.37, s), (185.37, s + 30), None), ((190.87, s), (190.87, s + 30), None),
+              ((185.37, s), (190.87, s), ((188.12, s), r)), ((185.37, s + 30), (190.87, s + 30), ((188.12, s + 30), r))]
+    y = z.schnitthoehe(kanten)
+    assert y == pytest.approx(199.12 + 3.0) and s < y < s + 30
+
+
+def test_schnittlinie_durch_kreis_bleibt_auf_der_mitte():
+    kanten = [((10.0, 5.0), (10.0, 5.0), ((7.0, 5.0), 3.0))]
+    assert z.schnitthoehe(kanten) == pytest.approx(5.0)
+
+
+def test_schnittlinie_kurzes_gerades_stueck_bleibt_im_geraden_teil():
+    kanten = [((0.0, 9.0), (0.0, 11.0), None), ((4.0, 9.0), (4.0, 11.0), None)]
+    assert 10.0 < z.schnitthoehe(kanten) < 11.0

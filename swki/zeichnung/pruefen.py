@@ -981,6 +981,7 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     # Bezeichnung der Ansichten, sichtbarer Bezug
     "EINZELHEIT_BUCHSTABE": ("ansichten", "Z-ANS-2"), "SCHNITT_BUCHSTABE": ("ansichten", "Z-ANS-2"),
     "BEZUG_OHNE_KANTE": ("ansichten", "Z-ANS-1"), "MITTELLINIE_NICHT_GEZEICHNET": ("ansichten", "Z-ANS-1"),
+    "KREUZ_NICHT_GESETZT": ("ansichten", "Z-ANS-1"),   # Nutzer 05.12.2026: Bogenmitte mit Maß ohne Mittelpunktkreuz
     # Plan 2026-12-04 Punkt 4: Bohrungsangabe in einer Ansicht von der Gegenseite (Senkung, Fase, Sackloch verdeckt)
     "ANGABE_GEGENSEITE": ("ansichten", "Z-ANS-1"),
     # Anforderungen: Regel der Angabe

@@ -199,14 +199,33 @@ def verdeckt(punkte: list[tuple[float, float]], richtung: str, linien: list[tupl
     """Wahr, wenn ein Bezugspunkt des Maßes weder an einer sichtbaren Kante (`anforderungen_setzen.kante_am_punkt`,
     dieselbe Streckenregel wie beim Umwandeln, mit verlängerter Kante bei einer virtuellen Fasenecke) noch an einer
     gedachten scharfen Ecke (`virtuelle_ecke`) noch auf einer Mittellinie (`PUNKT_TOL_MM`) liegt – Maß an verdeckter
-    Kante oder ohne sichtbaren Bezug (Z-ANS-1)."""
+    Kante oder ohne sichtbaren Bezug (Z-ANS-1). Nutzer 05.12.2026 (Kamerahalter, Bogenabstand des Langlochs): die Mitte
+    eines Bogens (kein Vollkreis um dieselbe Mitte) ist nur mit gezeichnetem Mittelpunktkreuz (`kreuz_linien`) oder
+    Mittellinie durch den Punkt ein Bezug – die Bogenmitte selbst ist leer."""
+    def auf_mittellinie(p):
+        return any(anf._abstand_strecke(p, a, e) <= anf.PUNKT_TOL_MM for a, e in mittellinien)
+
     for p, h in zip(punkte, linien):
-        if anf.kante_am_punkt(p, richtung, kanten, h, massstab) is not None or virtuelle_ecke(p, kanten):
+        k = anf.kante_am_punkt(p, richtung, kanten, h, massstab)
+        if k is not None and anf.leere_bogenmitte(p, k, kanten):
+            if auf_mittellinie(p):
+                continue
+            return True
+        if k is not None or virtuelle_ecke(p, kanten):
             continue
-        if any(anf._abstand_strecke(p, a, e) <= anf.PUNKT_TOL_MM for a, e in mittellinien):
+        if auf_mittellinie(p):
             continue
         return True
     return False
+
+
+KREUZ_ARM_MM = 1.5    # halbe Armlänge, mit der ein gelesenes Mittelpunktkreuz als Mittellinie zählt
+
+
+def kreuz_linien(mitten: list[tuple[float, float]]) -> list[tuple]:
+    """Mittelpunktkreuze (Blatt-mm) als zwei kurze Linien je Kreuz – `verdeckt` zählt Punkte auf ihnen als Bezug."""
+    a = KREUZ_ARM_MM
+    return [s for x, y in mitten for s in (((x - a, y), (x + a, y)), ((x, y - a), (x, y + a)))]
 
 
 # --- COM ------------------------------------------------------------------------------------------------------------
@@ -251,6 +270,23 @@ def _mittellinien(view) -> list[tuple]:
             a, e = _ruf(sg, "GetStartPoint2"), _ruf(sg, "GetEndPoint2")
             aus.append((((px + s * a.X) * 1000, (py + s * a.Y) * 1000), ((px + s * e.X) * 1000, (py + s * e.Y) * 1000)))
         except Exception:  # noqa: BLE001 – COM: Segment ohne Punkte
+            continue
+    return aus
+
+
+MITTELPUNKTKREUZ = 13   # swAnnotationType_e.swCenterMarkSym
+
+
+def _kreuze(view) -> list[tuple[float, float]]:
+    """Mittelpunktkreuze der Ansicht in Blatt-mm (`IView.GetAnnotations`, `IAnnotation.GetType` = swCenterMarkSym,
+    `IAnnotation.GetPosition` in Blatt-m; `IView.GetCenterMarks` kennt nur Kreuze aus Features)."""
+    aus = []
+    for ann in list(_ruf(view, "GetAnnotations") or ()):
+        try:
+            if _ruf(ann, "GetType") == MITTELPUNKTKREUZ:
+                x, y = list(_ruf(ann, "GetPosition"))[:2]
+                aus.append((x * 1000, y * 1000))
+        except Exception:  # noqa: BLE001 – COM: Anmerkung ohne Lage
             continue
     return aus
 
@@ -464,7 +500,7 @@ def _lies(app, drw, rollen: dict[str, str]) -> Ist:
             kanten = anf.sichtbare_kanten(mu, v)
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner),
                                         _beschriftung(v, typ), None if typ == EINZELHEIT else koerper(kanten)))
-            masse += _masse(v, name, kanten, _mittellinien(v), meldungen)
+            masse += _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen)
         v = _ruf(v, "GetNextView")
     for rolle, name in rollen.items():
         if not any(a.name == name for a in ansichten):
