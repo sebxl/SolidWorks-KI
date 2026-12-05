@@ -1305,6 +1305,35 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   Einzelheitsbild; der Lauf fiel in eine Codeänderung, einzeln auf e230dd3 grün). Nach e230dd3 **19/19**. Vorschau
   Kamerahalter und Kamerasäule (Scratch-Kopien): `zeichnung pruefen` ohne Befund, Teil-SHA unverändert.
 
+### Gesamtmaß je Achse (Zeichnungsprüfer lauf-6 Kamerahalter, Z-VOLL-1, 05.12.2026)
+
+- **Befund:** lauf-6 des Kamerahalters (gezeichnet mit 0ffae3b) maschinell ohne Befund, vom `zeichnungspruefer` aber
+  abgelehnt: die Teiltiefe 50 (Y 208,3…258,3) stand nirgends. Die Kamerasäule (210/24/25), die Spannplatte und
+  SäuleZ bekommen ihre Gesamtmaße aus dem Grundkörper (Rechteck und Tiefe eines Features). Der Halter setzt sich in
+  der Tiefe aus drei Features zusammen (f4 38,5 + f1 10 + f5 1,5), kein Feature hat die Gesamtstrecke. Die
+  `MASS_ENTFAELLT` von D2@f4_skizze/D2@f5_skizze (Höhe 60, gleiche Strecke wie D2@f1_skizze) sind nicht die Ursache.
+  Die 60 steht weiter.
+- **Regel** (`massplan._gesamtmasse`): Jede Achse des Hüllquaders (`modell.huelle`) bekommt ein Gesamtmaß. Steht die
+  Strecke schon im Plan (gleiche Lage, oder Längenmaß aus dem Modell mit gleichem Wert ohne eigene Strecke, z. B. am
+  Polygon), kommt nichts dazu. Sonst legt die Kette der Features es fest, und es kommt als **Hilfsmaß in Klammern**
+  dazu (`Mass.hilfsmass`, Kantenmaß `gesamt:<achse>`, Lage nach den bestehenden Regeln für Kantenmaße;
+  `IDisplayDimension.ShowParenthesis`; scheitert das: `KLAMMER_NICHT_GESETZT`, Z-VOLL-1). Protokoll:
+  `GESAMTMASS_HILFSMASS`. Betroffen in den Referenzen nur Kamerahalter z (50) und UrsprungZ z (42).
+- **Prüfung** (`pruefen._abgleich`, `pruefe_vollstaendig`): Ein Hilfsmaß findet nur ein Maß in Klammern. Fehlt es,
+  meldet `zeichnung pruefen` „fehlt: Gesamtmaß … als Hilfsmaß in Klammern“ als Z-VOLL-1. Z-UEB-1 lässt Maße in Klammern
+  aus (wie bisher).
+- **Grenze:** Ohne Hüllquader (Drehteil, Features außerhalb des Quadermodells) kommt kein Gesamtmaß dazu und wird
+  keins geprüft. Dort bleibt es beim Zeichnungsprüfer.
+- Vorschau Kamerahalter (Scratch-Kopie): „(50,00)“ links an Schnitt A-A, über die ganze Tiefe, frei; die übrigen
+  Ansichten unverändert, `zeichnung pruefen` ohne Befund. Kamerasäule unverändert (14 Maße), ohne Befund.
+  Die zwei Z-LES-1-Hinweise (Pfeilschaft A an der Hilfslinie der 30,00, Hinweislinie f3 an 38,50/16,35) bleiben
+  Hinweise.
+- **Offen:** Live-Suite nach fb66ab1 abgebrochen (5/19 grün, übrige 14 nicht gelaufen), weil ab dann keine neuen
+  Platzierungs- oder Prüfregeln auf diesen Branch kommen (Nutzer 05.12.: Paket „Prüfung schärfen“ zuerst, Branch
+  `claude/zeichnung-pruefung-schaerfen` ab fb66ab1). lauf-6 trägt noch das Halterblatt von 0ffae3b (sha256_slddrw
+  87a0f977…, Urteil: Z-VOLL-1); die Säule ist bestanden (7c929ad7…). Den Halter zeichnet die Zeichnungs-Sitzung nach
+  dem Paket neu, gegen die schärfere Prüfung (Nutzer 05.12.: „Nach dem Paket“).
+
 ## Offen für Z1.3/Z1.4
 
 - **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
