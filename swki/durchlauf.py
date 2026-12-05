@@ -100,8 +100,33 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict, baugrup
         teile.append(f"Zeichnung (PDF, PNG): {', '.join(bilder)}.")
     teile.append(f"Regelkatalog: {PROJEKT / 'swki' / 'wissen' / 'zeichnungsregeln.yaml'}.")
     teile.append(f"Gib im Urteil das Feld sha256_slddrw mit genau diesem Wert zurück: {sha}.")
+    teile.extend(_pruefstand_saetze(bericht, spec_pfad, baugruppe is not None, bilder))
     teile.append("Lies alle genannten Dateien in deiner ersten Antwort parallel. Antworte nur mit dem JSON-Urteil.")
     return " ".join(teile)
+
+
+def _pruefstand_saetze(bericht: dict, spec_pfad: Path, aus_baugruppe: bool, bilder: list[str]) -> list[str]:
+    """Drei Sätze für den Zeichnungsprüfer (Design 2026-12-05 §5.3): was die Maschine entschieden hat, was offen bleibt,
+    welche Ausnahmen gelten. Die Übergabe `zeichnung.json` liegt neben dem PDF; fehlt sie, gilt `uebergabe=None`."""
+    import json
+
+    from swki.zeichnung.ausnahmen import geltende, lade_ausnahmen
+    from swki.zeichnung.pruefen import maschinell_entschieden
+    from swki.zeichnung.regeln import lade_regeln
+    from swki.zeichnung.zeichnen import uebergabe_datei
+
+    uebergabe = None
+    if bilder:
+        datei = uebergabe_datei(Path(bilder[0]).parent, spec_pfad, aus_baugruppe)
+        try:
+            uebergabe = json.loads(datei.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            uebergabe = None
+    entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
+    ausnahmen = geltende(lade_ausnahmen(), uebergabe)
+    return [f"Maschinell entschieden (nicht systematisch nachprüfen): {', '.join(entschieden) or 'nichts'}.",
+            f"Nicht oder nur teilweise maschinell geprüft – bitte prüfen: {'; '.join(offen) or 'nichts'}.",
+            "Bekannte Ausnahmen (nie melden): " + ("; ".join(f"{a.id}: {a.text}" for a in ausnahmen) or "keine") + "."]
 
 
 def _zeichnung_entfaellt(spec_pfad: Path) -> dict | None:

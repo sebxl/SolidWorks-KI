@@ -32,7 +32,11 @@ die Zeichnung, nicht den Bauweg. Lies deshalb alle genannten Dateien in deiner e
 6. `nicht_geprueft` und Prüfungen mit `ok: null`: Sie sind nicht „ok“. Beurteile am PDF, was die Maschine nicht prüfen konnte,
    und nenne es als Mangel oder Hinweis. Regeln mit `art: hinweis` gehören in `hinweise`; alle mit `art: hart` in `maengel`, auch bei `herkunft: projekt`
    und Beleg C (z. B. Z-ANS-1, Vorgabe des Nutzers).
-7. Mängel, die schon in `maengel` des Prüfberichts stehen, führst du nicht noch einmal auf. Melde nur zusätzliche.
+7. Was der Auftrag als „Maschinell entschieden“ nennt, prüfst du nicht systematisch nach. Siehst du am Bild einen klaren
+   Widerspruch (die Maschine sagt ok, das Bild zeigt den Fehler), meldest du ihn als Mangel mit dem Zusatz „maschinell nicht
+   erkannt“ – das ist ein Fehler der Prüfung. Was der Auftrag als „Nicht oder nur teilweise maschinell geprüft“ nennt (bei
+   teilweiser Prüfung mit der Lücke), prüfst du selbst am Bild. „Bekannte Ausnahmen“ meldest du nie.
+8. Mängel, die schon in `maengel` des Prüfberichts stehen, führst du nicht noch einmal auf. Melde nur zusätzliche.
 
 ## Antwort (genau dieses JSON, sonst nichts)
 Gib nur das rohe JSON-Objekt aus – ohne Code-Fences, ohne Text davor oder danach. Das Format ist das des Teil-Prüfers

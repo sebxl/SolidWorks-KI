@@ -1282,3 +1282,30 @@ def bewerte(ist: Ist, plan: list[Mass], spec: dict, standard: dict, regeln: list
             "pruefungen": list(pruefungen.values()),
             "maengel": [{"pruefung": p["id"], **m} for p in pruefungen.values() for m in p["maengel"]],
             "meldungen": list(dict.fromkeys(list(meldungen) + list(meldungen_soll) + list(ist.meldungen)))}
+
+
+def maschinell_entschieden(bericht: dict, regeln: list[Regel]) -> tuple[list[str], list[str]]:
+    """Für den Prüfer-Auftrag (Design 2026-12-05 §5.3): (entschieden, offen) aus dem konkreten Prüfbericht.
+    Entschieden ist eine Regel nur, wenn jede Prüfung, die sie führt, ihren Stand True/False meldet (gelaufen) und der
+    Katalog `abdeckung: voll` sagt. Alles andere ist offen: `teil` mit der Lücke („Z-ANS-1 (teilweise: …)“), sonst die ID
+    mit dem `hinweis` der Prüfung, falls vorhanden. Ältere Berichte ohne `stand` gelten als nicht gelaufen."""
+    stand: dict[str, list] = {}
+    grund: dict[str, str] = {}
+    for p in bericht.get("pruefungen") or []:
+        st = p.get("stand") or {}
+        for rid in p.get("regeln") or []:
+            stand.setdefault(rid, []).append(st.get(rid))
+            if p.get("hinweis") and rid not in grund:
+                grund[rid] = str(p["hinweis"])
+    katalog = {r.id: r for r in regeln}
+    entschieden: list[str] = []
+    offen: list[str] = []
+    for rid, werte in stand.items():
+        r = katalog.get(rid)
+        if r is not None and r.abdeckung == "voll" and all(w is not None for w in werte):
+            entschieden.append(rid)
+        elif r is not None and r.abdeckung == "teil":
+            offen.append(f"{rid} (teilweise: {r.abdeckung_luecke})")
+        else:
+            offen.append(f"{rid} ({grund[rid]})" if rid in grund else rid)
+    return sorted(entschieden), sorted(offen)
