@@ -982,8 +982,10 @@ Befunde der Kopie (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`), jeweils allgemei
   Mittellinie. Ein toleriertes Maß wird dauerhaft an der Bogenmitte auf der Seite der Maßlinie (`bogen_des_langlochs`,
   gleiche gemessene Koordinate; Bogenbedingung Mitte `IDimension.SetArcEndCondition`, falls der Wert abweicht) – live
   „17,00 ±0,10“ nach dem Wiederöffnen; ein untoleriertes bleibt Modellmaß an der Mittellinie (Rückleser: Punkt auf
-  einer Konstruktionslinie der Ansicht). **Abweichung von der Nutzerentscheidung 18.11.** („keine automatischen
-  Langloch-Marken“): gezeichnet wird nur die Linie, die ein Maß als Bezug braucht – keine Marke an jedem Langloch.
+  einer Konstruktionslinie der Ansicht). Gezeichnet wird nur die Linie, die ein Maß als Bezug braucht – keine Marke an
+  jedem Langloch. Seit dem **Nutzerentscheid 05.12.2026 („Ja, nur dann“)** ist das die Regel, keine Abweichung mehr:
+  Mittelpunktkreuze an den Bögen eines Langlochs und seine Mittellinie nur, wenn ein Maß an ihnen hängt; sonst gilt
+  weiter „keine automatischen Langloch-Marken“ (18.11.). Umsetzung im Abschnitt „Nachbesserung Prüfstation lauf-6“.
 - **Tiefenmaße im Frässchnitt** (D1@f1 10, D1@f5 1,5): der Bezugspunkt lag im Material (die Stufe sitzt dahinter, die
   Kante derselben Lage beginnt erst 15 mm weiter). Bezugspunkte ohne Kante ohne Mittenbezug werden umgehängt
   (`dauerhaft_machen(umhaengen=…)`): je Punkt die der Maßlinie nächste sichtbare gerade Kante quer zur Messrichtung auf
@@ -1227,6 +1229,50 @@ Grenzen:
   Einzelheit prüft deshalb nur `swki zeichnen` (Rahmen aus dem Layout).
 - Angaben (Bohrungsangaben) dürfen weiter in einer Lücke stehen. Die Regel gilt für Maße.
 
+## Nachbesserung Prüfstation lauf-6 (Zeichnungsprüfer AP68-KH-R2 / AP68-KS-R2, 05.12.2026)
+
+Anlass: Urteile des `zeichnungspruefer` zu lauf-6 (Kamerahalter nicht bestanden, Z-ANS-1 Langloch; Hinweise Z-LES-1 an
+beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
+- **Funktionsmaß direkt** (`ursprung.entscheide`, `_funktionsflaechen`): ein neues Lagemaß (Ursprung außerhalb) zielt
+  auf eine Kante, die eine Funktionsfläche ist – in `pruefung.masse_pruefen` gegen einen Punkt oder ein anderes
+  Feature gemessen (eine Dicke am selben Feature zählt nicht) oder Anker eines Bezugs –, statt auf die Skizzenebene bzw.
+  die nähere Kante. Kamerahalter: Montagefläche 2,50 ab der Anlagekante statt 7,50 (Kette 10 − 7,5 entfällt).
+- **Schnittlinie neben der Mitte** (`zeichnen.schnitthoehe`): hat das geschnittene Merkmal senkrechte gerade Kanten
+  (Langloch, Tasche), liegt die Schnittlinie 3 mm neben der Mitte, höchstens im halben Abstand zum Ende des geraden
+  Teils; ein Kreis bleibt auf der Mitte. Vorher lag die Hilfslinie des Lagemaßes zur Langlochmitte (30,00) auf A-A.
+- **Kleinere Maße innen** (`reihen._seite_anlegen`, DIN 406-11): eine klemmende Zahl rückt ihr Maß nur noch nach
+  außen, wenn dabei keine Hilfslinie eine Maßlinie zwischen deren Hilfslinien kreuzt. Kamerasäule: 5,00 steht wieder
+  innen vor 12,50/15,00 (vorher zwei Reihen außen, ihre Hilfslinie kreuzte die 12,50). Bewusste Änderung zum Live-Fall
+  18.11. („20,00“ eine Reihe außerhalb 30/40): die 20 bleibt innen, ihre Zahl steht außen (Test angepasst).
+  Versetzt überlappende Spannen (12,50/15,00) kreuzen in jeder Reihenfolge einmal – unvermeidbar.
+- **Kreuzendes Maß wechselt auf eine freie Gegenseite** (`reihen.reihen(gegenseiten=…)`, `zeichnen._gegenseiten`):
+  kreuzt eine äußere Hilfslinie die Verlängerung der Maßlinie bis zur außen stehenden Zahl (Kamerahalter: „10,50 ±0,10“
+  jenseits der Hilfslinie der 38,50), wechselt eines der beiden Maße auf eine Seite ohne Nachbaransicht, nur so tief,
+  wie dort Platz ist. Die Zahl wählt zuerst Lagen ohne solche Kreuzung.
+- **Hinweislinie** (`angaben.hinweis_lagen_bewertet(linien=…)`): kreuzt die Hinweislinie einer Bohrungsangabe eine
+  Maß- oder Hilfslinie oder einen Pfeil, ist die Lage schlechter (1,5) als jede freie und jede nur nahe.
+- **Schraffur** (`seiten.schraffur_seiten`, `zeichnen._schraffur_vorwahl`): in Schnittansichten nimmt jedes lineare
+  Maß die Seite, auf der seine Hilfslinien kürzer durch die Schraffur laufen (Anfang der Hilfslinie am Ende der Kante,
+  an der das Maß hängt); geht der Vorwahl und dem Seitenwechsel an „SCHNITT A-A“ vor (Organizer 05.12.: Funktionsmaß
+  vor freier Seite). Kamerahalter 2,50: unten 11,5 mm, oben 48,5 mm → unten.
+- **Stummelmaß an der Kante** (Organizer 05.12.2026, 1,50 „an die Stufe“; `seiten.stummel`): läuft in einer
+  Schnittansicht auf beiden Seiten eine Hilfslinie durch die Schraffur oder parallel näher als 2,5 mm an einer Kante
+  über mehr als 10 mm (täuscht eine Kante vor), steht das Maß außerhalb der Reihen 3 mm hinter dem Ende einer Kante,
+  an der es hängt – Hilfslinien so kurz wie möglich und ohne Schraffur, Maßlinie außerhalb des Materials, Zahl außen
+  auf der Seite ohne Schraffur. Kamerahalter 1,50: Maßlinie bei x 173, Hilfslinie bei y 68,5 3 mm, y 70 auf der Kante
+  von Schenkel A, Zahl unter der Stufe (links lief die Hilfslinie bei y 70 15 mm durch die Schraffur, rechts 25 mm
+  1,5 mm unter Schenkel A). Gibt es keinen solchen Ort (2,50), bleibt das Maß in der Reihe.
+- **Mittelpunktkreuze nur mit Maß** (Nutzer 05.12. „Ja, nur dann“; `anforderungen_setzen.marken_boegen`,
+  `zeichnen._bogen_marken`, `IDrawingDoc.InsertCenterMark3(Einzeln)`): an jedem Bogen ohne Vollkreis, an dessen Mitte
+  ein lineares Maß ansetzt (nach dem Umhängen der tolerierten Maße); das Maß hängt an der Bogenmitte (Skizzenmaß bzw.
+  Zeichnungsmaß mit Bogenbedingung Mitte). Scheitert es: `KREUZ_NICHT_GESETZT` (Z-ANS-1).
+- **Zeichnungsprüfung:** (a) eine Bogenmitte ohne Vollkreis ist nur mit Mittelpunktkreuz oder Mittellinie ein Bezug
+  (`rueckleser.verdeckt`, Kreuze aus `IView.GetAnnotations`, Typ swCenterMarkSym), sonst Z-ANS-1; (b) Z-LES-1
+  `hilfslinie_durch_schraffur` (`IstMass.schraffur`: Länge hier und auf der Gegenseite), nur wenn die Gegenseite
+  weniger Schraffur hätte – unvermeidbar (2,50) kein Befund.
+- Live: **noch nicht belegt** – SolidWorks war durch fremde Dokumente (lauf-6) belegt; Vorschau-Läufe, PNG-Sicht und
+  die Live-Suite (`test_live_zeichnen.py`, `test_live_zeichnung_pruefen.py`) stehen aus.
+
 ## Offen für Z1.3/Z1.4
 
 - **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
@@ -1238,10 +1284,9 @@ Grenzen:
 - **Bauweg-Änderung braucht neue Freigabe (Plan 2026-12-04, offener Punkt):** Änderungsaufträge bauen aus der
   freigegebenen Kopie – eine reine Bauweg-Änderung braucht deshalb eine neue Freigabe, auch bei gleicher Prüfsumme.
   Für swki klären: Bauweg aus der Arbeitsdatei, Anforderungen aus der Kopie (wie bei Einzelteilen)?
-- **Offene Abweichung: Mittellinie am Langloch (Nutzerentscheidung 18.11.2026 „keine automatischen Langloch-Marken“):**
-  Seit 04.12.2026 zeichnet swki am Langloch eine Mittellinie, aber nur, wenn ein toleriertes Lagemaß sie als Bezug braucht
-  (Kamerahalter AP68-KH-R2: „17,00 ±0,10“ ab der Anlagekante zur Langlochmitte), sonst keine Marke. Dem Nutzer zweimal
-  vorgelegt (über den Organizer), keine Antwort; Organizer 05.12.2026: so lassen und als offene Abweichung führen.
+- **Langloch-Marken – entschieden (Nutzer 05.12.2026, „Ja, nur dann“):** Mittelpunktkreuze an den Bögen und die
+  Mittellinie des Langlochs nur, wenn ein Maß an ihnen hängt (Kamerahalter: Bogenabstand 30,00, „17,00 ±0,10“), sonst
+  keine (18.11. gilt weiter). Umgesetzt 05.12. („Nachbesserung Prüfstation lauf-6“); live noch zu belegen.
 - **`halbzeug` ist kein reines Zeichnungsfeld:** Eine Änderung nur des Halbzeugs (Schriftfeld Rohmaß) macht einen
   gebauten Lauf veraltet (`freigabe.ZEICHNUNGSFELDER` enthält nur `zeichnungsnummer`, `werkstoff`,
   `zeichnungshinweise`). Die Felder Halbzeug und Rohmaß kommen noch als Teil-Eigenschaft (`$PRPSHEET`) ins Schriftfeld;

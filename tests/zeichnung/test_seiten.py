@@ -209,6 +209,27 @@ def test_dicke_von_schenkel_b_bleibt_oben():
     assert schraffur_seiten([m], T_UMRISS, T_SCHNITT, T_SCHNITT) == {}
 
 
+def test_stufentiefe_als_stummel_an_der_stufe():
+    """1,50 (Stufentiefe, y 68,5 → 70): links liefe die Hilfslinie bei y 70 15 mm durch die Schraffur, rechts die bei
+    y 68,5 25 mm knapp unter Schenkel A (täuscht eine Kante vor). Organizer 05.12.2026: kurze Maßlinie direkt an der
+    Stufe (x 173), Hilfslinie bei y 68,5 nur 3 mm, y 70 auf der Kante von Schenkel A, Zahl außen (unter dem Teil)."""
+    from swki.zeichnung.seiten import stummel
+
+    m = LinMass("1,50", "v", 68.5, 70.0, 205.0, 10.0, (170.0, 195.0))
+    quer, mitte = stummel(m, T_UMRISS, T_SCHNITT, T_SCHNITT)
+    assert quer == pytest.approx(173.0)
+    assert mitte + 5.0 < 68.5            # Zahl unter der Stufe, nicht im Schenkel A
+
+
+def test_kein_stummel_wenn_eine_seite_sauber_ist_oder_keiner_passt():
+    from swki.zeichnung.seiten import stummel
+
+    dicke = LinMass("10,00", "h", 167.5, 177.5, 130.0, 10.0, (118.5, 118.5))      # oben frei: Reihe wie bisher
+    assert stummel(dicke, T_UMRISS, T_SCHNITT, T_SCHNITT) is None
+    lage = LinMass("2,50", "h", 167.5, 170.0, 55.0, 10.0, (80.0, 68.5))          # kein Ort ohne Schraffur
+    assert stummel(lage, T_UMRISS, T_SCHNITT, T_SCHNITT) is None
+
+
 def test_ohne_schraffur_keine_wahl():
     m = LinMass("x", "h", 167.5, 170.0, 130.0, 10.0, (118.5, 70.0))
     assert schraffur_seiten([m], T_UMRISS, [], T_SCHNITT) == {}

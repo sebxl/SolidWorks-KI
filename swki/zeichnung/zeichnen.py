@@ -1430,7 +1430,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
                                      hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz,
                                      koerper=_koerper_je_ansicht(mu, views, fest),
-                                     schraffur_wahl=_schraffur_vorwahl(mu, views, fest))
+                                     schnitt_wahl=_schraffur_vorwahl(mu, views, fest))
         meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz, auftrag) + _hinweise_im_pdf(pdf, notiz, band)
                                      if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
@@ -1768,19 +1768,28 @@ def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, 
 
 def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewechselt: dict | None = None,
                     vorwahl: dict | None = None,
-                    gegenseiten: dict[str, dict] | None = None) -> list[tuple[tuple, tuple[float, float]]]:
+                    gegenseiten: dict[str, dict] | None = None,
+                    stummel: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
     Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
     die auf die andere Seite der Ansicht kommen (`_seitenwechsel`, `gewechselte_masse`). `gegenseiten`: je Rolle die
-    Seiten ohne Nachbaransicht mit freier Tiefe (`reihen.reihen`, Kamerahalter 05.12.)."""
+    Seiten ohne Nachbaransicht mit freier Tiefe (`reihen.reihen`, Kamerahalter 05.12.). `stummel`: (Rolle, Name) →
+    (Lage der Maßlinie quer, Zahlmitte entlang) der Maße direkt an ihrer Kante (`seiten.stummel`), außerhalb der Reihen."""
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
-        if gewechselt or vorwahl:
+        if gewechselt or vorwahl or stummel:
             namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
             masse = gewechselte_masse(masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
                                       vorwahl)
+            eigene = {i: s for i, n in enumerate(namen) if (s := (stummel or {}).get((rolle, n)))}
+            for ann, m, versatz in [x for x in masse if x[1].schluessel in eigene]:
+                quer, entlang = eigene[m.schluessel]
+                x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
+                ann.SetPosition2(x / 1000, y / 1000, 0)
+                platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
+            masse = [x for x in masse if x[1].schluessel not in eigene]
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
         lage = reihen([m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
         for ann, m, versatz in masse:
@@ -1805,12 +1814,14 @@ def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[
     return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
 
 
-def _schraffur_vorwahl(mu, views: dict, fest: dict | None) -> dict[tuple[str, str], str]:
+def _schraffur_vorwahl(mu, views: dict, fest: dict | None
+                       ) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], tuple[float, float]]]:
     """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): in einer Schnittansicht die Seite je linearem Maß, auf der
     seine Hilfslinien kürzer durch die Schraffur laufen (`seiten.schraffur_seiten`; Ränder aus
-    `anforderungen_setzen.schraffur_strecken`, Kanten der Ansicht für den Anfang der Hilfslinie). Schlüssel (Rolle,
-    Name) wie `gewechselt`."""
-    aus = {}
+    `anforderungen_setzen.schraffur_strecken`, Kanten der Ansicht für den Anfang der Hilfslinie), und die Maße, die als
+    Stummel direkt an ihrer Kante stehen (`seiten.stummel`: (Lage der Maßlinie quer, Zahlmitte entlang)). Schlüssel
+    (Rolle, Name) wie `gewechselt`."""
+    aus, stummel = {}, {}
     for rolle, v in views.items():
         try:
             schraffur, _ = anf.schraffur_strecken(mu, v)
@@ -1822,9 +1833,14 @@ def _schraffur_vorwahl(mu, views: dict, fest: dict | None) -> dict[tuple[str, st
         masse = [m for _, m, _ in _lineare_masse(v)]
         kanten = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
         umriss = _rand(fest, rolle) or _umriss_mm(v)
+        for m in masse:
+            lage = seitenwahl.stummel(m, umriss, schraffur, kanten)
+            if lage is not None:
+                stummel[(rolle, namen[m.schluessel])] = lage
         for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items():
-            aus[(rolle, namen[k])] = s
-    return aus
+            if (rolle, namen[k]) not in stummel:
+                aus[(rolle, namen[k])] = s
+    return aus, stummel
 
 
 def _gegenseiten(umrisse: dict, sperren: list[tuple], feld: tuple) -> dict[str, dict[tuple[str, str], float]]:
@@ -1888,10 +1904,11 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
                     kennbuchstabe: tuple[str, Callable[[], bool]] | None = None, runden: int = 3,
                     hinweise: list | None = None, band: tuple | None = None,
                     fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
-                    koerper: dict | None = None, schraffur_wahl: dict | None = None) -> list[str]:
-    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). `schraffur_wahl` ((Rolle, Name) → Seite,
-    `_schraffur_vorwahl`): Seite mit weniger Schraffur im Weg der Hilfslinien – geht der Vorwahl und dem Seitenwechsel
-    an einer Ansichtsbeschriftung vor (Organizer 05.12.2026: Funktionsmaß, kürzere Strecke). Ein Befund an einer Maßzahl rückt alle
+                    koerper: dict | None = None, schnitt_wahl: tuple | None = None) -> list[str]:
+    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). `schnitt_wahl` (`_schraffur_vorwahl`): je
+    (Rolle, Name) die Seite mit weniger Schraffur im Weg der Hilfslinien – geht der Vorwahl und dem Seitenwechsel an
+    einer Ansichtsbeschriftung vor (Organizer 05.12.2026: Funktionsmaß, kürzere Strecke) – und die Stummelmaße direkt
+    an ihrer Kante (außerhalb der Reihen). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
     Buchstabe, Umsetzen auf die nächste Rahmenecke → False, wenn keine mehr) setzt ihn um (Live 19.11.: „A“ lag auf der
@@ -1914,12 +1931,13 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     gewechselt: dict[tuple, str | None] = {}  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
-    vorwahl = {**_vorwahl(views, fest, zeichenfeld(format_), sperren), **(schraffur_wahl or {})}
+    schraffur_wahl, stummel = schnitt_wahl or ({}, {})
+    vorwahl = {**_vorwahl(views, fest, zeichenfeld(format_), sperren), **schraffur_wahl}
     umrisse = _umrisse(views, fest)
     gegenseiten = _gegenseiten(umrisse, sperren, zeichenfeld(format_))
 
     def anlegen_und_pruefen():
-        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten)
+        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten, stummel)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
         _ruf(drw, "EditRebuild3")
@@ -1962,7 +1980,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
             fest_texte = [b.rechteck_mm for b in befunde if b.art == "linie_durch_text" and id(b) not in an_hinweis
                           and len(b.text.replace(" ", "")) > 2 and not _ist_masszahl(b.rechteck_mm, platz)]
             wechsel = (_seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - set(gewechselt)
-                       - set(schraffur_wahl or {})) if fest_texte else set()
+                       - set(schraffur_wahl) - set(stummel)) if fest_texte else set()
             if wechsel:
                 gewechselt.update(dict.fromkeys(wechsel))
                 umgesetzt = True

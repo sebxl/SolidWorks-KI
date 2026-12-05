@@ -137,6 +137,85 @@ def schraffur_laenge(m: LinMass, umriss: Rechteck, s: str, schraffur: list[tuple
     return summe
 
 
+STUMMEL_MM = 3.0          # Maßlinie eines Stummelmaßes so weit hinter dem Kantenende
+KANTE_NAH_MM = 2.5        # eine Hilfslinie so nah parallel an einer Kante …
+KANTE_LANG_MM = 10.0      # … über so viel Länge täuscht eine Kante vor
+
+
+def _parallel_nah(a, e, kanten: list[tuple]) -> bool:
+    """Läuft die Strecke a–e (waagrecht oder senkrecht) über `KANTE_LANG_MM` in weniger als `KANTE_NAH_MM` Abstand
+    parallel zu einer Kante (Zeichnungsprüfer lauf-6: Hilfslinie 1,5 mm unter Schenkel A täuschte die Stufe vor)?"""
+    q = 0 if abs(a[1] - e[1]) < 1e-6 else 1          # 0: waagrecht (entlang x)
+    lo, hi = sorted((a[q], e[q]))
+    for ka, ke in kanten:
+        if abs(ka[1 - q] - ke[1 - q]) > 1e-6:
+            continue
+        d = abs(ka[1 - q] - a[1 - q])
+        if 0.05 < d < KANTE_NAH_MM and min(hi, max(ka[q], ke[q])) - max(lo, min(ka[q], ke[q])) > KANTE_LANG_MM:
+            return True
+    return False
+
+
+def _hilfslinien_seite(m: LinMass, umriss: Rechteck, s: str, kanten: list[tuple]) -> list[tuple]:
+    kante = _seitenmass(umriss, m.richtung, s)[0]
+    aus = []
+    for i, lage in enumerate((m.von, m.bis)):
+        f = _fuss(lage, m.richtung, s, kanten, m.fuss[i] if m.fuss else None)
+        if f is not None:
+            aus.append(((lage, f), (lage, kante)) if m.richtung == "h" else ((f, lage), (kante, lage)))
+    return aus
+
+
+def stummel(m: LinMass, umriss: Rechteck, schraffur: list[tuple], kanten: list[tuple]) -> tuple[float, float] | None:
+    """Kurzes Maß direkt an der Kante, an der es hängt (Organizer 05.12.2026, Kamerahalter 1,50: „an die Stufe“), statt
+    in einer Reihe außen: nur in einer Schnittansicht, wenn auf beiden Seiten eine Hilfslinie durch die Schraffur liefe
+    oder eine Kante vortäuschte. Maßlinie `STUMMEL_MM` hinter einem Ende einer Kante, an der das Maß hängt; beide
+    Hilfslinien (vom nächsten Kantenende) und die Maßlinie außerhalb der Schraffur, die Hilfslinien so kurz wie möglich.
+    Zahl außen neben der Spanne, auf der Seite ohne Schraffur. Liefert (Lage der Maßlinie quer, Zahlmitte entlang) oder
+    None (dann wie bisher in Reihen)."""
+    if not schraffur or m.fuss is None:
+        return None
+    for s in ("+", "-"):
+        linien = _hilfslinien_seite(m, umriss, s, kanten)
+        if not any(strecke_in_schraffur(a, e, schraffur) > SCHRAFFUR_VORTEIL_MM or _parallel_nah(a, e, kanten)
+                   for a, e in linien):
+            return None                    # eine Seite ist sauber: Reihe wie bisher
+    q = 1 if m.richtung == "h" else 0      # Achse, entlang der die Hilfslinien laufen
+    enden = {}                             # je Maßende: Kantenstücke (lo, hi) auf seiner Geraden
+    for lage in (m.von, m.bis):
+        enden[lage] = [tuple(sorted((a[q], e[q]))) for a, e in kanten
+                       if abs(a[1 - q] - lage) < 0.05 and abs(e[1 - q] - lage) < 0.05 and abs(a[q] - e[q]) > 0.05]
+    if not all(enden.values()):
+        return None
+
+    def punkt(entlang, quer):
+        return (entlang, quer) if m.richtung == "h" else (quer, entlang)
+
+    beste = None
+    for kandidat in sorted({c + d for stuecke in enden.values() for lo, hi in stuecke
+                            for c, d in ((lo, -STUMMEL_MM), (hi, STUMMEL_MM))}):
+        laenge, sauber = 0.0, True
+        for lage, stuecke in enden.items():
+            fuss = min((min(max(kandidat, lo), hi) for lo, hi in stuecke), key=lambda f: abs(f - kandidat))
+            a, e = punkt(lage, fuss), punkt(lage, kandidat)
+            if strecke_in_schraffur(a, e, schraffur) > 0.05:
+                sauber = False
+            laenge += abs(kandidat - fuss)
+        mitte = punkt((m.von + m.bis) / 2, kandidat)
+        if not sauber or _in_flaeche(mitte, schraffur):
+            continue
+        if beste is None or laenge < beste[0]:
+            beste = (laenge, kandidat)
+    if beste is None:
+        return None
+    lo, hi = sorted((m.von, m.bis))
+    for t in (lo - 1.5 - m.text / 2, hi + 1.5 + m.text / 2):   # Zahl außen, ihre Strecke ohne Schraffur
+        a, e = punkt(t - m.text / 2, beste[1]), punkt(t + m.text / 2, beste[1])
+        if strecke_in_schraffur(a, e, schraffur) == 0.0:
+            return beste[1], t
+    return None
+
+
 def schraffur_paar(richtung: str, linien, umriss: Rechteck, schraffur: list[tuple],
                    kanten: list[tuple]) -> tuple[float, float]:
     """(Länge der gelesenen Hilfslinien `linien` ((Anfang, Ende) je Linie, Blatt-mm) in der Schraffur, Länge auf der
