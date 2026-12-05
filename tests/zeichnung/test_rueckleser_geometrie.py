@@ -229,6 +229,99 @@ def test_kanten_gerade_vollkreis_bogen_punkt():
     assert all(p[0] <= 310.88 + 1e-6 and p[1] <= 213.44 + 1e-6 for q in bogen for p in q)
 
 
+def test_kreis_mit_achse_senkrecht_zum_blatt_bleibt_polygon():
+    """Fix Task 8 (Kantenansicht): Achse ⟂ Blatt (|z| ≥ 0,5) → Vollkreis/Bogen wie bisher."""
+    voll = rl.kreis_strecken((10.0, 50.0), 5.0, (15.0, 50.0), (15.0, 50.0), (0.0, 0.0, -1.0))
+    assert len(voll) == 24 and all(abs(math.dist(p, (10.0, 50.0)) - 5.0) < 1e-3 for q in voll for p in q)
+    bogen = rl.kreis_strecken((310.88, 213.44), 4.0, (306.88, 213.44), (310.88, 209.44), (0.3, 0.0, 0.9))
+    assert len(bogen) == 6
+    assert rl.kreis_strecken((10.0, 50.0), 5.0, (15.0, 50.0), (15.0, 50.0), None) == voll   # Achse unbekannt
+
+
+def test_kreis_mit_achse_in_der_blattebene_wird_strecke():
+    """Achse in der Blattebene (|z| < 0,5): Strecke der Länge 2r durch die Mitte, quer zur projizierten Achse
+    (BuchseZ Schnitt A-A: Bohrungs- und Absatzkreise, Achse waagerecht → senkrechte Strecke)."""
+    s = rl.kreis_strecken((200.0, 150.0), 25.0, (200.0, 175.0), (200.0, 175.0), (2.0, 0.0, 0.1))
+    assert len(s) == 1 and _nah(sorted(s[0]), [(200.0, 125.0), (200.0, 175.0)])
+    schraeg = rl.kreis_strecken((0.0, 0.0), 1.0, (0.0, 1.0), (0.0, 1.0), (1.0, 1.0, 0.0))[0]
+    assert _nah(math.dist(*schraeg), 2.0) and _nah(sum(schraeg[0]) + sum(schraeg[1]), 0.0)   # quer zu (1, 1)
+    assert abs((schraeg[1][0] - schraeg[0][0]) + (schraeg[1][1] - schraeg[0][1])) < 1e-3     # ⟂ (1, 1)
+
+
+def test_bogen_in_kantenansicht_zwischen_den_enden():
+    assert rl.kreis_strecken((0.0, 0.0), 5.0, (0.0, -5.0), (0.0, 3.0), (1.0, 0.0, 0.0)) == (((0.0, -5.0), (0.0, 3.0)),)
+
+
+def test_kanten_strecken_mit_achsen():
+    kanten = [_k((0.0, 0.0), (10.0, 0.0)), _k((200.0, 175.0), (200.0, 175.0), kreis=((200.0, 150.0), 25.0)),
+              _k((15.0, 50.0), (15.0, 50.0), kreis=((10.0, 50.0), 5.0))]
+    s = rl.kanten_strecken(kanten, achsen=[None, (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)])
+    assert s[0] == ((0.0, 0.0), (10.0, 0.0)) and _nah(sorted(s[1]), [(200.0, 125.0), (200.0, 175.0)])
+    assert len(s) == 2 + 24
+
+
+class _Vektor:
+    def __init__(self, d):
+        self.d = d
+
+    def MultiplyTransform(self, t):
+        return _Vektor([x * t for x in self.d])   # Attrappe: Transformation = Faktor
+
+    @property
+    def ArrayData(self):
+        return self.d
+
+
+class _Mu:
+    def CreateVector(self, d):
+        return _Vektor(list(getattr(d, "value", d)))   # r8_array: VARIANT mit .value
+
+
+class _Kurve:
+    def __init__(self, params):
+        self.CircleParams = params
+
+
+class _Kantenobjekt:
+    def __init__(self, params=None):
+        self.params = params
+
+    def GetCurve(self):
+        if self.params is None:
+            raise RuntimeError("COM")
+        return _Kurve(self.params)
+
+
+class _ViewT:
+    ModelToViewTransform = 2.0
+
+
+def test_kreisachsen_aus_der_kurve_in_die_ansicht():
+    gerade = Kante(_Kantenobjekt(), (0.0, 0.0), (1.0, 0.0), (0.0,) * 3, (0.0,) * 3)
+    kreis = Kante(_Kantenobjekt([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.025]), (0.0, 1.0), (0.0, 1.0), (0.0,) * 3, (0.0,) * 3,
+                  kreis=((0.0, 0.0), 1.0))
+    kaputt = Kante(_Kantenobjekt(), (0.0, 1.0), (0.0, 1.0), (0.0,) * 3, (0.0,) * 3, kreis=((0.0, 0.0), 1.0))
+    meldungen = []
+    assert rl._kreisachsen(_Mu(), _ViewT(), [gerade, kreis, kaputt, kaputt], "Schnittansicht A-A", meldungen) == [
+        None, (2.0, 0.0, 0.0), None, None]
+    assert meldungen == ["GEOMETRIE_UNGELESEN: Schnittansicht A-A – Kanten: Kreislage unbekannt"]
+    # ohne MathUtility: Kreise wie bisher, gemeldet
+    meldungen = []
+    assert rl._kreisachsen(None, _ViewT(), [kreis], "V", meldungen) == [None]
+    assert meldungen == ["GEOMETRIE_UNGELESEN: V – Kanten: Kreislage unbekannt"]
+    assert rl._kreisachsen(None, _ViewT(), [gerade], "V", []) == [None]   # ohne Kreis nichts zu lesen
+
+
+def test_kanten_der_ansicht_zeichnet_kreis_in_kantenansicht_als_strecke():
+    kreis = Kante(_Kantenobjekt([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.025]), (200.0, 175.0), (200.0, 175.0), (0.0,) * 3,
+                  (0.0,) * 3, kreis=((200.0, 150.0), 25.0))
+    v = _View()
+    v.ModelToViewTransform = 1.0
+    meldungen = []
+    aus = rl._kanten_der_ansicht(v, "Schnittansicht A-A", rl.SCHNITT, [kreis], meldungen, mu=_Mu())
+    assert len(aus) == 1 and _nah(sorted(aus[0]), [(200.0, 125.0), (200.0, 175.0)]) and meldungen == []
+
+
 def test_einzelheit_auf_den_rahmen_beschnitten():
     rahmen = (291.14, 195.70, 372.62, 253.18)
     kanten = [_k((280.0, 220.0), (300.0, 220.0)), _k((200.0, 220.0), (250.0, 220.0)),

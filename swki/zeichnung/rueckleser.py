@@ -34,6 +34,9 @@ unten links in Leserichtung), GetTextHeightAtIndex (1), GetTextAngleAtIndex (1; 
 GetAnnotation (0) → IAnnotation.GetLeaderCount (0), GetLeaderPointsAtIndex (1; [x, y, z, …]), GetDisplayData (0),
 GetType (0; swAnnotationType_e.swNote = 6); IView.GetOutline (0), GetAnnotations (0, 2005), GetSectionLineCount2
 (1 aus, 2003), GetSectionLineInfo2 (0, 2003; Segmente relativ zur Ansichtsposition), GetSectionLineStrings (0).
+Kreislage (Kreise in Kantenansicht als Strecke): IEdge.GetCurve (0) → ICurve.CircleParams (0; [Mitte[3], Achse[3],
+Radius]) → IMathUtility.CreateVector (1, 2001) → IMathVector.MultiplyTransform (1, 2001; IView.ModelToViewTransform
+(0, 2001)) → IMathVector.ArrayData (0, 2001).
 Breite der Texte gibt es nicht (`GetTextBoxAtIndex` nicht im Index): Rechtecke aus dem PDF (`lesbarkeit.texte`).
 """
 
@@ -47,7 +50,7 @@ from swki.compiler import sw
 from swki.compiler.eigenschaften import lies_eigenschaften
 from swki.compiler.sw import mathutil
 from swki.konfig import lade_rechner
-from swki.verbindung import byref_long, verbinde
+from swki.verbindung import byref_long, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
 from swki.zeichnung.bemassen import _anzeige, _ruf, kurzname
 from swki.zeichnung.blatt import FORMATE
@@ -249,6 +252,7 @@ ANKER_VERSATZ_MM = 0.42   # Spike: waagerecht Anker = (PDF-x0, PDF-y0 + 0,42), s
 WINKEL_TOL = 0.02      # rad: so nah an 0 bzw. π/2 gilt ein Text als waagerecht bzw. senkrecht
 KREIS_ECKEN = 24       # Vollkreis als 24-Eck; Bögen anteilig
 VOLLKREIS_MM = 0.01    # Kreis mit Anfang ≈ Ende ist ein Vollkreis
+KANTENANSICHT_Z = 0.5  # Kreisachse mit |z| darunter (normiert) liegt in der Blattebene: der Kreis steht auf der Kante
 _STEUERTEXT = re.compile(r"<[A-Z]+-[^<>]*>")   # SolidWorks-Steuertexte: <MOD-DIAM>, <MOD-EP>, <IGTOL-FLAT> …
 
 Punkt = tuple[float, float]
@@ -420,14 +424,46 @@ def _beschneide(s: Strecke, r) -> Strecke | None:
     return ((round(x0 + t0 * dx, 3), round(y0 + t0 * dy, 3)), (round(x0 + t1 * dx, 3), round(y0 + t1 * dy, 3)))
 
 
-def kanten_strecken(kanten: list[anf.Kante], rahmen: tuple | None = None) -> tuple[Strecke, ...]:
-    """Sichtbare Kanten (`anforderungen_setzen.sichtbare_kanten`) als Strecken: Gerade → (a, e); Kreis mit a ≈ e
-    (`VOLLKREIS_MM`) → Vollkreis als `KREIS_ECKEN`-Eck; sonst Bogen als Polygon über den kürzeren Weg von a nach e
-    (Festlegung: Bögen ≤ 180°, wie `zeichnen._strecken`; ein Halbkreis kann so auf der falschen Seite liegen).
-    Punkte (`punkt`) und Kanten der Länge null entfallen. `rahmen` (Einzelheit: `IView.GetOutline` in mm): die ganzen
-    Modellkanten werden darauf beschnitten (Liang-Barsky), ganz außerhalb entfallen sie."""
+def _gerundet(p: Punkt) -> Punkt:
+    return (round(p[0], 3), round(p[1], 3))
+
+
+def kreis_strecken(m: Punkt, r: float, a: Punkt, e: Punkt, achse: tuple | None = None) -> tuple[Strecke, ...]:
+    """Kreiskante (Mitte m, Radius r in Blatt-mm, Enden a, e) als Strecken. `achse`: Kreisachse in Ansichtskoordinaten
+    (`_kreisachsen`; Länge beliebig) oder None (unbekannt → wie senkrecht zum Blatt).
+    - Achse in der Blattebene (|z| < `KANTENANSICHT_Z` nach Normierung): der Kreis steht auf der Kante und erscheint als
+      Strecke – Bogen mit a ≠ e zwischen a und e, sonst m ± r·d mit d ⟂ (ax, ay) in der Blattebene (Länge 2r).
+    - Sonst a ≈ e (`VOLLKREIS_MM`) → Vollkreis als `KREIS_ECKEN`-Eck; Bogen als Polygon über den kürzeren Weg von a
+      nach e (Festlegung: Bögen ≤ 180°, wie `zeichnen._strecken`; ein Bogen von genau 180° kann so auf der falschen
+      Seite der Sehne liegen – bekannt, bewusst nicht geändert)."""
+    if achse is not None:
+        n3 = math.sqrt(sum(x * x for x in achse[:3]))
+        if n3 > 1e-12 and abs(achse[2] / n3) < KANTENANSICHT_Z:
+            if math.dist(a, e) > VOLLKREIS_MM:
+                return ((_gerundet(a), _gerundet(e)),)
+            d = _einheit((-achse[1], achse[0]))
+            if d is not None:
+                return ((_gerundet((m[0] - r * d[0], m[1] - r * d[1])), _gerundet((m[0] + r * d[0], m[1] + r * d[1]))),)
+    w0 = math.atan2(a[1] - m[1], a[0] - m[0])
+    if math.dist(a, e) <= VOLLKREIS_MM:
+        spanne, n = 2 * math.pi, KREIS_ECKEN
+    else:
+        spanne = (math.atan2(e[1] - m[1], e[0] - m[0]) - w0 + math.pi) % (2 * math.pi) - math.pi
+        n = max(1, math.ceil(KREIS_ECKEN * abs(spanne) / (2 * math.pi) - 1e-9))
+    punkte = [(m[0] + r * math.cos(w0 + spanne * i / n), m[1] + r * math.sin(w0 + spanne * i / n)) for i in range(n + 1)]
+    if spanne < 2 * math.pi:     # Bogen: genau an den gelesenen Enden
+        punkte[0], punkte[-1] = tuple(a), tuple(e)
+    return tuple((_gerundet(p), _gerundet(q)) for p, q in zip(punkte, punkte[1:]))
+
+
+def kanten_strecken(kanten: list[anf.Kante], rahmen: tuple | None = None, achsen=None) -> tuple[Strecke, ...]:
+    """Sichtbare Kanten (`anforderungen_setzen.sichtbare_kanten`) als Strecken: Gerade → (a, e); Kreis über
+    `kreis_strecken` mit der Achse aus `achsen` (parallel zu `kanten`, None = unbekannt; Kreise in Kantenansicht – z. B.
+    Bohrungen im Längsschnitt – werden Strecken statt Phantomkreisen). Punkte (`punkt`) und Kanten der Länge null
+    entfallen. `rahmen` (Einzelheit: `IView.GetOutline` in mm): die ganzen Modellkanten werden darauf beschnitten
+    (Liang-Barsky), ganz außerhalb entfallen sie."""
     aus: list[Strecke] = []
-    for k in kanten:
+    for i, k in enumerate(kanten):
         if k.punkt:
             continue
         if not k.kreis:
@@ -435,17 +471,7 @@ def kanten_strecken(kanten: list[anf.Kante], rahmen: tuple | None = None) -> tup
                 aus.append((tuple(k.a), tuple(k.e)))
             continue
         m, r = k.kreis
-        w0 = math.atan2(k.a[1] - m[1], k.a[0] - m[0])
-        if math.dist(k.a, k.e) <= VOLLKREIS_MM:
-            spanne, n = 2 * math.pi, KREIS_ECKEN
-        else:
-            spanne = (math.atan2(k.e[1] - m[1], k.e[0] - m[0]) - w0 + math.pi) % (2 * math.pi) - math.pi
-            n = max(1, math.ceil(KREIS_ECKEN * abs(spanne) / (2 * math.pi) - 1e-9))
-        punkte = [(m[0] + r * math.cos(w0 + spanne * i / n), m[1] + r * math.sin(w0 + spanne * i / n))
-                  for i in range(n + 1)]
-        if spanne < 2 * math.pi:     # Bogen: genau an den gelesenen Enden
-            punkte[0], punkte[-1] = tuple(k.a), tuple(k.e)
-        aus += [((round(p[0], 3), round(p[1], 3)), (round(q[0], 3), round(q[1], 3))) for p, q in zip(punkte, punkte[1:])]
+        aus += kreis_strecken(m, r, k.a, k.e, achsen[i] if achsen is not None else None)
     if rahmen is not None:
         aus = [b for s in aus if (b := _beschneide(s, rahmen)) is not None]
     return tuple(aus)
@@ -861,9 +887,36 @@ def _angaben(view, name: str, meldungen: list[str], blatt: bool = False, pdf_tex
 NOTIZ = 6   # swAnnotationType_e.swNote
 
 
-def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meldungen: list[str]):
-    """Kanten als Strecken (`kanten_strecken`); Einzelheit auf ihren Rahmen (`IView.GetOutline`) beschnitten. Rahmen
-    unlesbar: None mit Meldung."""
+def _kreisachsen(mu, view, kanten: list[anf.Kante], name: str, meldungen: list[str]) -> list[tuple | None]:
+    """Achse je Kreiskante in Ansichtskoordinaten (parallel zu `kanten`, Geraden None): `IEdge.GetCurve` →
+    `ICurve.CircleParams` (Achse = Index 3–5) → `IMathUtility.CreateVector` → `IMathVector.MultiplyTransform`
+    (`IView.ModelToViewTransform`, nur Drehung und Maßstab) → `ArrayData`. Unlesbar: None (Kreis wie bisher) und einmal
+    je Ansicht `GEOMETRIE_UNGELESEN: <Ansicht> – Kanten: Kreislage unbekannt`."""
+    aus: list[tuple | None] = [None] * len(kanten)
+    kreise = [i for i, k in enumerate(kanten) if k.kreis and not k.punkt]
+    if not kreise:
+        return aus
+    try:
+        t = _ruf(view, "ModelToViewTransform")
+    except Exception:  # noqa: BLE001 – COM: alle Kreise ohne Lage
+        _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Kreislage unbekannt")
+        return aus
+    for i in kreise:
+        try:
+            achse = list(_ruf(_ruf(kanten[i].obj, "GetCurve"), "CircleParams"))[3:6]
+            v = mu.CreateVector(r8_array(achse)).MultiplyTransform(t)
+            aus[i] = tuple(float(x) for x in list(_ruf(v, "ArrayData"))[:3])
+            if len(aus[i]) != 3:
+                raise ValueError("Achse unvollständig")
+        except Exception:  # noqa: BLE001 – COM: dieser Kreis wie bisher
+            aus[i] = None
+            _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Kreislage unbekannt")
+    return aus
+
+
+def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meldungen: list[str], mu=None):
+    """Kanten als Strecken (`kanten_strecken`, Kreislage aus `_kreisachsen`); Einzelheit auf ihren Rahmen
+    (`IView.GetOutline`) beschnitten. Rahmen unlesbar: None mit Meldung."""
     rahmen = None
     if typ == EINZELHEIT:
         try:
@@ -874,7 +927,7 @@ def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meld
             _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Rahmen der Einzelheit nicht lesbar "
                               f"({type(e).__name__})")
             return None
-    return kanten_strecken(kanten, rahmen)
+    return kanten_strecken(kanten, rahmen, _kreisachsen(mu, view, kanten, name, meldungen))
 
 
 def _schnittlinien(view, name: str, meldungen: list[str]) -> dict[str, tuple | None]:
@@ -987,7 +1040,7 @@ def _lies(app, drw, rollen: dict[str, str], pdf_texte=None, texte_grund: str | N
                 schnitte.update(_schnittlinien(v, name, meldungen))
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner), beschriftung,
                                         None if typ == EINZELHEIT else koerper(kanten),
-                                        kanten=_kanten_der_ansicht(v, name, typ, kanten, meldungen),
+                                        kanten=_kanten_der_ansicht(v, name, typ, kanten, meldungen, mu),
                                         beschriftung_lage=_beschriftung_lage(v, beschriftung, pdf_texte)))
             neu = _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen, pdf_texte)
             masse += _mit_schraffur(mu, v, neu, kanten, name, meldungen) if typ == SCHNITT else neu
