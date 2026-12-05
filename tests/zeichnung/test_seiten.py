@@ -4,10 +4,13 @@ Nachbaransicht, Abstand der Ansichten nach Maßbedarf, Hilfslinien, die in eine 
 Werte: Live-Stand der Kamerasäule (Kopie Z1-URSPRUNG-PRUEFSTATION, 04.12.2026, A3 1:2) vor der Reihenanlage
 (`scratchpad/les_diag.py`): Umrisse aus `GetOutline`, Körper aus den sichtbaren Kanten, Maße aus `IDisplayData`."""
 
+import pytest
+
 from swki.zeichnung.blatt import belegt, zeichenfeld
 from swki.zeichnung.formatsatz import satz
 from swki.zeichnung.reihen import LinMass, reihen, seite
-from swki.zeichnung.seiten import (FREMD_RAND_MM, abstaende, hilfslinien_fremd, platz, tiefen, vorwahl)
+from swki.zeichnung.seiten import (FREMD_RAND_MM, abstaende, hilfslinien_fremd, platz, schraffur_laenge,
+                                   schraffur_seiten, strecke_in_schraffur, tiefen, vorwahl)
 
 FELD = zeichenfeld("A3quer")
 SPERREN = belegt("A3quer", satz("krampe"))
@@ -167,3 +170,45 @@ def test_eigene_ansicht_und_abstand_zaehlen_nicht():
 
 def test_ansicht_ohne_koerper_wird_uebergangen():
     assert hilfslinien_fremd(LINIEN_VORHER, {**KOERPER, "seite_rechts": None}) == []
+
+
+# --- Hilfslinien durch die Schraffur (Zeichnungsprüfer lauf-6 Kamerahalter, Schnitt A-A, 05.12.2026) ------------------
+
+def _ring(punkte):
+    return [(punkte[i], punkte[(i + 1) % len(punkte)]) for i in range(len(punkte))]
+
+
+# T-Querschnitt des Kamerahalters (Blatt-mm, Ansicht gespiegelt): Schenkel A y 70–80 über x 155–195, Anlagestufe
+# y 68,5–70 über x 155–170, Schenkel B x 167,5–177,5 bis y 118,5
+T_SCHNITT = _ring([(155.0, 68.5), (170.0, 68.5), (170.0, 70.0), (195.0, 70.0), (195.0, 80.0), (177.5, 80.0),
+                   (177.5, 118.5), (167.5, 118.5), (167.5, 80.0), (155.0, 80.0)])
+T_UMRISS = (149.06, 62.56, 200.94, 124.44)
+
+
+def test_strecke_in_schraffur():
+    assert strecke_in_schraffur((170.0, 60.0), (170.0, 130.0), T_SCHNITT) == pytest.approx(48.5, abs=0.3)
+    assert strecke_in_schraffur((160.0, 60.0), (160.0, 66.0), T_SCHNITT) == 0.0
+
+
+def test_funktionsmass_nimmt_die_seite_mit_weniger_schraffur():
+    """2,50 (Anlagekante X −187 → x 170, Montagefläche X −184,5 → x 167,5): oben liefe die Hilfslinie bei x 170 von der
+    Anlagekante 48,5 mm durch den Querschnitt, unten die bei x 167,5 von Schenkel B 11,5 mm (Organizer 05.12.: das
+    Funktionsmaß geht vor, die kürzere Strecke). Steht es oben, wechselt es nach unten."""
+    m = LinMass("2,50", "h", 167.5, 170.0, 130.0, 10.0, (118.5, 70.0))
+    oben = schraffur_laenge(m, T_UMRISS, "+", T_SCHNITT, T_SCHNITT)
+    unten = schraffur_laenge(m, T_UMRISS, "-", T_SCHNITT, T_SCHNITT)
+    assert oben == pytest.approx(48.5, abs=0.5) and unten == pytest.approx(11.5, abs=0.5)
+    assert schraffur_seiten([m], T_UMRISS, T_SCHNITT, T_SCHNITT)["2,50"][0] == "-"
+    unten_schon = LinMass("2,50", "h", 167.5, 170.0, 55.0, 10.0, (80.0, 68.5))
+    assert schraffur_seiten([unten_schon], T_UMRISS, T_SCHNITT, T_SCHNITT) == {}
+
+
+def test_dicke_von_schenkel_b_bleibt_oben():
+    m = LinMass("10,00", "h", 167.5, 177.5, 130.0, 10.0, (118.5, 118.5))
+    assert schraffur_laenge(m, T_UMRISS, "+", T_SCHNITT, T_SCHNITT) == 0.0
+    assert schraffur_seiten([m], T_UMRISS, T_SCHNITT, T_SCHNITT) == {}
+
+
+def test_ohne_schraffur_keine_wahl():
+    m = LinMass("x", "h", 167.5, 170.0, 130.0, 10.0, (118.5, 70.0))
+    assert schraffur_seiten([m], T_UMRISS, [], T_SCHNITT) == {}

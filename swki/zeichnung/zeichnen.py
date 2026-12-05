@@ -1429,7 +1429,8 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
                                      hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz,
-                                     koerper=_koerper_je_ansicht(mu, views, fest))
+                                     koerper=_koerper_je_ansicht(mu, views, fest),
+                                     schraffur_wahl=_schraffur_vorwahl(mu, views, fest))
         meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz, auftrag) + _hinweise_im_pdf(pdf, notiz, band)
                                      if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
@@ -1804,6 +1805,28 @@ def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[
     return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
 
 
+def _schraffur_vorwahl(mu, views: dict, fest: dict | None) -> dict[tuple[str, str], str]:
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): in einer Schnittansicht die Seite je linearem Maß, auf der
+    seine Hilfslinien kürzer durch die Schraffur laufen (`seiten.schraffur_seiten`; Ränder aus
+    `anforderungen_setzen.schraffur_strecken`, Kanten der Ansicht für den Anfang der Hilfslinie). Schlüssel (Rolle,
+    Name) wie `gewechselt`."""
+    aus = {}
+    for rolle, v in views.items():
+        try:
+            schraffur, _ = anf.schraffur_strecken(mu, v)
+        except Exception:  # noqa: BLE001 – COM: dann ohne Schraffurwahl (Rückleser meldet SCHRAFFUR_UNGELESEN)
+            continue
+        if not schraffur:
+            continue
+        namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+        masse = [m for _, m, _ in _lineare_masse(v)]
+        kanten = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
+        umriss = _rand(fest, rolle) or _umriss_mm(v)
+        for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items():
+            aus[(rolle, namen[k])] = s
+    return aus
+
+
 def _gegenseiten(umrisse: dict, sperren: list[tuple], feld: tuple) -> dict[str, dict[tuple[str, str], float]]:
     """Je Rolle die Ansichtsseiten ohne Nachbaransicht und ihre freie Tiefe (`seiten.platz`): dorthin darf
     `reihen.reihen` ein Maß wechseln, dessen Hilfslinie sonst eine Maßlinie kreuzt (Kamerahalter 05.12.)."""
@@ -1865,8 +1888,10 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
                     kennbuchstabe: tuple[str, Callable[[], bool]] | None = None, runden: int = 3,
                     hinweise: list | None = None, band: tuple | None = None,
                     fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
-                    koerper: dict | None = None) -> list[str]:
-    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). Ein Befund an einer Maßzahl rückt alle
+                    koerper: dict | None = None, schraffur_wahl: dict | None = None) -> list[str]:
+    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). `schraffur_wahl` ((Rolle, Name) → Seite,
+    `_schraffur_vorwahl`): Seite mit weniger Schraffur im Weg der Hilfslinien – geht der Vorwahl und dem Seitenwechsel
+    an einer Ansichtsbeschriftung vor (Organizer 05.12.2026: Funktionsmaß, kürzere Strecke). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
     Buchstabe, Umsetzen auf die nächste Rahmenecke → False, wenn keine mehr) setzt ihn um (Live 19.11.: „A“ lag auf der
@@ -1889,7 +1914,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     gewechselt: dict[tuple, str | None] = {}  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
-    vorwahl = _vorwahl(views, fest, zeichenfeld(format_), sperren)
+    vorwahl = {**_vorwahl(views, fest, zeichenfeld(format_), sperren), **(schraffur_wahl or {})}
     umrisse = _umrisse(views, fest)
     gegenseiten = _gegenseiten(umrisse, sperren, zeichenfeld(format_))
 
@@ -1936,7 +1961,8 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
             #                 Kennbuchstaben (einzelne Buchstaben an der Schnittlinie, Live 04.12.: „A“ der UrsprungZ)
             fest_texte = [b.rechteck_mm for b in befunde if b.art == "linie_durch_text" and id(b) not in an_hinweis
                           and len(b.text.replace(" ", "")) > 2 and not _ist_masszahl(b.rechteck_mm, platz)]
-            wechsel = _seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - set(gewechselt) if fest_texte else set()
+            wechsel = (_seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - set(gewechselt)
+                       - set(schraffur_wahl or {})) if fest_texte else set()
             if wechsel:
                 gewechselt.update(dict.fromkeys(wechsel))
                 umgesetzt = True

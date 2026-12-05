@@ -19,6 +19,7 @@ Alle Werte in Blatt-mm. Richtung wie `reihen.LinMass`: „h“ = Maßlinie waagr
 Maßlinie senkrecht (Maße links/rechts).
 """
 
+import math
 from dataclasses import replace
 
 from swki.zeichnung.lesbarkeit import _schneidet
@@ -85,6 +86,72 @@ def _laenge(m: LinMass, umriss: Rechteck, s: str) -> float:
         return 0.0
     kante = _seitenmass(umriss, m.richtung, s)[0]
     return max(abs(kante - f) for f in m.fuss)
+
+
+SCHRAFFUR_SCHRITT_MM = 0.25   # Abtastung einer Hilfslinie für die Länge in der Schraffur
+SCHRAFFUR_VORTEIL_MM = 0.5    # so viel weniger Schraffur muss die Gegenseite haben
+
+
+def _in_flaeche(p, strecken: list[tuple]) -> bool:
+    """Gerade/ungerade Zahl der Schnitte eines Strahls nach rechts (wie `anforderungen_setzen._in_flaeche`)."""
+    x, y = p
+    innen = False
+    for (ax, ay), (bx, by) in strecken:
+        if (ay > y) != (by > y) and ax + (y - ay) * (bx - ax) / (by - ay) > x:
+            innen = not innen
+    return innen
+
+
+def strecke_in_schraffur(a, e, schraffur: list[tuple]) -> float:
+    """Länge der Strecke a–e (Blatt-mm) in den schraffierten Flächen (Ränder `schraffur`, gerade/ungerade)."""
+    laenge = math.dist(a, e)
+    n = max(1, int(laenge / SCHRAFFUR_SCHRITT_MM))
+    innen = sum(_in_flaeche((a[0] + (e[0] - a[0]) * (i + 0.5) / n, a[1] + (e[1] - a[1]) * (i + 0.5) / n), schraffur)
+                for i in range(n))
+    return laenge * innen / n
+
+
+def _fuss(lage: float, richtung: str, s: str, kanten: list[tuple], vorgabe: float | None) -> float | None:
+    """Anfang einer Hilfslinie (quer zur Messrichtung) an der Lage `lage` für die Seite `s`: das äußerste Ende der
+    sichtbaren Kanten, die dort in Richtung der Hilfslinie liegen (SolidWorks setzt die Hilfslinie am Kantenende zur
+    Maßlinie hin an); ohne solche Kante `vorgabe`."""
+    q = 1 if richtung == "h" else 0       # Hilfslinie läuft entlang y (h) bzw. x (v)
+    enden = [p[q] for a, e in kanten if abs(a[1 - q] - lage) < 0.05 and abs(e[1 - q] - lage) < 0.05
+             and abs(a[q] - e[q]) > 0.05 for p in (a, e)]
+    if not enden:
+        return vorgabe
+    return max(enden) if s == "+" else min(enden)
+
+
+def schraffur_laenge(m: LinMass, umriss: Rechteck, s: str, schraffur: list[tuple], kanten: list[tuple]) -> float:
+    """Wie lang laufen die Hilfslinien von `m` auf der Seite `s` durch schraffierte Flächen (Zeichnungsprüfer lauf-6
+    Kamerahalter: die Hilfslinie der 7,50 lief durch den ganzen T-Querschnitt)?"""
+    kante = _seitenmass(umriss, m.richtung, s)[0]
+    summe = 0.0
+    for i, lage in enumerate((m.von, m.bis)):
+        f = _fuss(lage, m.richtung, s, kanten, m.fuss[i] if m.fuss else None)
+        if f is None:
+            continue
+        a, e = ((lage, f), (lage, kante)) if m.richtung == "h" else ((f, lage), (kante, lage))
+        summe += strecke_in_schraffur(a, e, schraffur)
+    return summe
+
+
+def schraffur_seiten(masse: list[LinMass], umriss: Rechteck, schraffur: list[tuple],
+                     kanten: list[tuple]) -> dict[object, tuple[str, float, float]]:
+    """Maße einer Schnittansicht, deren Hilfslinien auf der Gegenseite kürzer durch die Schraffur laufen: Schlüssel →
+    (Zielseite, Länge in der Schraffur dort, Länge auf der heutigen Seite). Funktionsmaß vor freier Seite
+    (Organizer 05.12.2026): ist keine Seite frei, die mit der kürzeren Strecke."""
+    aus = {}
+    if not schraffur:
+        return aus
+    for m in masse:
+        heute = seite(m, umriss)
+        gegen = "+" if heute == "-" else "-"
+        l_heute, l_gegen = (schraffur_laenge(m, umriss, x, schraffur, kanten) for x in (heute, gegen))
+        if l_gegen + SCHRAFFUR_VORTEIL_MM < l_heute:
+            aus[m.schluessel] = (gegen, l_gegen, l_heute)
+    return aus
 
 
 def umweg(m: LinMass, umriss: Rechteck, ziel: str) -> float:
