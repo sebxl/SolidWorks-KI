@@ -478,6 +478,7 @@ def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
 # das Protokoll der Ansichtswahl, der fehlende Prüfer und im Krampe-Satz A3 statt A4.
 REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT",
                  "MASS_ENTFAELLT",   # Höhe 50 einmal, Langlochtiefe (Review 04.12.: nie still)
+                 "GESAMTMASS_HILFSMASS",   # Tiefe z 42 nur als Kette der Schenkel (Zeichnungsprüfer lauf-6, 05.12.)
                  "WERKSTOFF_BIBLIOTHEKSNAME"}   # „6061-T6 (SS)“ ohne `werkstoff`: Rückfall auf `material` (Plan 04.12. Punkt 7)
 # Bekannt offen (live 04.12.2026): die Hilfslinie des Bogenabstands kreuzt den Kennbuchstaben „A“ der Schnittlinie.
 # Seit der Nachbesserung A erledigt und hier nicht mehr erlaubt: Lage zur Langlochmitte ohne Kante (Mittellinie des
@@ -509,12 +510,14 @@ def test_zeichnen_ursprung_aussen(capsys, tmp_path):
         protokoll = json.loads(lauf_datei(spec_pfad, bau["lauf"], "protokoll").read_text(encoding="utf-8"))
         plan = massplan(freigegebene_spec(spec_pfad), protokoll)
         assert not [m for m in plan if m.bezug == "ursprung"], plan
-        neu = [m for m in plan if m.quelle == "neu"]
+        neu = [m for m in plan if m.quelle == "neu" and not m.hilfsmass]
         assert [(m.merkmal, m.wert) for m in neu] == [("f3", 5.0)], neu
+        # Gesamtmaß der Tiefe (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026): als Hilfsmaß in Klammern
+        assert [(m.id, m.wert) for m in plan if m.hilfsmass] == [("gesamt:z", 42.0)], plan
         werte = [m.wert for m in plan if m.quelle == "modell"]
         assert werte.count(50) == 1 and 12.0 in werte, werte       # Höhe einmal; 12 = Langloch ab Anlagekante (KA)
         text = " ".join(_pdf_text(z["pdf"]).split())
-        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00", "5,00"):
+        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00", "5,00", "(42,00)"):
             assert zeile in text, (zeile, text)
         for weg in ("200,00", "188,00", "150,00", "120,00", "160,00"):   # Maschinenkoordinaten
             assert weg not in text, weg

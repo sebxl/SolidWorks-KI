@@ -129,9 +129,11 @@ def _abgleich(ist: Ist, plan: list[Mass]) -> tuple[dict[str, IstMass | None], li
     zählen nicht. Die Ist-Maße sind fest nach (Ansicht, Name) sortiert. Je Plan-Maß, in Planreihenfolge, gilt der
     Vorrang: Toleranz und Textzusatz passen, nur Toleranz, nur Zusatz, irgendein freies. Die Plan-Maße kommen in fester
     Reihenfolge dran (zuerst mit Zusatz, dann mit Toleranz, dann der Rest, je nach id), das Ergebnis hängt also nicht
-    von der Reihenfolge in Plan oder Ist ab. Die Hülle Ⓔ prüft `pruefe_toleranzen` (Z-TOL-2, Task 3). Zweiter Wert:
-    die nicht zugeordneten Ist-Maße."""
+    von der Reihenfolge in Plan oder Ist ab. Die Hülle Ⓔ prüft `pruefe_toleranzen` (Z-TOL-2, Task 3). Ein Hilfsmaß des
+    Plans (Gesamtmaß, `Mass.hilfsmass`) nimmt nur ein Ist-Maß in Klammern (Zeichnungsprüfer lauf-6 Kamerahalter,
+    05.12.2026). Zweiter Wert: die nicht zugeordneten Ist-Maße ohne Klammern."""
     frei = sorted((m for m in ist.masse if not m.klammer), key=lambda m: (m.ansicht, m.name))
+    klammern = sorted((m for m in ist.masse if m.klammer), key=lambda m: (m.ansicht, m.name))
     zuordnung: dict[str, IstMass | None] = {}
     offen = []
     for m in plan:
@@ -145,10 +147,11 @@ def _abgleich(ist: Ist, plan: list[Mass]) -> tuple[dict[str, IstMass | None], li
         for m in offen:
             if zuordnung[m.id] is not None:
                 continue
-            treffer = next((c for c in frei if c.art == IST_ART[m.art] and _wert_gleich(c, m) and passt(c, m)), None)
+            vorrat = klammern if m.hilfsmass else frei
+            treffer = next((c for c in vorrat if c.art == IST_ART[m.art] and _wert_gleich(c, m) and passt(c, m)), None)
             if treffer is not None:
                 zuordnung[m.id] = treffer
-                frei.remove(treffer)
+                vorrat.remove(treffer)
     return zuordnung, frei
 
 
@@ -173,7 +176,11 @@ def pruefe_vollstaendig(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict
                 continue
             etikett = _etikett(IST_ART[m.art], m.wert)
             treffer = zuordnung[m.id]
-            if treffer is None:
+            if treffer is None and m.hilfsmass:   # Gesamtmaß einer Achse (Zeichnungsprüfer lauf-6 Kamerahalter)
+                achse = "xyz"[m.geometrie["modellachse"]] if m.geometrie else "?"
+                maengel.append(_mangel(regeln, "Z-VOLL-1", m.merkmal,
+                                       f"fehlt: Gesamtmaß {achse} {etikett} als Hilfsmaß in Klammern ({m.merkmal})"))
+            elif treffer is None:
                 maengel.append(_mangel(regeln, "Z-VOLL-1", m.merkmal, f"fehlt: {etikett} ({m.merkmal})"))
             elif not _zusatz_ok(treffer, m):
                 maengel.append(_mangel(regeln, "Z-VOLL-1", m.merkmal,
@@ -1021,6 +1028,7 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
     "ZEICHNUNGSHINWEIS_UEBERLAUF": _LES,
     # Vollständigkeit: Maß bzw. Angabe fehlt oder steht doppelt
     "MASS_NICHT_DAUERHAFT": _VOLL, "MASS_NICHT_GEPLANT": _VOLL, "MASS_NICHT_GESETZT": _VOLL, "MASS_OHNE_ANSICHT": _VOLL,
+    "KLAMMER_NICHT_GESETZT": _VOLL,   # Gesamtmaß ohne Klammern: als Hilfsmaß fehlt es (Kamerahalter 05.12.2026)
     "ANGABE_NICHT_GESETZT": _VOLL, "ANGABE_OHNE_ANSICHT": _VOLL, "ANGABE_OHNE_HINWEISLINIE": _VOLL,
     "ANGABE_UNBEKANNT": _VOLL, "ANGABE_UNVOLLSTAENDIG": _VOLL, "ANGABE_OHNE_ACHSE": _VOLL,
     "RUECKLESEN_UNVOLLSTAENDIG": _VOLL,
@@ -1069,6 +1077,9 @@ NUR_BERICHT: dict[str, str] = {
     "MASS_ENTFAELLT": "Protokoll (Plan 2026-12-04 Punkt 2, Review 04.12. (6)): Doppelmaß einer berührenden Strecke "
                       "bzw. Tiefe eines durchgehenden Schnitts; ob das Teil vollständig bemaßt ist, prüft Z-VOLL-1 "
                       "und der Zeichnungsprüfer",
+    "GESAMTMASS_HILFSMASS": "Protokoll (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026): Gesamtmaß einer Achse, das "
+                            "die Kette der Features festlegt, als Hilfsmaß in Klammern geplant; ob es auf dem Blatt "
+                            "steht, prüft Z-VOLL-1",
     "ANSICHT_RICHTUNG": "Protokoll (Plan 2026-12-04 Punkt 4): Blickrichtung einer Ansicht nicht an der Ansicht lesbar, "
                         "nach Projektionsmethode 1 angenommen; eine Angabe von der Gegenseite meldet ANGABE_GEGENSEITE",
 }

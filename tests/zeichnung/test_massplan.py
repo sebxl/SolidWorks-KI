@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from swki.zeichnung.massplan import Mass, massplan, massplan_drehteil, massplan_fraesteil, massplan_meldungen
+from swki.zeichnung.massplan import (Mass, kantenmass, massplan, massplan_drehteil, massplan_fraesteil,
+                                     massplan_meldungen)
 from swki.zeichnung.toleranzangaben import Toleranz
 
 DATEN = Path(__file__).parent / "daten"
@@ -523,12 +524,53 @@ def test_winkel_lage_von_schenkel_b_zur_anlagekante():
     """Die X-Lage von Schenkel B steckt im Ebenenversatz (120 zum Ursprung, bisher still weg): jetzt ein neues Maß
     von der nächsten Anlagefläche (f2 −x, X −125, Bezug des Langlochs) zur Skizzenebene von f3 (X −120)."""
     plan = massplan_fraesteil(*_winkel())
-    neu = [m for m in plan if m.quelle == "neu"]
+    neu = [m for m in plan if m.quelle == "neu" and not m.hilfsmass]   # dazu das Gesamtmaß z (eigener Test)
     assert len(neu) == 1, neu
     m = neu[0]
     assert m.merkmal == "f3" and m.art == "lage" and m.wert == pytest.approx(5.0) and m.name is None
     assert m.geometrie == {"modellachse": 0, "von": -125.0, "bis": -120.0}
     assert (m.achse, m.modus) == (0, "quer") and m.bezug is None
+
+
+def test_gesamtmass_je_achse_als_hilfsmass():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, Z-VOLL-1): die Tiefe des Winkels (Teil z, Y 208,3…258,3) stand
+    nur als Kette der Features 38,50 + 10,00 + 1,50 auf dem Blatt; der Fertiger braucht das Gesamtmaß zum Abrichten des
+    Rohlings. Jede Achse des Hüllquaders bekommt ein Gesamtmaß; fehlt es, weil die Kette es schon festlegt, als Hilfsmaß
+    in Klammern (Kantenmaß zwischen den Außenflächen, keine geschlossene Kette Z-UEB-1). UrsprungZ (Winkel nach dem
+    Kamerahalter): z 42 (−202…−160) fehlt; x 40 und y 50 stehen als Größe von f1."""
+    spec, protokoll = _winkel()
+    gesamt = [m for m in massplan_fraesteil(spec, protokoll) if m.hilfsmass]
+    assert len(gesamt) == 1, gesamt
+    m = gesamt[0]
+    assert m.quelle == "neu" and m.art == "laenge" and m.wert == pytest.approx(42.0) and m.toleranz is None
+    assert m.geometrie == {"modellachse": 2, "von": -202.0, "bis": -160.0} and (m.achse, m.modus) == (2, "quer")
+    assert kantenmass(m) and m.id == "gesamt:z" and m.merkmal in {f["id"] for f in spec["features"]}
+    assert "GESAMTMASS_HILFSMASS: Achse z 42 (Kette der Features) – als Hilfsmaß in Klammern" \
+        in massplan_meldungen(spec, protokoll)
+
+
+def test_gesamtmass_steht_schon_nichts_neu():
+    """Steht das Gesamtmaß als Maß eines Features (Säule, Spannplatte: Grundkörper), kommt nichts dazu; ohne Hülle
+    (Drehteil, Quadermodell unvollständig) ebenso nicht."""
+    for spec, protokoll in (_saeule(), _spannplatte()):
+        assert not [m for m in massplan_fraesteil(spec, protokoll) if m.hilfsmass]
+    spec, protokoll = _winkel()
+    spec["features"][3]["skizze"]["ebene"] = {"nahe": [-120, 40, -170]}     # Quadermodell unvollständig
+    assert not [m for m in massplan_fraesteil(spec, protokoll) if m.hilfsmass]
+
+
+def test_gesamtmass_nicht_doppelt_bei_polygon():
+    """Grundkörper aus einem Polygon: die Strecke seiner Längen kennt das Quadermodell nicht. Hat ein Längenmaß den Wert
+    der Hülle (x 40), kommt kein Hilfsmaß dazu – lieber kein Doppel als eine Klammer neben dem Maß."""
+    spec = {"parameter": {}, "features": [
+        {"id": "f1", "typ": "extrusion", "skizze": {"ebene": "vorne", "elemente": [{"polygon": {"punkte": [
+            [-170, 10], [-130, 10], [-130, 20], [-150, 20], [-150, 35], [-170, 35]]}}]},
+         "ende": {"typ": "blind", "tiefe": 10}}]}
+    prot = {"knoten": [{"id": "f1", "masse": [
+        {"name": "D1@f1_skizze", "pfad": "features[0].skizze.elemente[0].polygon.punkte[1][0]", "art": "groesse",
+         "roh": 40, "wert": 40}]}]}
+    ids = {m.id for m in massplan_fraesteil(spec, prot) if m.hilfsmass}
+    assert "gesamt:x" not in ids and {"gesamt:y", "gesamt:z"} <= ids   # y 25 und z 10: kein Maß dieser Länge
 
 
 def test_winkel_doppelte_masse_nur_einmal():
@@ -685,7 +727,8 @@ def test_rechteck_grundkoerper_weiter_nur_groesse():
     prot = {"knoten": [{"id": "f1", "masse": [
         _lage("D3@f1_skizze", "features[0].skizze.elemente[0].rechteck.mitte[0]", -150, 150),
         _lage("D4@f1_skizze", "features[0].skizze.elemente[0].rechteck.mitte[1]", 20, 20)]}]}
-    assert massplan_fraesteil(spec, prot) == []
+    # das Teilprotokoll hat keine Größen: die Hülle bekommt Gesamtmaße (eigener Test), sonst bleibt nichts
+    assert [m for m in massplan_fraesteil(spec, prot) if not m.hilfsmass] == []
 
 
 def test_polygon_buendig_nur_am_gemessenen_punkt():
@@ -758,11 +801,14 @@ def test_doppelmass_nur_bei_beruehrenden_aufsaetzen_und_gleicher_toleranz():
                                      art="groesse", bezug=None)]},
         {"id": "f2", "masse": [_lage("D2@f2_skizze", "features[1].skizze.elemente[0].rechteck.hoehe", "=H2", 20,
                                      art="groesse", bezug=None)]}]}
-    getrennt = {m.name for m in massplan_fraesteil(spec(100, {}), prot)}
+    def namen(s):   # ohne die Gesamtmaße der Hülle (das Teilprotokoll hat nur die Höhen)
+        return {m.name for m in massplan_fraesteil(s, prot) if not m.hilfsmass}
+
+    getrennt = namen(spec(100, {}))
     assert getrennt == {"D2@f1_skizze", "D2@f2_skizze"}
-    anliegend = {m.name for m in massplan_fraesteil(spec(25, {}), prot)}
+    anliegend = namen(spec(25, {}))
     assert anliegend == {"D2@f1_skizze"}
-    konflikt = {m.name for m in massplan_fraesteil(spec(25, {"H2": {"oben": 0.01, "unten": 0}}), prot)}
+    konflikt = namen(spec(25, {"H2": {"oben": 0.01, "unten": 0}}))
     assert konflikt == {"D2@f1_skizze", "D2@f2_skizze"}
     assert not [x for x in massplan_meldungen(spec(25, {"H2": {"oben": 0.01, "unten": 0}}), prot)
                 if x.startswith("TOLERANZ_OHNE_MASS")]

@@ -97,6 +97,32 @@ def test_klammermass_zaehlt_nicht():
     assert p["ok"] is False and "200" in p["maengel"][0]["text"]
 
 
+def _plan_mit_gesamtmass():
+    """Spannplatte Z und ein Gesamtmaß 50 als Hilfsmaß (wie die Tiefe des Kamerahalters; die Spannplatte trägt selbst
+    eine 50, D1@t1_skizze – das Hilfsmaß darf sie nicht belegen)."""
+    gesamt = Mass("gesamt:z", "neu", "laenge", 50.0, "f4", geometrie={"modellachse": 2, "von": -258.3, "bis": -208.3},
+                  achse=2, modus="quer", hilfsmass=True)
+    return plan_spannplatte_z() + [gesamt]
+
+
+def test_gesamtmass_in_klammern_ist_vollstaendig():
+    plan = _plan_mit_gesamtmass()
+    ist = ideal_ist(plan)
+    assert [m.klammer for m in ist.masse if m.name == "gesamt:z"] == [True]
+    assert pruefe_vollstaendig(ist, plan, REGELN)["ok"] is True
+
+
+def test_fehlendes_gesamtmass_ist_z_voll_1():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): das fehlende Gesamtmaß einer Achse meldet die maschinelle
+    Prüfung als Z-VOLL-1 – nur ein Maß in Klammern erfüllt es; die 50 von t1 bleibt bei t1."""
+    plan = _plan_mit_gesamtmass()
+    p = pruefe_vollstaendig(_ohne(ideal_ist(plan), name="gesamt:z"), plan, REGELN)
+    assert p["ok"] is False and [m["regel"] for m in p["maengel"]] == ["Z-VOLL-1"]
+    assert p["maengel"][0]["text"] == "fehlt: Gesamtmaß z 50 als Hilfsmaß in Klammern (f4)"
+    ohne_klammer = replace(ideal_ist(plan), masse=tuple(replace(m, klammer=False) for m in ideal_ist(plan).masse))
+    assert "fehlt: Gesamtmaß" in " ".join(m["text"] for m in pruefe_vollstaendig(ohne_klammer, plan, REGELN)["maengel"])
+
+
 def test_zusatz_fehlt_teilung():
     plan = plan_spannplatte_z()
     ist = ideal_ist(plan)

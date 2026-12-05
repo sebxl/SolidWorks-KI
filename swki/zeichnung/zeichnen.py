@@ -2195,6 +2195,18 @@ def _kantenmass_rollen(views: dict, plan: list, achsen: dict[str, int]) -> set[s
     return {w[0] for m in plan if kantenmass(m) and (w := _kantenmass_ansicht(views, m, achsen, linien_je, kreise_je))}
 
 
+def _klammer_setzen(dd, m) -> bool:
+    """Hilfsmaß (`Mass.hilfsmass`, Gesamtmaß einer Achse; Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026) in
+    Klammern: `IDisplayDimension.ShowParenthesis` setzen und zurücklesen. Andere Maße bleiben, wie sie sind."""
+    if not getattr(m, "hilfsmass", False):
+        return True
+    try:
+        dd.ShowParenthesis = True
+        return bool(dd.ShowParenthesis)
+    except Exception:  # noqa: BLE001 – COM
+        return False
+
+
 def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int], meldungen: list[str]) -> dict[str, int]:
     """Plan 2026-12-04 Punkt 1: neue Lagemaße eines Frästeils (`massplan.kantenmass`) zwischen zwei Kanten quer zur
     Modellachse, in der ersten Ansicht, deren Blickachse quer zu ihr liegt und die beide Kanten zeigt (Hauptansicht
@@ -2239,6 +2251,8 @@ def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int]
             gesetzt[rolle] = gesetzt.get(rolle, 0) + 1
             if not anf.toleranz_setzen(dd, m.toleranz):
                 meldungen.append(f"TOLERANZ_NICHT_GESETZT: {m.id}")
+            if not _klammer_setzen(dd, m):
+                meldungen.append(f"KLAMMER_NICHT_GESETZT: {m.id} ({m.wert:g}) – Hilfsmaß ohne Klammern")
             ok = True
             break
         if not ok:

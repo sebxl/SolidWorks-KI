@@ -863,6 +863,31 @@ def test_schnittlinie_kurzes_gerades_stueck_bleibt_im_geraden_teil():
     assert 9.0 < z.schnitthoehe(kanten) < 10.0
 
 
+def test_hilfsmass_bekommt_klammern():
+    """Gesamtmaß als Hilfsmaß (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026): `IDisplayDimension.ShowParenthesis`
+    setzen und zurücklesen; andere Kantenmaße bleiben ohne Klammern."""
+    class _DD:
+        ShowParenthesis = False
+
+    m = Mass("gesamt:z", "neu", "laenge", 50.0, "f4", geometrie={"modellachse": 2, "von": -258.3, "bis": -208.3},
+             achse=2, modus="quer", hilfsmass=True)
+    dd = _DD()
+    assert z._klammer_setzen(dd, m) is True and dd.ShowParenthesis is True
+    dd = _DD()
+    assert z._klammer_setzen(dd, replace(m, hilfsmass=False)) is True and dd.ShowParenthesis is False
+
+    class _Stur:
+        @property
+        def ShowParenthesis(self):
+            return False
+
+        @ShowParenthesis.setter
+        def ShowParenthesis(self, wert):
+            pass
+
+    assert z._klammer_setzen(_Stur(), m) is False
+
+
 def test_stummel_meidet_hilfslinien_quer_auf_beiden_seiten():
     """Live-Suite 05.12.2026 (UrsprungZ, Schnitt A-A): die Seite der waagrechten Maße (5,00 bei x 161…166, 8,00 bei
     153…161) stand vor der Reihenanlage noch oben; die 5,00 kam nach unten, ihre Hilfslinie bei x 166 lief durch die

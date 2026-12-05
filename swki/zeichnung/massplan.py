@@ -49,6 +49,7 @@ class Mass:
     treiber_alle: tuple[str, ...] = ()  # alle tolerierten Parameter im Ausdruck, wenn es mehr als einer ist
     form_lage: FormLage | None = None  # nur quelle form_lage
     anker: dict | None = None   # nur quelle bezug: Flächenanker aus `bezuege`
+    hilfsmass: bool = False     # Hilfsmaß in Klammern (Gesamtmaß einer Achse, das die Kette der Features festlegt)
 
 
 def kantenmass(m: Mass) -> bool:
@@ -267,7 +268,35 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
             if s is not None and doppelt(s, fid, neu):  # Punkt 2: dieselbe Strecke schon im Plan; Toleranz geht mit
                 continue
             plan.append(neu)
-    return plan + _angaben(spec)[0]
+    return plan + _gesamtmasse(modell, strecken, plan, meldungen) + _angaben(spec)[0]
+
+
+def _gesamtmasse(modell, strecken: dict[tuple, list[tuple[int, str]]], plan: list[Mass],
+                 meldungen: list[str]) -> list[Mass]:
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, Z-VOLL-1): jede Achse des Hüllquaders bekommt ein Gesamtmaß –
+    der Fertiger richtet damit den Rohling ab. Misst schon ein Maß des Plans die ganze Hülle (`strecken`: Größen und
+    Tiefen im Quadermodell, neue Lagemaße), bleibt es dabei; ebenso, wenn ein Längenmaß ohne bekannte Strecke den Wert
+    der Hülle hat (Grundkörper aus Polygon oder Kontur – lieber kein Doppel). Sonst legt die Kette der Features die
+    Hülle fest (Kamerahalter Y: 38,50 + 10,00 + 1,50): ein Kantenmaß zwischen den Außenflächen als Hilfsmaß in Klammern
+    (keine geschlossene Kette, Z-UEB-1), gemeldet als GESAMTMASS_HILFSMASS. Ohne Hülle (Quadermodell unvollständig,
+    Drehteil) kommt nichts dazu und `pruefe_vollstaendig` prüft nichts."""
+    bekannt = {plan[i].id for eintraege in strecken.values() for i, _ in eintraege}
+    aus = []
+    for a in range(3):
+        h = modell.huelle(a)
+        if h is None:
+            continue
+        lo, hi = round(h[0], 4), round(h[1], 4)
+        laenge = _rund(hi - lo)
+        if (a, lo, hi) in strecken or any(m.quelle == "modell" and m.art == "laenge" and m.id not in bekannt
+                                          and abs(m.wert - laenge) < 1e-3 for m in plan):
+            continue
+        merkmal = next(q.fid for q in modell.quader.values() if q.op == "plus" and abs(q.lo[a] - h[0]) < EPS)
+        aus.append(Mass(f"gesamt:{'xyz'[a]}", "neu", "laenge", laenge, merkmal,
+                        geometrie={"modellachse": a, "von": lo, "bis": hi}, achse=a, modus="quer", hilfsmass=True))
+        meldungen.append(f"GESAMTMASS_HILFSMASS: Achse {'xyz'[a]} {zahl(laenge)} (Kette der Features) – als Hilfsmaß "
+                         "in Klammern")
+    return aus
 
 
 def _roh_ausdruecke(e: dict) -> list[tuple[list, list]] | None:
