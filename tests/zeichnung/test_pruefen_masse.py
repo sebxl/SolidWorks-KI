@@ -290,7 +290,7 @@ def test_einzelheit_vorzugsreihe_ok():
     assert "2:1" in VORZUGSMASSSTAEBE and "1:1" in VORZUGSMASSSTAEBE and "3:1" not in VORZUGSMASSSTAEBE
     ist = _ist_mit(ansichten=[IstAnsicht("Einzelheit", None, "einzelheit", "2 : 1", "B"),
                               IstAnsicht("Schnitt", None, "schnitt", "1:1", "A-A")])
-    assert pruefe_ansichten(ist, REGELN)["ok"] is True
+    assert pruefe_ansichten(ist, REGELN)["ok"] is None   # ohne PDF: Beschriftung nicht geprüft (Z-ANS-3 nicht gelaufen)
 
 
 def _pdf(*zeilen):
@@ -308,14 +308,14 @@ def test_einzelheit_heisst_detail_oder_ausschnitt(blatt, einzelheit, richtig, fa
         p = pruefe_ansichten(ist, REGELN, _pdf(text))
         assert p["ok"] is False and _regeln_der(p) == {"Z-ANS-3"} and f"{richtig} Z" in p["maengel"][0]["text"], p
     p = pruefe_ansichten(ist, REGELN)   # ohne PDF: nicht still – Hinweis, Ergebnis wie bisher
-    assert p["ok"] is True and "Beschriftung" in p["hinweis"]
+    assert p["ok"] is None and "Beschriftung" in p["hinweis"]
 
 
 def test_einzelheit_ohne_buchstabe_beschriftung_nicht_still():
     from swki.zeichnung.ist import Ist
     ist = Ist("A3quer", "1:2", (IstAnsicht("Zeichenansicht4", "einzelheit", "einzelheit", "1:1", None),), (), ())
     p = pruefe_ansichten(ist, REGELN, _pdf("DETAIL Z"))
-    assert p["ok"] is True and "Zeichenansicht4 nicht geprüft" in p["hinweis"], p
+    assert p["ok"] is None and "Zeichenansicht4 nicht geprüft" in p["hinweis"], p
 
 
 def test_verdeckt_unbekannt_ist_nicht_ok():

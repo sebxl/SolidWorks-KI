@@ -69,3 +69,57 @@ def test_scharf_befund_ist_z_les_2_hart(monkeypatch, tmp_path):
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN)
     assert p["ok"] is False and p["stand"] == {"Z-LES-1": True, "Z-LES-2": False}
     assert p["maengel"][0]["regel"] == "Z-LES-2"
+
+
+# --- Grundsatz: eine Regel ist nur True, wenn ihr ganzer Prüfweg lief (Fix-Runde 1) ---------------------------------
+
+def test_ansichten_einzelheit_ohne_pdf_z_ans_3_nicht_gelaufen():
+    from swki.zeichnung.ist import Ist, IstAnsicht
+    from swki.zeichnung.pruefen import pruefe_ansichten
+
+    ist = Ist("A3", "1:1", (IstAnsicht("E", None, "einzelheit", "2:1", "B"),), (), ())
+    p = pruefe_ansichten(ist, REGELN, None)
+    assert p["stand"] == {"Z-ANS-1": True, "Z-ANS-2": True, "Z-ANS-3": None} and p["ok"] is None
+
+
+def test_ansichten_einzelheit_ohne_daten_z_ans_3_nicht_gelaufen():
+    from swki.zeichnung.ist import Ist, IstAnsicht
+    from swki.zeichnung.pruefen import pruefe_ansichten
+
+    ist = Ist("A3", "1:1", (IstAnsicht("E", None, "einzelheit", "2:1", None),), (), ())
+    p = pruefe_ansichten(ist, REGELN, [("x", (0, 0, 1, 1))])
+    assert p["stand"]["Z-ANS-3"] is None and p["stand"]["Z-ANS-1"] is True
+
+
+def test_ansichten_ohne_einzelheit_alles_true():
+    from swki.zeichnung.ist import Ist, IstAnsicht
+    from swki.zeichnung.pruefen import pruefe_ansichten
+
+    p = pruefe_ansichten(Ist("A3", "1:1", (IstAnsicht("h", None, "ansicht", "1:1", None),), (), ()), REGELN, None)
+    assert p["stand"] == {"Z-ANS-1": True, "Z-ANS-2": True, "Z-ANS-3": True}
+
+
+def test_sammelangaben_krampe_ohne_pdf_z_sam_8_nicht_gelaufen():
+    from swki.zeichnung.ist import Ist
+    from swki.zeichnung.pruefen import pruefe_sammelangaben
+    from swki.zeichnung import formatsatz as fs
+
+    spec = {"zeichnungshinweise": ["Innenkanten R ≤ 1"]}
+    p = pruefe_sammelangaben(Ist("A3quer", "1:1", (), (), ()), spec, REGELN, fs.satz("krampe"), None)
+    assert p["ok"] is None and p["stand"]["Z-SAM-8"] is None and "kein PDF" in p["hinweis"]
+
+
+def test_hinweise_im_pdf_ohne_pdf_nur_z_sam_8_nicht_gelaufen():
+    """Das Hinweis-Teilstück allein (ohne Felder-Pfad): Grund steht im `hinweis`, nur Z-SAM-8 ist None."""
+    from swki.zeichnung.ist import Ist
+    from swki.zeichnung.pruefen import _hinweise_im_pdf
+
+    maengel, grund = _hinweise_im_pdf({"zeichnungshinweise": ["x"]}, REGELN, None, pruefen.fs.SW_STANDARD, "A3quer")
+    assert maengel == [] and "kein PDF" in grund
+
+
+def test_katalog_teil_bei_dre_1_und_tol_3():
+    from swki.zeichnung.regeln import regel
+
+    for i in ("Z-DRE-1", "Z-TOL-3"):
+        assert regel(REGELN, i).abdeckung == "teil" and regel(REGELN, i).abdeckung_luecke

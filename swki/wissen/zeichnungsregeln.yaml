@@ -59,7 +59,8 @@
   beleg: A
   art: hart
   herkunft: norm
-  abdeckung: voll   # jede Toleranz am Maß ohne Funktion oder Vorgabe wird gefunden
+  abdeckung: teil
+  abdeckung_luecke: "nur zugeordnete Plan-Maße (_MASSQUELLEN); ein Ist-Maß mit Toleranz ohne Plan-Eintrag wird nicht gefunden"
 - id: Z-TOL-4
   pruefung: toleranzen
   text: Rauheit je Merkmal wie in der aufgelösten Spec (ISO 21920, Max-Regel Standard).
@@ -218,7 +219,7 @@
   beleg: B
   art: hart
   herkunft: projekt
-  abdeckung: voll   # alle in der Regel genannten Befundarten werden gemessen (PDF und Rückleser)
+  abdeckung: voll   # voll, sobald alle Teilprüfungen laufen (Kreuzungen, Schnittlinie, Körper, Beschriftung folgen mit der Rückleser-Geometrie). Bis dahin ist der Stand None (Berichtsmodus bzw. nicht gelaufene Teilprüfung).
 - id: Z-GEW-1
   pruefung: gewinde
   text: Ein Gewinde trägt Bezeichnung (z. B. M6) und Gewindetiefe; die Bohrtiefe steht getrennt.
@@ -234,4 +235,5 @@
   beleg: B
   art: hart
   herkunft: norm
-  abdeckung: voll   # jedes Durchmessermaß eines Drehteils wird auf das Zeichen Ø geprüft
+  abdeckung: teil
+  abdeckung_luecke: "nur an Drehteilen (Rotationsprofil im Plan); Ø-Maße an Bohrungen von Frästeilen werden nicht geprüft"

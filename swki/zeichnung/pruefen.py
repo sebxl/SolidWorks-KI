@@ -389,8 +389,9 @@ def pruefe_ansichten(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, t
     hinweise += [f"Beschriftung der Einzelheit {n} nicht geprüft – Buchstabe oder Maßstab nicht gelesen"
                  for n in ohne_daten]
     hinweis = "; ".join(hinweise) or None
+    # Z-ANS-3 ist nur True, wenn auch die Beschriftung geprüft wurde (kein PDF / Daten nicht gelesen: nicht gelaufen)
     return _pruefung("ansichten", regeln, ("Z-ANS-1", "Z-ANS-2", "Z-ANS-3"), maengel, unpruefbar=unpruefbar,
-                     hinweis=hinweis)
+                     hinweis=hinweis, nicht_gelaufen=("Z-ANS-3",) if ohne_pdf or ohne_daten else ())
 
 
 def pruefe_drehteil(ist: Ist, plan: list[Mass], regeln: list[Regel]) -> dict:
@@ -750,7 +751,8 @@ def _sammel_in_feldern(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Forma
         text = fs.feldtext(zeilen)
         if text and (_ISO_2768_K.search(text) or "DIN 7167" in text):
             maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten im Feld {f.beschriftung}: {text}"))
-    return _pruefung("sammelangaben", regeln, ids, maengel, unpruefbar=h_grund)
+    return _pruefung("sammelangaben", regeln, ids, maengel, hinweis=h_grund,
+                     nicht_gelaufen=("Z-SAM-8",) if h_grund else ())
 
 
 def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.Formatsatz = fs.SW_STANDARD,
@@ -775,8 +777,8 @@ def pruefe_sammelangaben(ist: Ist, spec: dict, regeln: list[Regel], satz: fs.For
         if _ISO_2768_K.search(n) or "DIN 7167" in n:
             maengel.append(_mangel(regeln, "Z-SAM-3", "sammelangabe", f"verboten: {n}"))
     lage, grund = _sammel_lage(ist, spec, regeln)
-    return _pruefung("sammelangaben", regeln, _SAM_IDS, maengel + lage,
-                     unpruefbar="; ".join(g for g in (grund, h_grund) if g) or None)
+    return _pruefung("sammelangaben", regeln, _SAM_IDS, maengel + lage, unpruefbar=grund or None, hinweis=h_grund,
+                     nicht_gelaufen=("Z-SAM-8",) if h_grund else ())
 
 
 _PFLICHT = (("sachnummer", "Sachnummer"), ("titel", "Benennung"), ("ersteller", "Ersteller"),
