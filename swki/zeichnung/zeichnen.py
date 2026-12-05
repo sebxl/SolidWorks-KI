@@ -34,7 +34,7 @@ from pathlib import Path
 
 import win32com.client.dynamic
 
-from swki.bestand import sw_bestand
+from swki.zeichnung.ausnahmen import lizenz_name
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.cli import SwkiFehler
 from swki.compiler import sw
@@ -1442,7 +1442,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             meldungen += _anmerkungen_kreuzen(views, notizen, anmerkungen, anm_kanten, pdf, anm_linien)
         meldungen += _hinweise_zu_nah(views, notizen, anmerkungen, pdf)
         _speichern(ext, zeichnung)
-        lizenz_sitzung = (sw_bestand.lizenz(app, model) or {}).get("sitzung")  # None: Feld fehlt in der Übergabe
+        lizenz_sitzung = lizenz_name(app, model)  # None: Feld fehlt in der Übergabe
         info = [{"rolle": rolle, "name": _ruf(v, "GetName2"), "massstab": round(_ruf(v, "ScaleDecimal"), 4),
                  "umriss_mm": [round(x, 1) for x in fest.get(rolle) or _umriss_mm(v)]} for rolle, v in views.items()]
     finally:

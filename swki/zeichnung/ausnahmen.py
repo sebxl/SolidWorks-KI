@@ -44,3 +44,10 @@ def _gilt(a: Ausnahme, uebergabe: dict | None) -> bool:
 
 def geltende(ausnahmen: list[Ausnahme], uebergabe: dict | None) -> list[Ausnahme]:
     return [a for a in ausnahmen if _gilt(a, uebergabe)]
+
+
+def lizenz_name(app, model) -> str | None:
+    """Name der Sitzungslizenz (`swLicenseType_…`) für die Übergabe; nicht lesbar oder unbekannt: `None`, das Feld fehlt."""
+    from swki.bestand import sw_bestand  # erst hier: ausnahmen.py bleibt ohne SolidWorks-Importe ladbar
+    name = ((sw_bestand.lizenz(app, model) or {}).get("sitzung") or {}).get("name")
+    return name if name and name != "unbekannt" else None
