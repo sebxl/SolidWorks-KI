@@ -133,9 +133,9 @@ def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path, bek
     ist = lies_zeichnung(drw, dict(daten.get("ansichten") or {}))
     assert (_sha(teil), _sha(drw)) == vorher, "das Wiederöffnen hat Teil oder Zeichnung verändert"
     assert _offen() == offen, "das Wiederöffnen hat Dokumente offen gelassen oder geschlossen"
-    # ohne PDF fehlt die Geometrie der Texte (GEOMETRIE_UNGELESEN, Plan 2026-12-05 Task 8); geprüft wird sie in
-    # test_live_zeichnung_pruefen
-    assert not [m for m in ist.meldungen if not m.startswith("GEOMETRIE_UNGELESEN")], ist.meldungen
+    # ohne PDF fehlt die Geometrie der Texte (Plan 2026-12-05 Task 8, Review M4: nur genau diese Meldung); geprüft
+    # wird sie in test_live_zeichnung_pruefen
+    assert not [m for m in ist.meldungen if m != "GEOMETRIE_UNGELESEN: Blatt – Texte: kein PDF"], ist.meldungen
     umgewandelt = daten.get("zeichnungsmasse") or {}
     ist = masse_umbenennen(ist, umgewandelt)
     protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))

@@ -164,6 +164,17 @@ def test_steuertext_mit_treffer_nimmt_das_rechteck():
     assert rl.rechteck_aus_pdf(anker, PDF) == (88.1, 139.05, 94.54, 167.0)
 
 
+def test_rang_nur_quer_zur_leserichtung():
+    """Review M1: unter überlappenden PDF-Zeilen zählt nur der Versatz quer zur Leserichtung (waagerecht |y − (y0 +
+    0,42)|); wie weit der Anker hinter dem Zeilenanfang steht, ist egal (Zeile A ist länger, B nur näher an der Ecke)."""
+    a, b = (300.0, 200.0, 340.0, 206.4), (310.0, 195.5, 330.0, 201.9)
+    assert rl.rechteck_aus_pdf([("X", (325.0, 200.42), 3.5, 0.0)], [("A", a), ("B", b)]) == a
+    assert rl.rechteck_aus_pdf([("X", (325.0, 200.42), 3.5, 0.0)], [("B", b), ("A", a)]) == a
+    # senkrecht: quer ist x (x1 − 0,42)
+    s1, s2 = (90.0, 100.0, 96.4, 140.0), (94.5, 110.0, 100.9, 130.0)
+    assert rl.rechteck_aus_pdf([("X", (95.98, 120.0), 3.5, math.pi / 2)], [("1", s2), ("2", s1)]) == s1
+
+
 # --- Angaben: Hinweislinien und Kasten (Festlegungen 5, 6) -----------------------------------------------------------
 
 RA_HL = [0.049789, 0.213082, 0.04367695213098712, 0.08677259555715774, 0.20260152393450653, 0.004749999999999993]
@@ -302,14 +313,33 @@ def test_kreisachsen_aus_der_kurve_in_die_ansicht():
                   kreis=((0.0, 0.0), 1.0))
     kaputt = Kante(_Kantenobjekt(), (0.0, 1.0), (0.0, 1.0), (0.0,) * 3, (0.0,) * 3, kreis=((0.0, 0.0), 1.0))
     meldungen = []
-    assert rl._kreisachsen(_Mu(), _ViewT(), [gerade, kreis, kaputt, kaputt], "Schnittansicht A-A", meldungen) == [
-        None, (2.0, 0.0, 0.0), None, None]
+    assert rl._kreisachsen(_Mu(), _ViewT(), [gerade, kreis], "Schnittansicht A-A", meldungen) == [None, (2.0, 0.0, 0.0)]
+    assert meldungen == []
+    # Review I1: ein Kreis ohne Lage → die ganze Ansicht ohne Achsen (None), einmal gemeldet
+    assert rl._kreisachsen(_Mu(), _ViewT(), [gerade, kreis, kaputt, kaputt], "Schnittansicht A-A", meldungen) is None
     assert meldungen == ["GEOMETRIE_UNGELESEN: Schnittansicht A-A – Kanten: Kreislage unbekannt"]
-    # ohne MathUtility: Kreise wie bisher, gemeldet
     meldungen = []
-    assert rl._kreisachsen(None, _ViewT(), [kreis], "V", meldungen) == [None]
+    assert rl._kreisachsen(None, _ViewT(), [kreis], "V", meldungen) is None   # ohne MathUtility
     assert meldungen == ["GEOMETRIE_UNGELESEN: V – Kanten: Kreislage unbekannt"]
     assert rl._kreisachsen(None, _ViewT(), [gerade], "V", []) == [None]   # ohne Kreis nichts zu lesen
+
+
+def test_kanten_der_ansicht_ohne_kreislage_none_und_datenluecke():
+    """Review I1: ein Phantomkreis darf nicht in `kanten` landen – unbekannte Kreislage macht die Kanten der Ansicht
+    None, `pruefen._datenluecken` nennt sie."""
+    from swki.zeichnung import pruefen
+    from swki.zeichnung.ist import Ist, IstAnsicht
+
+    kaputt = Kante(_Kantenobjekt(), (0.0, 1.0), (0.0, 1.0), (0.0,) * 3, (0.0,) * 3, kreis=((0.0, 0.0), 1.0))
+    v = _View()
+    v.ModelToViewTransform = 1.0
+    meldungen = []
+    kanten = rl._kanten_der_ansicht(v, "Schnittansicht A-A", rl.SCHNITT, [kaputt], meldungen, mu=_Mu())
+    assert kanten is None
+    assert meldungen == ["GEOMETRIE_UNGELESEN: Schnittansicht A-A – Kanten: Kreislage unbekannt"]
+    ist = Ist("A3", "1:1", (IstAnsicht("Schnittansicht A-A", None, "ansicht", "1:1", None, (0.0, 0.0, 1.0, 1.0),
+                                       kanten=kanten),), (), ())
+    assert "Schnittansicht A-A" in pruefen._datenluecken(ist, {})["kanten"]
 
 
 def test_kanten_der_ansicht_zeichnet_kreis_in_kantenansicht_als_strecke():
@@ -568,6 +598,26 @@ def test_lage_der_beschriftung_aus_der_notiz():
     assert rl._beschriftung_lage(v, "Z", PDF) == (309.05, 255.25, 354.71, 275.04)
     assert rl._beschriftung_lage(v, "Y", PDF) is None
     assert rl._beschriftung_lage(v, "Z", None) is None
+
+
+class _AnnKaputt:
+    def GetType(self):
+        raise RuntimeError("COM")
+
+
+class _ViewKaputt:
+    def GetAnnotations(self):
+        raise RuntimeError("COM")
+
+
+def test_lage_der_beschriftung_com_fehler_gemeldet():
+    """Review M3: COM-Fehler nicht still – einmal je Ansicht GEOMETRIE_UNGELESEN, wenn die Beschriftung nicht gefunden
+    wird."""
+    meldungen = []
+    assert rl._beschriftung_lage(_ViewKaputt(), "A-A", PDF, "Schnittansicht A-A", meldungen) is None
+    assert rl._beschriftung_lage(_View([_AnnKaputt(), _AnnKaputt()]), "A-A", PDF, "Schnittansicht A-A",
+                                 meldungen) is None
+    assert meldungen == ["GEOMETRIE_UNGELESEN: Schnittansicht A-A – Lage der Beschriftung: Anmerkungen nicht lesbar"]
 
 
 def test_kanten_der_einzelheit_auf_den_rahmen():

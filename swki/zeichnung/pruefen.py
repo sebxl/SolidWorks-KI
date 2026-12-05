@@ -1055,6 +1055,17 @@ def _beschriftungen(ist: Ist, pdf_texte: list[tuple[str, Rechteck]] | None) -> d
     return aus
 
 
+def _ist_ansichtsbeschriftung(a: IstAngabe, ist: Ist) -> bool:
+    """Ist die Angabe die Notiz einer Ansichtsbeschriftung („SCHNITT A-A“, „EINZELHEIT Z MAßSTAB 1 : 1“)? Der Rückleser
+    führt sie wie jede Notiz als `hinweis` (andere Prüfungen lesen die Notizen des Blatts); für die Überdeckung ist sie
+    die Beschriftung selbst (Review I4). Erkannt wie im PDF-Rückfall (`_beschriftungen`): ohne Hinweislinie, Text
+    „SCHNITT|DETAIL|… <b>“ mit der Beschriftung einer Ansicht."""
+    if a.art != "hinweis" or a.hinweislinien:
+        return False
+    g = _BESCHRIFTUNG_PDF.match(normtext(a.text))
+    return bool(g) and any(g.group(1) in (b, f"{b}-{b}") for v in ist.ansichten if (b := _norm(v.beschriftung)))
+
+
 def _datenluecken(ist: Ist, beschriftungen: dict[str, Rechteck]) -> dict[str, str]:
     """Datum → was davon der Rückleser nicht geliefert hat (None). Leere Tupel sind gelesen. Nur, wo das Datum
     hingehört: Hilfslinien bei Längenmaßen, Schnittlinie bei Schnittansichten, Lage der Beschriftung bei Ansichten mit
@@ -1126,8 +1137,12 @@ _KREISMASSE = ("durchmesser", "radius")
 
 
 def _mittelpunkte(m: IstMass) -> list:
-    """Mögliche Kreismittelpunkte eines Ø- bzw. R-Maßes aus der Maßlinie: Ø die Mitte zwischen den Enden, R beide
-    Enden (eines liegt im Mittelpunkt)."""
+    """Mögliche Kreismittelpunkte eines Ø- bzw. R-Maßes aus der Maßlinie: Ø die Mitte der beiden Pfeilspitzen (die
+    gelesene Maßlinie reicht mit der Verlängerung zum Text bzw. den Stücken außerhalb der Pfeile über den Kreis hinaus,
+    Review I2), ohne genau zwei Pfeile die Mitte zwischen den Enden; R beide Enden (eines liegt im Mittelpunkt)."""
+    if m.art == "durchmesser" and m.pfeile is not None and len(m.pfeile) == 2:
+        (ax, ay), (ex, ey) = m.pfeile
+        return [((ax + ex) / 2, (ay + ey) / 2)]
     a, e = m.masslinie[0][0], m.masslinie[-1][1]
     return [((a[0] + e[0]) / 2, (a[1] + e[1]) / 2)] if m.art == "durchmesser" else [a, e]
 
@@ -1245,6 +1260,8 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
                                                           ("Maßlinie", linie_trifft(ml[i])),
                                                           ("Hilfslinie", linie_trifft(hl[i]))) if ja]))
         for j, a in enumerate(angaben):
+            if _ist_ansichtsbeschriftung(a, ist):   # die Beschriftung selbst bzw. eine andere (Paar oben)
+                continue
             paare.append((f"Angabe {_bez_angabe(a)}", [t for t, ja in (("Kasten", text_trifft(a.rechteck)),
                                                                        ("Hinweislinie", linie_trifft(hw[j]))) if ja]))
         for w in ist.ansichten:
@@ -1658,8 +1675,10 @@ def maschinell_entschieden(bericht: dict, regeln: list[Regel]) -> tuple[list[str
         stand = None if p is None else (p.get("stand") or {}).get(r.id)
         if r.abdeckung == "voll" and stand is not None:
             entschieden.append(r.id)
-        elif r.abdeckung == "teil":
-            offen.append(f"{r.id} (teilweise: {r.abdeckung_luecke})")
+        elif r.abdeckung == "teil":   # bei Stand None mit dem Grund der Prüfung (Review I3)
+            hinweis = p.get("hinweis") if p is not None and stand is None else None
+            offen.append(f"{r.id} (teilweise: {r.abdeckung_luecke}; {hinweis})" if hinweis
+                         else f"{r.id} (teilweise: {r.abdeckung_luecke})")
         elif p is None:
             offen.append(f"{r.id} (Prüfung fehlt im Bericht)")
         elif stand is None and p.get("hinweis"):

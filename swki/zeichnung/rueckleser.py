@@ -342,13 +342,15 @@ def _quadrat(p: Punkt, h: float, w: float) -> tuple[float, float, float, float]:
     return (min(x for x, _ in ecken), min(y for _, y in ecken), max(x for x, _ in ecken), max(y for _, y in ecken))
 
 
-def _erwartete_ecke(r, w: float) -> Punkt | None:
-    """Wo der Anker im PDF-Rechteck r liegen müsste (Spike): waagerecht unten links + 0,42 in y, senkrecht (π/2) rechts
-    − 0,42 unten; andere Winkel: unbekannt."""
+def _querversatz(p: Punkt, r, w: float) -> float | None:
+    """Versatz des Ankers p quer zur Leserichtung gegen die erwartete Lage im PDF-Rechteck r (Spike): waagerecht
+    |p.y − (y0 + 0,42)|, senkrecht (π/2) |p.x − (x1 − 0,42)|; liegt der Anker in Leserichtung vor dem Zeilenanfang
+    (mehr als `PDF_RAND_MM`), ist r keine Zeile dieses Texts: inf. Andere Winkel: None (unbekannt). Wie weit der Anker
+    in Leserichtung hinter dem Zeilenanfang steht, zählt nicht (Review M1: ein Text mitten in einer langen Zeile)."""
     if abs(math.sin(w)) < WINKEL_TOL and math.cos(w) > 0:
-        return (r[0], r[1] + ANKER_VERSATZ_MM)
+        return abs(p[1] - (r[1] + ANKER_VERSATZ_MM)) if p[0] >= r[0] - PDF_RAND_MM else math.inf
     if abs(math.cos(w)) < WINKEL_TOL and math.sin(w) > 0:
-        return (r[2] - ANKER_VERSATZ_MM, r[1])
+        return abs(p[0] - (r[2] - ANKER_VERSATZ_MM)) if p[1] >= r[1] - PDF_RAND_MM else math.inf
     return None
 
 
@@ -363,8 +365,8 @@ def _vereinige(rechtecke) -> tuple[float, float, float, float] | None:
 def rechteck_aus_pdf(anker: list[Anker], pdf_texte) -> tuple[float, float, float, float] | None:
     """Kasten der Texte einer Anzeige aus dem PDF (`lesbarkeit.texte`; SolidWorks liefert keine Textbreite). Je nicht
     leerem Text das PDF-Textrechteck, das den Anker mit `PDF_RAND_MM` Rand enthält; liegen mehrere darum (PDF-Zeilen
-    überlappen sich, 6,4 mm hoch bei 4,5 mm Abstand), das mit der erwarteten Ecke am Anker (`_erwartete_ecke`), bei
-    schrägem Text das kleinste. Steuertexte (`ist_steuertext`) ohne Treffer werden ein Quadrat der Texthöhe in
+    überlappen sich, 6,4 mm hoch bei 4,5 mm Abstand), das mit dem kleinsten Versatz quer zur Leserichtung
+    (`_querversatz`), dann das kleinste; bei schrägem Text das kleinste. Steuertexte (`ist_steuertext`) ohne Treffer werden ein Quadrat der Texthöhe in
     Leserichtung; ein echter Text ohne Treffer macht das Ganze None (Breite unbekannt). Ergebnis: Vereinigung; None,
     wenn kein Text lesbar ist."""
     teile = []
@@ -375,8 +377,8 @@ def rechteck_aus_pdf(anker: list[Anker], pdf_texte) -> tuple[float, float, float
                       and r[1] - PDF_RAND_MM <= p[1] <= r[3] + PDF_RAND_MM]
         if kandidaten:
             def rang(r):
-                e = _erwartete_ecke(r, w)
-                return (math.dist(p, e) if e else 0.0, (r[2] - r[0]) * (r[3] - r[1]))
+                q = _querversatz(p, r, w)
+                return (0.0 if q is None else q, (r[2] - r[0]) * (r[3] - r[1]))
             teile.append(tuple(min(kandidaten, key=rang)))
         elif ist_steuertext(text):
             teile.append(_quadrat(p, h, w))
@@ -887,36 +889,33 @@ def _angaben(view, name: str, meldungen: list[str], blatt: bool = False, pdf_tex
 NOTIZ = 6   # swAnnotationType_e.swNote
 
 
-def _kreisachsen(mu, view, kanten: list[anf.Kante], name: str, meldungen: list[str]) -> list[tuple | None]:
+def _kreisachsen(mu, view, kanten: list[anf.Kante], name: str, meldungen: list[str]) -> list[tuple | None] | None:
     """Achse je Kreiskante in Ansichtskoordinaten (parallel zu `kanten`, Geraden None): `IEdge.GetCurve` →
     `ICurve.CircleParams` (Achse = Index 3–5) → `IMathUtility.CreateVector` → `IMathVector.MultiplyTransform`
-    (`IView.ModelToViewTransform`, nur Drehung und Maßstab) → `ArrayData`. Unlesbar: None (Kreis wie bisher) und einmal
-    je Ansicht `GEOMETRIE_UNGELESEN: <Ansicht> – Kanten: Kreislage unbekannt`."""
+    (`IView.ModelToViewTransform`, nur Drehung und Maßstab) → `ArrayData`. Ist die Lage eines Kreises unlesbar: None
+    für die ganze Ansicht (ein Phantomkreis wäre schlimmer als keine Kanten; Review I1, Spec §5.4) und einmal je Ansicht
+    `GEOMETRIE_UNGELESEN: <Ansicht> – Kanten: Kreislage unbekannt`."""
     aus: list[tuple | None] = [None] * len(kanten)
     kreise = [i for i, k in enumerate(kanten) if k.kreis and not k.punkt]
     if not kreise:
         return aus
     try:
         t = _ruf(view, "ModelToViewTransform")
-    except Exception:  # noqa: BLE001 – COM: alle Kreise ohne Lage
-        _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Kreislage unbekannt")
-        return aus
-    for i in kreise:
-        try:
+        for i in kreise:
             achse = list(_ruf(_ruf(kanten[i].obj, "GetCurve"), "CircleParams"))[3:6]
             v = mu.CreateVector(r8_array(achse)).MultiplyTransform(t)
             aus[i] = tuple(float(x) for x in list(_ruf(v, "ArrayData"))[:3])
             if len(aus[i]) != 3:
                 raise ValueError("Achse unvollständig")
-        except Exception:  # noqa: BLE001 – COM: dieser Kreis wie bisher
-            aus[i] = None
-            _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Kreislage unbekannt")
+    except Exception:  # noqa: BLE001 – COM: Kanten der Ansicht nicht gelesen
+        _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Kreislage unbekannt")
+        return None
     return aus
 
 
 def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meldungen: list[str], mu=None):
     """Kanten als Strecken (`kanten_strecken`, Kreislage aus `_kreisachsen`); Einzelheit auf ihren Rahmen
-    (`IView.GetOutline`) beschnitten. Rahmen unlesbar: None mit Meldung."""
+    (`IView.GetOutline`) beschnitten. Rahmen oder Lage eines Kreises unlesbar: None mit Meldung."""
     rahmen = None
     if typ == EINZELHEIT:
         try:
@@ -927,7 +926,8 @@ def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meld
             _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Rahmen der Einzelheit nicht lesbar "
                               f"({type(e).__name__})")
             return None
-    return kanten_strecken(kanten, rahmen, _kreisachsen(mu, view, kanten, name, meldungen))
+    achsen = _kreisachsen(mu, view, kanten, name, meldungen)
+    return None if achsen is None else kanten_strecken(kanten, rahmen, achsen)
 
 
 def _schnittlinien(view, name: str, meldungen: list[str]) -> dict[str, tuple | None]:
@@ -971,25 +971,35 @@ def _schnittlinien_zuordnen(ansichten: list[IstAnsicht], schnitte: dict[str, tup
     return aus
 
 
-def _beschriftung_lage(view, beschriftung: str | None, pdf_texte):
+def _beschriftung_lage(view, beschriftung: str | None, pdf_texte, name: str = "",
+                       meldungen: list[str] | None = None):
     """Kasten der Ansichtsbeschriftung (Festlegung 9): die Notiz der Ansicht (`IView.GetAnnotations`, Typ Notiz), deren
     Texte an einer Textgrenze mit der Beschriftung enden (`ist_beschriftung`), Rechteck über das PDF. Nicht gefunden
-    oder ohne PDF: None ohne Meldung (`pruefen._beschriftungen` sucht dann im PDF, `_datenluecken` nennt den Rest)."""
+    oder ohne PDF: None (`pruefen._beschriftungen` sucht dann im PDF, `_datenluecken` nennt den Rest); war dabei eine
+    Anmerkung nicht lesbar, einmal je Ansicht `GEOMETRIE_UNGELESEN: <Ansicht> – Lage der Beschriftung: Anmerkungen
+    nicht lesbar` (Review M3)."""
     if not beschriftung or pdf_texte is None:
         return None
+    meldungen = meldungen if meldungen is not None else []
+    grund = f"GEOMETRIE_UNGELESEN: {name} – Lage der Beschriftung: Anmerkungen nicht lesbar"
     try:
         annotationen = list(_ruf(view, "GetAnnotations") or ())
     except Exception:  # noqa: BLE001 – COM
+        _melde(meldungen, grund)
         return None
+    fehler = False
     for ann in annotationen:
         try:
             if _ruf(ann, "GetType") != NOTIZ:
                 continue
             anker = _anker_der_daten(_ruf(ann, "GetDisplayData"))
         except Exception:  # noqa: BLE001 – COM: andere Notiz versuchen
+            fehler = True
             continue
         if ist_beschriftung([t for t, *_ in anker], beschriftung):
             return rechteck_aus_pdf(anker, pdf_texte)
+    if fehler:
+        _melde(meldungen, grund)
     return None
 
 
@@ -1041,7 +1051,8 @@ def _lies(app, drw, rollen: dict[str, str], pdf_texte=None, texte_grund: str | N
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner), beschriftung,
                                         None if typ == EINZELHEIT else koerper(kanten),
                                         kanten=_kanten_der_ansicht(v, name, typ, kanten, meldungen, mu),
-                                        beschriftung_lage=_beschriftung_lage(v, beschriftung, pdf_texte)))
+                                        beschriftung_lage=_beschriftung_lage(v, beschriftung, pdf_texte, name,
+                                                                              meldungen)))
             neu = _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen, pdf_texte)
             masse += _mit_schraffur(mu, v, neu, kanten, name, meldungen) if typ == SCHNITT else neu
         v = _ruf(v, "GetNextView")

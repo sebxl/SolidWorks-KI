@@ -28,8 +28,8 @@ def test_z_les_2_nicht_gelaufen_ist_offen():
     entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
     assert "Z-LES-2" not in entschieden
     les2 = [o for o in offen if o.startswith("Z-LES-2")]
-    # `teil` (Task 8): offen mit der Lücke; den Grund „kein PDF“ nennt der `hinweis` der Prüfung im Bericht
-    assert les2 and "teilweise" in les2[0]
+    # `teil` (Task 8): offen mit der Lücke und, bei Stand None, dem `hinweis` der Prüfung (Review I3)
+    assert les2 and "teilweise" in les2[0] and "kein PDF" in les2[0]
 
 
 def test_alter_bericht_ohne_stand_alles_offen():

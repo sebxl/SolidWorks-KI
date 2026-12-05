@@ -399,6 +399,34 @@ def test_konzentrische_durchmesser_kreuzen_nicht():
     assert _arten(befunde) == ["masslinie_kreuzt_masslinie"]
 
 
+def test_konzentrische_durchmesser_mit_verlaengerter_masslinie():
+    """Review I2: der Rückleser liefert die ganze Maßlinie samt Verlängerung zum Text bzw. Stücken außerhalb der Pfeile
+    (RD9: Enden 171,15/204,09, Spitzen 177,5/178,5). Die Mitte des Kreises ist die Mitte der beiden Pfeilspitzen, nicht
+    die der Linienenden."""
+    d10 = mass("Ø10", 10, [((125, 120), (135, 120)), ((135, 120), (160, 120))], art="durchmesser",
+               zahl=(150, 121, 156, 124), pfeile=((125, 120), (135, 120)))      # Verlängerung rechts zum Text
+    d20 = mass("Ø20", 20, [((130, 110), (130, 130))], art="durchmesser", zahl=(131, 125, 134, 129),
+               pfeile=((130, 110), (130, 130)))
+    befunde, _ = lesbarkeit_geometrie(ist([d10, d20]), REGELN, None)
+    assert befunde == []
+
+
+def test_ansichtsbeschriftung_als_notiz_ueberdeckt_sich_nicht_selbst():
+    """Review I4: die Notiz „SCHNITT A-A“ (bzw. „EINZELHEIT Z MAßSTAB 1 : 1“) steht im Rückleser auch als Angabe
+    `hinweis` mit dem Kasten der Beschriftung – keine Überdeckung mit sich selbst; eine echte Angabe darunter bleibt
+    ein Befund."""
+    lage = (120, 80, 145, 85)
+    ansichten = [ansicht(), ansicht("Schnitt A-A", KOERPER, "schnitt", "A-A", ((95, 120), (99, 120)), lage),
+                 ansicht("Detail Z", KOERPER, "einzelheit", "Z", None, (200, 80, 240, 90))]
+    notizen = [angabe("SCHNITT A-A", rechteck=lage, ansicht="Schnitt A-A"),
+               angabe("EINZELHEIT Z\nMAßSTAB 1 : 1", rechteck=(200, 80, 240, 90), ansicht="Detail Z")]
+    befunde, gruende = lesbarkeit_geometrie(ist(angaben=notizen, ansichten=ansichten), REGELN, None)
+    assert befunde == [] and gruende == []
+    fremd = angabe("ENTGRATET", rechteck=(125, 81, 140, 84), ansicht="Schnitt A-A")
+    befunde, _ = lesbarkeit_geometrie(ist(angaben=[*notizen, fremd], ansichten=ansichten), REGELN, None)
+    assert _arten(befunde) == ["beschriftung_ueberdeckt"] and "ENTGRATET" in befunde[0]["text"]
+
+
 def test_hinweislinie_endet_an_mass_hilfslinie_und_pfeilspitze():
     """Bezugsdreieck auf der Maßhilfslinie, Hinweislinie endet an der Maßlinie, Form/Lage-Rahmen an der Pfeilspitze:
     Stoß, kein `hinweislinie_kreuzt` (auch nicht über die Pfeilspitze)."""
