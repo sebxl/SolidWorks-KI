@@ -1256,10 +1256,15 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
 - **Hinweislinie** (`angaben.hinweis_lagen_bewertet(linien=…)`): kreuzt die Hinweislinie einer Bohrungsangabe eine
   Maß- oder Hilfslinie oder einen Pfeil, ist die Lage schlechter (1,5) als jede freie und jede nur nahe. Nachtrag:
   die Hinweislinie wird wie bei SolidWorks zur ersten Zeile gerechnet (zur Textmitte unter 45° verfehlte sie den Pfeil
-  der 16,35, den sie traf), und kreuzt sie ohnehin, zählt die Nähe des Texts weiter (1,75) – sonst gewann die Lage
-  12 mm mit dem Text 0,4 mm neben der Hilfslinie der 38,50 (ANGABE_ZU_NAH f3, lauf-6 neu gezeichnet). Am oberen Loch
-  des Kamerahalters kreuzt jede Lage etwas (Maße darüber); gewählt ist jetzt 25 mm: Hinweislinie über die Hilfslinie
-  der 38,50 und die Pfeilspitze der 16,35, Text frei.
+  der 16,35, den sie traf), und kreuzt sie ohnehin, zählt die Nähe des Texts weiter (1,75) – sonst gewann nach
+  Reihenfolge die Lage 25 mm mit dem Textanfang bei x 106,33, etwa 1,3 mm neben der Hilfslinie der 38,50 bei x 105
+  (ANGABE_ZU_NAH f3, lauf-6 neu gezeichnet). Am oberen Loch des Kamerahalters kreuzt jede Lage unter 45° etwas (Maße
+  darüber); gewählt ist jetzt 35 mm: Text frei, die Hinweislinie läuft weiter über die Hilfslinie der 38,50 und die
+  Pfeilspitze der 16,35 (offen; jede weitere Stufung der Kreuzungen wirkt auf andere Zeichnungen). Läuft die
+  Hinweislinie durch den eigenen Text (Live-Suite 05.12., LochbildZ „2 × Ø4 H7“: Text rechts vom Linienende über der
+  Bohrung, Linie von unten an „8 tief“ und „Fase“ vorbei zur ersten Zeile), zählt die Lage 1,9 – schlechter als jede
+  gekreuzte Hinweislinie, besser als ein Text auf einer fremden Linie (2). Die weitere Lage der Nachbesserung A
+  (Text links vom Linienende über der Bohrung) hatte denselben Fehler und ist jetzt ebenfalls 1,9.
 - **Schraffur** (`seiten.schraffur_seiten`, `zeichnen._schraffur_vorwahl`): in Schnittansichten nimmt jedes lineare
   Maß die Seite, auf der seine Hilfslinien kürzer durch die Schraffur laufen (Anfang der Hilfslinie am Ende der Kante,
   an der das Maß hängt); geht der Vorwahl und dem Seitenwechsel an „SCHNITT A-A“ vor (Organizer 05.12.: Funktionsmaß
@@ -1274,6 +1279,9 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
   meidet die Hilfslinien der Maße quer dazu, deren Reihe auf ihrer Seite liegt (die Maßlinie rückt in 1-mm-Schritten
   bis 5 mm weiter weg; 1,50 jetzt bei x 176, die Hilfslinie der 2,50 bei x 170 lief durch „1,50“), und die Reihen
   dieser Seite beginnen 1,5 mm hinter der Zahl (`seiten.stummel_vorlauf`; die Maßlinie der 2,50 lief durch „1,50“).
+  Die Hilfslinien quer zum Stummel zählen auf beiden Seiten (`zeichnen._stummel_fremd`): vor der Reihenanlage steht
+  ihre Seite nicht fest (Live-Suite 05.12., UrsprungZ: die 5,00 war vorab oben, kam nach unten, ihre Hilfslinie bei
+  x 166 lief durch „2,00“ an der Maßlinie x 169).
 - **Beschriftung des Schnitts unter das unterste Maß** (Organizer 05.12.2026; `seiten.beschriftung_lage`,
   `zeichnen._beschriftungen_setzen`): „SCHNITT A-A“ ist eine Notiz der Schnittansicht (`IView.GetFirstNote`, Live
   05.12.: Zeile 1 leer, Zeile 2 „SCHNITT “, Anker Mitte oben, `IAnnotation.SetPosition2` wirkt); nach jeder

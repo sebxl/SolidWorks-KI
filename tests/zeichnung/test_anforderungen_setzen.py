@@ -755,8 +755,8 @@ def test_hinweislinie_endet_an_der_ersten_zeile():
 
 def test_gekreuzte_hinweislinie_und_nah_ist_schlechter_als_nur_gekreuzt():
     """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, ANGABE_ZU_NAH f3): kreuzt die Hinweislinie ohnehin (Hilfslinie
-    der 38,50), zählt die Nähe des Texts weiter – sonst gewann die erste Lage (12 mm) mit dem Text 0,4 mm neben der
-    Hilfslinie vor der nächsten (18 mm) mit derselben Hinweislinie und freiem Text."""
+    der 38,50), zählt die Nähe des Texts weiter – sonst gewann nach Reihenfolge die Lage mit nahem Text (dort 25 mm,
+    1,3 mm neben der Hilfslinie). Modell: Lage 12 mm mit nahem Text gegen 18 mm mit freiem Text."""
     from swki.zeichnung.angaben import hinweis_lagen_bewertet
 
     kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
@@ -766,6 +766,24 @@ def test_gekreuzte_hinweislinie_und_nah_ist_schlechter_als_nur_gekreuzt():
     d12 = wert[(round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))]
     d18 = wert[(round(100 + 18 / 2 ** 0.5 + 15, 3), round(100 + 18 / 2 ** 0.5, 3))]
     assert d18[0] == 1.5 and d12[0] > d18[0] and d12[0] < 2
+
+
+def test_hinweislinie_durch_den_eigenen_text_ist_gekreuzt():
+    """Live-Suite 05.12.2026 (LochbildZ, „2 × Ø4 H7“): Text rechts vom Ende der Hinweislinie unter 120°, die Bohrung
+    unter dem Text – die Hinweislinie lief von unten zur ersten Zeile, an „8 tief“ und „Fase 0,5 × 45°“ vorbei durch den
+    eigenen Text (LESBARKEIT linie_durch_text). Solche Lagen zählen 1,9: schlechter als jede gekreuzte Hinweislinie
+    (1,5; mit nahem Text 1,75), besser als ein Text auf einer fremden Linie (2); von außen bleibt die Linie frei."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 13.0)
+    wert = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, [], groesse, zeilen=3)}
+    durch = (round(100 + 45 * math.cos(math.radians(120)) + 15, 3), round(100 + 45 * math.sin(math.radians(120)), 3))
+    aussen = (round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))
+    assert wert[durch][0] == 1.9 and wert[aussen][0] == 0
+    # Text auf einer fremden Linie bleibt schlechter als die Hinweislinie durch den eigenen Text
+    quer = [((aussen[0], aussen[1] - 10), (aussen[0], aussen[1] + 10))]
+    auf_linie = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, quer, groesse, zeilen=3)}
+    assert auf_linie[aussen][0] == 2 and auf_linie[durch][0] == 1.9
 
 
 def test_orte_der_flaeche_im_schnitt():

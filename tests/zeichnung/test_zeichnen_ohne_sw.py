@@ -799,6 +799,60 @@ def test_schnittlinie_neben_der_langlochmitte():
     assert y == pytest.approx(199.12 - 3.0) and s < y < s + 30
 
 
+class _BAnn:
+    def __init__(self, name, lage):
+        self.name, self.lage, self.gesetzt = name, lage, None
+
+    def GetName(self):
+        return self.name
+
+    def GetPosition(self):
+        return (self.lage[0] / 1000, self.lage[1] / 1000, 0.0)
+
+    def SetPosition2(self, x, y, _z):
+        self.gesetzt = (round(x * 1000, 3), round(y * 1000, 3))
+        return True
+
+
+class _BNotiz:
+    def __init__(self, ann, weiter=None):
+        self.ann, self.weiter = ann, weiter
+
+    def GetAnnotation(self):
+        return self.ann
+
+    def GetNext(self):
+        return self.weiter
+
+
+class _BView:
+    def __init__(self, typ, notiz):
+        self.Type, self.notiz = typ, notiz
+
+    def GetFirstNote(self):
+        return self.notiz
+
+
+def test_beschriftung_des_schnitts_rueckt_unter_die_masse(monkeypatch):
+    """Organizer 05.12.2026 (lauf-6 Kamerahalter): die eine fremde Notiz der Schnittansicht („SCHNITT A-A“) rückt unter
+    das unterste Maß; eigene Notizen (Bohrungsangaben) und andere Ansichten bleiben, zwei fremde Notizen auch."""
+    from swki.zeichnung.blatt import belegt, zeichenfeld
+    from swki.zeichnung.formatsatz import satz
+
+    monkeypatch.setattr(z, "_masslinien", lambda views: [((170.0, 67.5), (170.0, 40.56))])
+    koerper = {"drauf": (155.0, 68.5, 195.0, 118.5)}
+    label, eigen = _BAnn("Detailelement58", (175.0, 60.32)), _BAnn("Detailelement70", (175.0, 30.0))
+    schnitt = _BView(anf.SCHNITTANSICHT, _BNotiz(eigen, _BNotiz(label)))
+    args = ({"drauf": (149.0, 62.6, 201.0, 124.4)}, belegt("A3quer", satz("krampe")), zeichenfeld("A3quer"))
+    z._beschriftungen_setzen({"drauf": schnitt}, koerper, *args, {"Detailelement70"})
+    assert label.gesetzt == pytest.approx((175.0, 38.56)) and eigen.gesetzt is None
+    zwei = _BAnn("X", (175.0, 60.32))
+    andere = _BView(anf.SCHNITTANSICHT, _BNotiz(zwei, _BNotiz(_BAnn("Y", (175.0, 50.0)))))
+    ungeschnitten = _BView(1, _BNotiz(lose := _BAnn("Z", (175.0, 60.32))))
+    z._beschriftungen_setzen({"drauf": andere, "haupt": ungeschnitten}, koerper, *args, set())
+    assert zwei.gesetzt is None and lose.gesetzt is None
+
+
 def test_schnittlinie_durch_kreis_bleibt_auf_der_mitte():
     kanten = [((10.0, 5.0), (10.0, 5.0), ((7.0, 5.0), 3.0))]
     assert z.schnitthoehe(kanten) == pytest.approx(5.0)
@@ -807,3 +861,17 @@ def test_schnittlinie_durch_kreis_bleibt_auf_der_mitte():
 def test_schnittlinie_kurzes_gerades_stueck_bleibt_im_geraden_teil():
     kanten = [((0.0, 9.0), (0.0, 11.0), None), ((4.0, 9.0), (4.0, 11.0), None)]
     assert 9.0 < z.schnitthoehe(kanten) < 10.0
+
+
+def test_stummel_meidet_hilfslinien_quer_auf_beiden_seiten():
+    """Live-Suite 05.12.2026 (UrsprungZ, Schnitt A-A): die Seite der waagrechten Maße (5,00 bei x 161…166, 8,00 bei
+    153…161) stand vor der Reihenanlage noch oben; die 5,00 kam nach unten, ihre Hilfslinie bei x 166 lief durch die
+    Zahl des Stummels „2,00“ (Maßlinie bei x 169, Zahl unter der Spanne). Vor der Reihenanlage ist die Seite nicht
+    endgültig: die Hilfslinien quer zum Stummel zählen auf beiden Seiten."""
+    from swki.zeichnung.reihen import LinMass
+
+    h5 = LinMass(1, "h", 166.0, 161.0, 0.0, 11.6, (80.5, 120.5))
+    h8 = LinMass(0, "h", 161.0, 153.0, 0.0, 11.6, (90.5, 90.5))
+    v2 = LinMass(3, "v", 79.5, 77.5, 0.0, 11.6, (192.0, 167.0))
+    fremd = z._stummel_fremd(v2, [h8, h5, v2])
+    assert set(fremd) == {"-", "+"} and all(sorted(f) == [153.0, 161.0, 161.0, 166.0] for f in fremd.values())

@@ -157,7 +157,11 @@ def test_hinweis_weitere_lagen_nur_wenn_die_ersten_16_nicht_frei_sind():
     """Plan 2026-12-04, Nachbesserung A (Winkel, Ansicht von −X): Text 51 × 15 mm, links der Rahmen, rechts die
     Nachbaransicht, darüber Maße – keine der 16 Lagen (4 Richtungen × 12…35 mm, Text auf der Seite der Hinweislinie) war
     frei, gewählt wurde eine „zu nahe“ (ANGABE_ZU_NAH). Weitere Lagen: steilere Richtungen, 45 mm, Text auch auf der
-    anderen Seite des Hinweislinienendes – sie zählen erst nach allen freien der ersten 16."""
+    anderen Seite des Hinweislinienendes – sie zählen erst nach allen freien der ersten 16.
+    Live-Suite 05.12.2026 (LochbildZ): die hier zuerst frei gewertete weitere Lage (Text links vom Linienende über der
+    Bohrung) führte die Hinweislinie von unten durch die rechte untere Ecke des eigenen Texts – frei ist in diesem Bild
+    keine Lage mehr; sie bleibt die beste (1,9: schlechter als jede gekreuzte Hinweislinie, besser als ein Text auf der
+    Nachbaransicht)."""
     kreis, umriss, groesse = ((88.65, 222.08), 3.75), (49.1, 163.2, 110.9, 235.1), (51.4, 15.4)
     rahmen = [((20.0, 10.0), (20.0, 287.0))]                                  # Zeichenfeld links
     nachbar = [((149.0, 160.0), (149.0, 290.0))]                              # Nachbaransicht rechts
@@ -169,7 +173,7 @@ def test_hinweis_weitere_lagen_nur_wenn_die_ersten_16_nicht_frei_sind():
     alte = [w for w, _ in bewertet if w[1] == 0]
     assert len(alte) == 16 and all(w[0] > 0 for w in alte)
     (wert, (x, y)) = bewertet[0]
-    assert wert[0] == 0 and wert[1] == 1
+    assert (x, y) == (80.45, 252.391) and wert[0] == 1.9 and wert[1] == 1   # Hinweislinie durch den eigenen Text
     assert 20.0 < x - groesse[0] / 2 and x + groesse[0] / 2 < 149.0 and y - groesse[1] / 2 > 243.0
     # frei unter den ersten 16 → sie bleiben vorn, auch vor einer freien weiteren Lage außerhalb des Umrisses
     frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)

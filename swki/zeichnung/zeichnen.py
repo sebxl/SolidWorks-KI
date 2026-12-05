@@ -1857,6 +1857,14 @@ def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[
     return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
 
 
+def _stummel_fremd(m, masse: list) -> dict[str, list[float]]:
+    """Hilfslinien der Maße quer zum Stummel `m` (Lagen entlang, `seiten.stummel(fremd=…)`) auf beiden Seiten: vor der
+    Reihenanlage ist die Seite dieser Maße nicht endgültig (Live-Suite 05.12.2026, UrsprungZ: die 5,00 stand vorab
+    oben, kam nach unten, ihre Hilfslinie lief durch die Zahl des Stummels „2,00“)."""
+    lagen = [x for n in masse if n.richtung != m.richtung for x in (n.von, n.bis)]
+    return {"-": list(lagen), "+": list(lagen)}
+
+
 def _schraffur_vorwahl(mu, views: dict, fest: dict | None
                        ) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], tuple[float, float]]]:
     """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): in einer Schnittansicht die Seite je linearem Maß, auf der
@@ -1879,11 +1887,7 @@ def _schraffur_vorwahl(mu, views: dict, fest: dict | None
         seiten_ = {k: s for k, (s, _, _) in seitenwahl.schraffur_seiten(masse, umriss, schraffur, kanten).items()}
         eigene = {}
         for m in masse:
-            fremd: dict[str, list[float]] = {}   # Hilfslinien der Maße quer zum Stummel, je Seite ihrer Reihe
-            for n in masse:
-                if n.richtung != m.richtung:
-                    fremd.setdefault(seiten_.get(n.schluessel) or seite(n, umriss), []).extend((n.von, n.bis))
-            lage = seitenwahl.stummel(m, umriss, schraffur, kanten, fremd)
+            lage = seitenwahl.stummel(m, umriss, schraffur, kanten, _stummel_fremd(m, masse))
             if lage is not None:
                 eigene[m.schluessel] = lage
         stummel.update({(rolle, namen[k]): lage for k, lage in eigene.items()})

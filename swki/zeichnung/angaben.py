@@ -213,6 +213,8 @@ HINWEIS_LAGEN_ANZAHL = (len(HINWEIS_ABSTAENDE_MM) + len(HINWEIS_WEITERE_ABSTAEND
 # Mindestabstand des Hinweistexts zu fremdem Text und Maß-/Hilfslinien (Nachbesserung C: „2 × Ø8 H7 Ⓔ –“ endete
 # 0,6 mm vor „16,00“ und las sich wie „– 16,00“): in Zeilenrichtung eine Schrifthöhe, quer dazu 1 mm
 HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM = 3.5, 1.0
+# Die Hinweislinie endet am Rand des eigenen Texts; erst weiter innen läuft sie durch ihn (LochbildZ 05.12.2026)
+EIGEN_RAND_MM = 0.3
 
 
 def hinweis_lagen(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
@@ -237,9 +239,13 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst. Zeichnungsprüfer
     lauf-6 Kamerahalter (05.12.2026): kreuzt die Hinweislinie (vom Kreis bis zum Textanfang) eine Strecke aus `linien`
     (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text; liegt der Text
-    dazu zu nah (`nah`), 1,75 (ANGABE_ZU_NAH f3: sonst gewann die erste Lage mit dem Text 0,4 mm neben der Hilfslinie).
+    dazu zu nah (`nah`), 1,75 (ANGABE_ZU_NAH f3: sonst gewann nach Reihenfolge die Lage 25 mm mit dem Text 1,3 mm
+    neben der Hilfslinie der 38,50; jetzt 35 mm).
     Die Hinweislinie läuft wie bei SolidWorks radial zur Mitte der ersten von `zeilen` Zeilen (`zeichnen._hinweislinie`;
-    Vorschau 05.12.: zur Textmitte gerechnet verfehlte sie den Maßpfeil der 16,35, den sie traf).
+    Vorschau 05.12.: zur Textmitte gerechnet verfehlte sie den Maßpfeil der 16,35, den sie traf). Läuft sie durch den
+    eigenen Text (weiter als `EIGEN_RAND_MM` innen; LochbildZ „2 × Ø4 H7“: Text rechts vom Linienende über der
+    Bohrung, Linie von unten an „8 tief“ und „Fase“ vorbei zur ersten Zeile), ist `kreuzt` 1,9 – schlechter als jede
+    gekreuzte Hinweislinie, besser als ein Text auf einer fremden Linie (2).
 
     Die Hinweislinie endet in Richtung 45°/135°/315°/225° im Abstand 12/18/25/35 mm von der Kreismitte; dort beginnt
     der Text (rechts davon bei 45°/315°, links bei 135°/225°), mittig in der Höhe. „Von der Ansichtsmitte weg zuerst“
@@ -276,7 +282,9 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
         dz = math.dist(ziel, (mx, my)) or 1.0
         ansatz = (mx + (ziel[0] - mx) * radius / dz, my + (ziel[1] - my) * radius / dz)
         nahe = any(_schneidet(a, b, weit) for a, b in nah)
+        innen = (r[0] + EIGEN_RAND_MM, r[1] + EIGEN_RAND_MM, r[2] - EIGEN_RAND_MM, r[3] - EIGEN_RAND_MM)
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
+                  else 1.9 if _schneidet(ansatz, ziel, innen)
                   else 1.5 + 0.25 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in linien)
                   else 1 if nahe else 0)
         lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
