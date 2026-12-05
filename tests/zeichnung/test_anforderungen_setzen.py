@@ -723,6 +723,23 @@ def test_hinweis_haelt_abstand_zu_masszahl():
     assert wert(zahl(lage[0] - 7.0, oben + 1.5)) == 0
 
 
+def test_hinweislinie_kreuzt_keine_masslinie():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): die Hinweislinie von „3 × Ø3,4 – durch …“ lief durch den
+    Maßpfeil der 16,35. Eine Lage, deren Hinweislinie eine Maß- oder Hilfslinie (`linien`) kreuzt, ist schlechter als
+    jede freie; das Textrechteck allein (`nah`) sah sie nicht."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)[0][1]
+    assert frei[1] > 100.0 and frei[0] > 100.0                         # ohne Linie: 45°, rechts oben
+    masslinie = [((104.0, 101.0), (104.0, 130.0))]                    # senkrecht rechts über der Bohrung
+    bewertet = hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=masslinie)
+    (wert, lage) = bewertet[0]
+    assert wert[0] == 0 and not (lage[0] > 100.0 and lage[1] > 100.0), bewertet[:3]
+    gekreuzt = next(w for w, l in bewertet if l == frei)
+    assert gekreuzt[0] == 1.5
+
+
 def test_orte_der_flaeche_im_schnitt():
     """(b): Die Unterseite zeigt sich im Schnitt dreimal (links, zwischen, rechts der Taschen); der Rand der
     Taschenöffnung hinter dem Schnitt gehört nicht dazu."""

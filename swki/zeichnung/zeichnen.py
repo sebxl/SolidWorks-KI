@@ -864,7 +864,8 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
             if masslinien is None:  # Seiten der Maße stehen schon, die Reihen rücken später nur nach außen
                 masslinien = _masslinien(views)
             kreise = [(kante, (mitte, r)) for kante, mitte, r in kreise]
-            wahl = min(((*hinweis_lagen_bewertet(kreis, umriss, strecken + masslinien, schaetzung)[0], i, rolle, v,
+            wahl = min(((*hinweis_lagen_bewertet(kreis, umriss, strecken + masslinien, schaetzung,
+                                                 linien=masslinien)[0], i, rolle, v,
                          kreise, umriss) for i, (_, kreis) in enumerate(kreise)), key=lambda w: (w[0], w[2]))
             break
         if wahl is None:
@@ -1076,7 +1077,8 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
         for v in ([] if beste else formen):
             groesse = h.groesse_von(v)
             for j, (_, kreis) in enumerate(h.kreise):
-                for wert, lage in hinweis_lagen_bewertet(kreis, h.umriss, hindernisse + gelegt, groesse, nah):
+                for wert, lage in hinweis_lagen_bewertet(kreis, h.umriss, hindernisse + gelegt, groesse, nah,
+                                                         linien=masslinien):
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
                     # frei vor Form: die dreizeilige Form nur, wenn die zweizeilige keine freie Lage hat (Review I1)

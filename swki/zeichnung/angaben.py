@@ -221,10 +221,21 @@ def hinweis_lagen(kreis: tuple[tuple[float, float], float], umriss: tuple[float,
     return [lage for _, lage in hinweis_lagen_bewertet(kreis, umriss, hindernisse, groesse, nah)]
 
 
+def _strecken_kreuzen(p, q, a, b) -> bool:
+    """Schneiden sich die Strecken p–q und a–b (echt oder in einem Endpunkt der einen auf der anderen)?"""
+    def kreuz(o, u, v):
+        return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+
+    d1, d2, d3, d4 = kreuz(a, b, p), kreuz(a, b, q), kreuz(p, q, a), kreuz(p, q, b)
+    return d1 * d2 <= 0 and d3 * d4 <= 0 and not (d1 == d2 == 0)
+
+
 def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
                            hindernisse: list[tuple], groesse: tuple[float, float],
-                           nah: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
-    """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst.
+                           nah: list[tuple] = (), linien: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
+    """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst. Zeichnungsprüfer
+    lauf-6 Kamerahalter (05.12.2026): kreuzt die Hinweislinie (vom Kreis bis zum Textanfang) eine Strecke aus `linien`
+    (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text.
 
     Die Hinweislinie endet in Richtung 45°/135°/315°/225° im Abstand 12/18/25/35 mm von der Kreismitte; dort beginnt
     der Text (rechts davon bei 45°/315°, links bei 135°/225°), mittig in der Höhe. „Von der Ansichtsmitte weg zuerst“
@@ -239,7 +250,7 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     Plan 2026-12-04, Nachbesserung A: dahinter weitere Lagen (`HINWEIS_WEITERE_*`, Text auch auf der anderen Seite des
     Hinweislinienendes); Bewertung (kreuzt, weitere, im Umriss, Rang) – eine weitere Lage gewinnt nur, wenn keine der
     ersten 16 frei ist (sonst wechselten Lagen, die heute frei sind)."""
-    (mx, my), _ = kreis
+    (mx, my), radius = kreis
     breite, hoehe = groesse
     oben = my >= (umriss[1] + umriss[3]) / 2
     paare = [(45, 135), (315, 225)] if oben else [(315, 225), (45, 135)]
@@ -257,7 +268,9 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
         cx = ex + breite / 2 if rechts else ex - breite / 2
         r = (cx - breite / 2, ey - hoehe / 2, cx + breite / 2, ey + hoehe / 2)
         weit = (r[0] - gx, r[1] - gy, r[2] + gx, r[3] + gy)
+        ansatz = (mx + radius * math.cos(math.radians(w)), my + radius * math.sin(math.radians(w)))
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
+                  else 1.5 if any(_strecken_kreuzen(ansatz, (ex, ey), a, b) for a, b in linien)
                   else 1 if any(_schneidet(a, b, weit) for a, b in nah) else 0)
         lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
     return sorted(lagen)
