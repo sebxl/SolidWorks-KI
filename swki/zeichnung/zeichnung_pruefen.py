@@ -8,6 +8,7 @@ die Features der angehängten Kante (`pruefen.merkmale_zuordnen`).
 
 import json
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -59,12 +60,14 @@ def _wirkung(plan: list[Mass] | list[dict]) -> list[str]:
     return sorted(zeilen)
 
 
-def _standardleser() -> Leser:
+def _standardleser(pdf: Path | None = None) -> Leser:
+    """COM-Rückleser mit dem PDF der Zeichnung (Plan 2026-12-05 Task 8, Ruling R5: Breite der Texte aus dem PDF); bleibt
+    wie fremde Leser mit `(slddrw, rollen)` aufrufbar."""
     try:
         from swki.zeichnung.rueckleser import lies_zeichnung  # spät: COM erst beim Aufruf
     except ImportError as e:
         raise ZeichnungFehler("ZEICHNUNG_RUECKLESER_FEHLT", "Rückleser fehlt (Task 4b): swki.zeichnung.rueckleser") from e
-    return lies_zeichnung
+    return partial(lies_zeichnung, pdf=pdf)
 
 
 def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | None = None) -> dict:
@@ -106,7 +109,8 @@ def zeichnung_pruefen(spec_pfad: Path, lauf: int | None = None, leser: Leser | N
         kopf.append("ZEICHNUNG_PLAN_VERALTET: der Maßplan der Spec weicht vom Plan der Zeichnung ab "
                     "– swki zeichnen neu ausführen")
     meldungen += kopf
-    leser = leser or _standardleser()
+    # das PDF nur, wenn es da ist und sicher zur Zeichnung gehört (Kopf ohne Meldung; sonst wird es unten verworfen)
+    leser = leser or _standardleser(pdf if pdf.exists() and not kopf else None)
     sha_teil = _sha(teil)
     ist = leser(zeichnung, dict(daten.get("ansichten") or {}))
     if _sha(zeichnung) != sha_drw or _sha(teil) != sha_teil:

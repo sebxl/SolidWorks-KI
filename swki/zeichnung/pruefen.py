@@ -1062,7 +1062,8 @@ def _datenluecken(ist: Ist, beschriftungen: dict[str, Rechteck]) -> dict[str, st
     luecken = {}
     for datum, was, namen in (
             ("format", "Format", [ist.format_] if ist.format_ not in FORMATE else []),
-            ("masslinie", "Maßlinie", [m.name for m in ist.masse if m.masslinie is None]),
+            # Winkelmaße: Maßlinie ist ein Bogen, nicht gelesen (Ruling R4, Z-LES-2 `abdeckung_luecke`)
+            ("masslinie", "Maßlinie", [m.name for m in ist.masse if m.masslinie is None and m.art != "winkel"]),
             ("hilfslinien", "Hilfslinien", [m.name for m in ist.masse if m.art == "laenge" and m.hilfslinien is None]),
             ("zahl", "Maßzahl", [m.name for m in ist.masse if m.zahl is None]),
             ("hinweislinien", "Hinweislinien", [_erste_zeile(a.text) for a in ist.angaben if a.hinweislinien is None]),
@@ -1411,6 +1412,8 @@ MELDUNG_REGEL: dict[str, tuple[str, str]] = {
 # Codes, die nur im Bericht stehen (kein Mangel), mit Begründung. Alles andere ist ein unbekannter Code → Z-VOLL-1.
 NUR_BERICHT: dict[str, str] = {
     "FUNKTION_UNBESTAETIGT": "C-Werte bestätigt der Nutzer (CLAUDE.md, Zeichnungsableitung); Hinweis",
+    "GEOMETRIE_UNGELESEN": "Lücke der Geometrie; die betroffene Teilprüfung entfällt mit Grund (Rückleser, Plan "
+                           "2026-12-05 Task 8; der Grund steht im `hinweis` der Lesbarkeit)",
     "PLATZIERUNG_NICHT_GESCHRIEBEN": "Regressionsblatt für den Nachlauf (Spec 2026-12-05 §5.5) fehlt; betrifft die "
                                      "Prüfung des Codes, nicht die Zeichnung",
     "LAUF_NICHT_BESTANDEN": "Urteil über das Teil, nicht über die Zeichnung (Zeichnung nur zur Ansicht)",

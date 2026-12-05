@@ -445,3 +445,22 @@ def test_mass_ohne_ansicht_grund_fuer_koerper():
     befunde, gruende = lesbarkeit_geometrie(ist([fremd]), REGELN, None)
     koerper = [g for g in gruende if g.startswith("hilfslinie_durch_koerper")]
     assert befunde == [] and len(koerper) == 1 and "38,50" in koerper[0] and "Gibtsnicht" in koerper[0]
+
+
+def test_winkelmass_ohne_masslinie_keine_datenluecke():
+    """Ruling R4 (Task 8): Die Maßlinie eines Winkelmaßes (Bogen) liest der Rückleser nicht; das ist keine Datenlücke
+    (Z-LES-2 `abdeckung: teil` nennt sie), Pfeile und Zahl wie andere Maße."""
+    winkel = replace(mass("45°", 45.0, [((100, 150), (110, 150))], art="winkel"), masslinie=None,
+                     pfeile=((100, 150), (110, 150)))
+    befunde, gruende = lesbarkeit_geometrie(ist([M38, winkel]), REGELN, None)
+    assert befunde == [] and gruende == []
+    laenge = replace(M38, name="ohne", masslinie=None)
+    _, gruende = lesbarkeit_geometrie(ist([M38, laenge]), REGELN, None)
+    assert any("Maßlinie (1: ohne)" in g for g in gruende)
+
+
+def test_geometrie_ungelesen_nur_bericht():
+    """Task 8: eine Lücke der Rückleser-Geometrie ist eine Meldung „nur Bericht“; die betroffene Teilprüfung entfällt
+    mit Grund (`_datenluecken`)."""
+    assert "GEOMETRIE_UNGELESEN" in pruefen.NUR_BERICHT and "GEOMETRIE_UNGELESEN" not in pruefen.MELDUNG_REGEL
+    assert "Teilprüfung entfällt" in pruefen.NUR_BERICHT["GEOMETRIE_UNGELESEN"]

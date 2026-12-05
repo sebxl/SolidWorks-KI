@@ -281,6 +281,9 @@ class _Ann:
     def GetAttachedEntities3(self):
         return self._objekte
 
+    def GetLeaderCount(self):   # Task 8: Hinweislinien (keine)
+        return 0
+
 
 class _Rauheit:
     def __init__(self, text, ann, naechstes=None):
@@ -429,7 +432,7 @@ def test_schliesst_nur_selbst_geladenes(monkeypatch):
 
     app = _App(offen=("C:/anders/offen.SLDPRT",))
 
-    def lies(app_, drw, rollen):
+    def lies(app_, drw, rollen, *_):   # Task 8: dazu PDF-Texte und Grund
         app_.docs.append(_Dok("C:/anders/fremd.SLDPRT"))
         return _leeres_ist()
 

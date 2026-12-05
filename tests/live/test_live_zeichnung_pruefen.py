@@ -178,6 +178,16 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
             assert p["schriftfeld"]["ok"] is True and p["sammelangaben"]["ok"] is True, b["maengel"]
         if spec == "buchse_z.yaml":
             assert oe_linear, "Längsschnitt der Buchse ohne lineare Ø-Maße"
+            # Rückleser-Geometrie (Plan 2026-12-05 Task 8): jedes Maß außer Winkelmaßen mit Zahl, Maßlinie, Pfeilen;
+            # jede Ansicht mit Kanten, jede Angabe mit Hinweislinien (Liste, auch leer), der Schnitt mit Schnittlinie
+            ohne = [m["name"] for m in ist["masse"] if m["art"] != "winkel"
+                    and (m["zahl"] is None or m["masslinie"] is None or m["pfeile"] is None)]
+            assert not ohne, ohne
+            assert all(v["kanten"] for v in ist["ansichten"]), [v["name"] for v in ist["ansichten"] if not v["kanten"]]
+            assert all(isinstance(a["hinweislinien"], list) for a in ist["angaben"]), [
+                a["text"] for a in ist["angaben"] if not isinstance(a["hinweislinien"], list)]
+            schnitte = [v for v in ist["ansichten"] if v["art"] == "schnitt"]
+            assert schnitte and all(v["schnittlinie"] for v in schnitte), schnitte
         assert b["bestanden"] is bestanden, b["maengel"]
         hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
                 if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
@@ -249,9 +259,14 @@ def _neue_maengel(capsys, spec_pfad: Path, lauf: str, kopie: Path, ersetzt=froze
     die die Änderung durch einen anderen ersetzt (eine geleerte Benennung ist „leer“ statt „nicht auf dem Blatt“)."""
     code, basis = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", lauf)
     assert code == 0, basis
-    bericht = zeichnung_pruefen(spec_pfad, int(lauf), leser=lambda _pfad, rollen: lies_zeichnung(kopie, rollen))
+    # Task 8: die Kopie teilt das PDF des Originals (Breite der Texte); was sie geändert hat (neue Notiz), steht dort
+    # nicht – GEOMETRIE_UNGELESEN der Kopie ist erwartet
+    pdf = Path(basis["pdf"]) if basis.get("pdf") else None
+    bericht = zeichnung_pruefen(spec_pfad, int(lauf),
+                                leser=lambda _pfad, rollen: lies_zeichnung(kopie, rollen, pdf=pdf))
     assert not [m for m in bericht["meldungen"] if m.startswith("RUECKLESEN_")], bericht["meldungen"]
-    assert not bericht["ist"]["meldungen"], bericht["ist"]["meldungen"]
+    fremd = [m for m in bericht["ist"]["meldungen"] if not m.startswith("GEOMETRIE_UNGELESEN")]
+    assert not fremd, fremd
     assert not bericht["kopf"]["meldungen"], bericht["kopf"]
     weg = _mangelmenge(basis) - _mangelmenge(bericht)
     weg = Counter({k: n for k, n in weg.items() if k[:3] not in ersetzt})

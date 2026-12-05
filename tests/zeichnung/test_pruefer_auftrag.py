@@ -9,11 +9,15 @@ from swki.zeichnung.regeln import lade_regeln
 
 
 def test_entschieden_nur_voll_und_gelaufen():
+    """Z-LES-2 ist seit Task 8 `teil` (Winkelmaße, Ruling R4): auch gelaufen offen, mit der Lücke; als Beispiel einer
+    vollen Regel dient Z-TOL-1."""
     bericht = {"pruefungen": [
         {"id": "lesbarkeit", "regeln": ["Z-LES-1", "Z-LES-2"], "ok": None, "stand": {"Z-LES-1": None, "Z-LES-2": True}},
+        {"id": "toleranzen", "regeln": ["Z-TOL-1"], "ok": True, "stand": {"Z-TOL-1": True}},
         {"id": "ansichten", "regeln": ["Z-ANS-1"], "ok": True, "stand": {"Z-ANS-1": True}}]}
     entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
-    assert "Z-LES-2" in entschieden and "Z-LES-1" not in entschieden and "Z-ANS-1" not in entschieden
+    assert "Z-TOL-1" in entschieden and "Z-LES-1" not in entschieden and "Z-ANS-1" not in entschieden
+    assert "Z-LES-2" not in entschieden and any(o.startswith("Z-LES-2 (teilweise") for o in offen)
     assert any(o.startswith("Z-ANS-1 (teilweise") for o in offen)
     assert any(o.startswith("Z-LES-1") for o in offen)
 
@@ -24,7 +28,8 @@ def test_z_les_2_nicht_gelaufen_ist_offen():
     entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
     assert "Z-LES-2" not in entschieden
     les2 = [o for o in offen if o.startswith("Z-LES-2")]
-    assert les2 and "kein PDF" in les2[0]
+    # `teil` (Task 8): offen mit der Lücke; den Grund „kein PDF“ nennt der `hinweis` der Prüfung im Bericht
+    assert les2 and "teilweise" in les2[0]
 
 
 def test_alter_bericht_ohne_stand_alles_offen():
@@ -45,9 +50,10 @@ def test_auftrag_nennt_entschieden_offen_und_ausnahmen(tmp_path):
     (zeichnung / "zeichnung.json").write_text(json.dumps({"lizenz": "swLicenseType_Full"}), encoding="utf-8")
     bericht = {"pdf": str(zeichnung / "a.pdf"), "png": str(zeichnung / "a.png"), "ist": {"sha256_slddrw": "abc"},
                "pruefungen": [{"id": "lesbarkeit", "regeln": ["Z-LES-1", "Z-LES-2"], "ok": None,
-                               "stand": {"Z-LES-1": None, "Z-LES-2": True}}]}
+                               "stand": {"Z-LES-1": None, "Z-LES-2": True}},
+                              {"id": "toleranzen", "regeln": ["Z-TOL-1"], "ok": True, "stand": {"Z-TOL-1": True}}]}
     text = zeichnungspruefer_auftrag(tmp_path / "a.yaml", 1, bericht)
-    assert "Maschinell entschieden" in text and "Z-LES-2" in text
+    assert "Maschinell entschieden" in text and "Z-TOL-1" in text and "Z-LES-2 (teilweise" in text
     assert "Nicht oder nur teilweise maschinell geprüft" in text
     assert "Bekannte Ausnahmen (nie melden)" in text and "A-SCHRIFTFELD-EINGEPASST" in text
     assert "A-WASSERZEICHEN" not in text   # Vollversion: Wasserzeichen gilt nicht

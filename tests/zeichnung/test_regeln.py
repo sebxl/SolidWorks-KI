@@ -75,8 +75,10 @@ def test_leere_datei(tmp_path):
 
 
 def test_z_les_2_im_katalog():
+    """Ruling R4 (Task 8): die Maßlinie von Winkelmaßen (Bogen) liest der Rückleser nicht – abdeckung teil."""
     r = regel(lade_regeln(), "Z-LES-2")
-    assert (r.pruefung, r.art, r.herkunft, r.abdeckung) == ("lesbarkeit", "hart", "projekt", "voll")
+    assert (r.pruefung, r.art, r.herkunft, r.abdeckung) == ("lesbarkeit", "hart", "projekt", "teil")
+    assert "Winkelmaß" in r.abdeckung_luecke and "Prüfer" in r.abdeckung_luecke
 
 
 def test_abdeckung_vorgabe_und_werte():

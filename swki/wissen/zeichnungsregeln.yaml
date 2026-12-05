@@ -219,7 +219,8 @@
   beleg: B
   art: hart
   herkunft: projekt
-  abdeckung: voll   # alle Teilprüfungen gebaut (PDF; Rückleser-Geometrie: Kreuzungen, Schnittlinie, Körper, Schraffur, fremde Ansicht, Beschriftung, außerhalb – `pruefen.lesbarkeit_geometrie`). Stand None im Berichtsmodus und solange eine Teilprüfung mangels Rückleserdaten nicht läuft (Grund im `hinweis`).
+  abdeckung: teil   # alle Teilprüfungen gebaut (PDF; Rückleser-Geometrie: Kreuzungen, Schnittlinie, Körper, Schraffur, fremde Ansicht, Beschriftung, außerhalb – `pruefen.lesbarkeit_geometrie`), außer der Maßlinie von Winkelmaßen (Ruling R4, Spike 05.12.2026). Stand None im Berichtsmodus und solange eine Teilprüfung mangels Rückleserdaten nicht läuft (Grund im `hinweis`).
+  abdeckung_luecke: "Maßlinie von Winkelmaßen (Bogen) wird nicht gelesen – Kreuzungen an Winkelmaßen prüft der Prüfer"
 - id: Z-GEW-1
   pruefung: gewinde
   text: Ein Gewinde trägt Bezeichnung (z. B. M6) und Gewindetiefe; die Bohrtiefe steht getrennt.
