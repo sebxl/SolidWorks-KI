@@ -1336,6 +1336,23 @@ beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
 
 ## Offen für Z1.3/Z1.4
 
+- **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec
+  unverändert, gezeichnet wird weiter auf lauf-6):**
+  - Anlageecke: eigener Zeichnungshinweis statt nur „Innenkanten R ≤ 1“ (Nutzer: „Hinweis scharfkantig“, Geometrie
+    bleibt, kein Freistich). Text: „Innenecke Anlagestufe 1,50 (Schnitt A-A) scharfkantig, R ≤ 0,2“ und „übrige
+    Innenkanten R ≤ 1“. Grund: Mit R ≤ 1 läge die Säulenkante nicht an beiden Anlageflächen satt an (Zeichnungsprüfer
+    lauf-6, Hinweis).
+  - Benennung kürzen (Nutzer: „Kürzen“) auf „Kamerahalter Rev2 Prüfstation AP 6.8“, gebildet wie bei der Säule.
+  - Beides macht lauf-6 veraltet und kommt deshalb erst mit dem nächsten Bau: `eigenschaften.Benennung` ist eine
+    Teileigenschaft in der .sldprt, kein Zeichnungsfeld. Der Baustand von lauf-6 (29.11.) trägt nur `spec_sha256`,
+    deshalb darf sich ein dort schon vorhandenes Zeichnungsfeld (`zeichnungshinweise`) nicht ändern, nur eines
+    dazukommen (`freigabe.gleicher_bau`; geprüft am 05.12. an einem Entwurf: beide Varianten veraltet).
+- **Werkzeugpunkt: Zeichnungsfelder an alten Bauständen (Variante 2, Organizer 05.12.2026):** `gleicher_bau` für
+  Baustände ohne `geometrie_sha256` transitiv machen. Der Stand gilt weiter, wenn sich die Spec nur in Zeichnungsfeldern
+  von der aktuell freigegebenen Kopie unterscheidet und diese selbst zum Stand passt. Dazu prüfen, ob die Benennung
+  ein Zeichnungsfeld werden soll (Schriftfeld am Blatt, `$PRP` wie Zeichnungsnummer); dann wichen Teileigenschaft und
+  Zeichnung voneinander ab.
+
 - **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
   setzen bzw. nicht zeichnen. **Bauweg alter Baugruppen-Läufe ohne `baustand`:** nur der Freigabezeitpunkt wird geprüft.
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
