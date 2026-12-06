@@ -740,6 +740,47 @@ def test_hinweislinie_kreuzt_keine_masslinie():
     assert gekreuzt[0] == 1.5
 
 
+def test_hinweislinie_ueber_hilfslinie_ist_besser_als_ueber_masslinie():
+    """lauf-6 Kamerahalter nach dem Paket „Prüfung schärfen“ (Nutzer 06.12.2026): eine Hinweislinie über einer
+    Hilfslinie ist nur ein Hinweis (Z-LES-1), über einer Maßlinie ein Mangel (Z-LES-2). `hilfslinien` (Teilmenge von
+    `linien`) zählt 1,2, mit nahem Text 1,3 – besser als jede gekreuzte Maßlinie (1,5), schlechter als ein naher Text
+    allein (1). Ohne `hilfslinien` bleibt alles wie bisher (aufgezeichnete Blätter)."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)[0][1]
+    hilfs = ((104.0, 101.0), (104.0, 130.0))                        # kreuzt die 45°-Lagen rechts oben
+    mass = ((90.0, 96.0), (99.0, 96.0))                             # kreuzt die Lagen links unten
+    wert = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[hilfs, mass],
+                                                     hilfslinien=[[list(hilfs[0]), list(hilfs[1])]])}
+    assert wert[frei][0] == 1.2
+    alt = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[hilfs, mass])}
+    assert alt[frei][0] == 1.5
+    nah = [((110.0, frei[1] - 3.0 - 0.5), (130.0, frei[1] - 3.0 - 0.5))]   # 0,5 mm unter dem Text
+    mit_nah = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, nah, linien=[hilfs],
+                                                        hilfslinien=[hilfs])}
+    assert math.isclose(mit_nah[frei][0], 1.3)
+
+
+def test_flache_richtung_meidet_die_masslinie_ueber_der_bohrung():
+    """lauf-6 Kamerahalter (06.12.2026): über der Bohrung liegt die Maßlinie der 16,35 von der Bohrung bis zur Kante,
+    die Hinweislinie zur ersten von drei Zeilen läuft unter 45° steiler und kreuzt sie in jedem Abstand. Weitere Lagen
+    unter 35° (bzw. 145°/325°/215°) kommen an ihrem Ende vorbei und kreuzen nur die Hilfslinie (1,2)."""
+    from swki.zeichnung.angaben import HINWEIS_LAGEN_ANZAHL, hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 16.5)
+    mass = ((100.0, 118.0), (118.0, 118.0))
+    hilfs = ((118.0, 101.0), (118.0, 125.0))
+    bewertet = hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[mass, hilfs], zeilen=3, hilfslinien=[hilfs])
+    assert len(bewertet) == HINWEIS_LAGEN_ANZAHL
+    wert = {l: w for w, l in bewertet}
+    flach = (round(100 + 35 * math.cos(math.radians(35)) + 15, 3), round(100 + 35 * math.sin(math.radians(35)), 3))
+    d45 = (round(100 + 35 / 2 ** 0.5 + 15, 3), round(100 + 35 / 2 ** 0.5, 3))
+    assert wert[flach][0] == 1.2 and wert[d45][0] == 1.5
+    # zuletzt im Rang: bei gleicher Bewertung gewinnt jede ältere Lage
+    assert wert[flach][-1] > max(w[-1] for w, l in bewertet if l != flach and w[-1] < HINWEIS_LAGEN_ANZAHL - 40)
+
+
 def test_hinweislinie_endet_an_der_ersten_zeile():
     """Vorschau 05.12.2026 (Kamerahalter): SolidWorks führt die Hinweislinie zur ersten Zeile, nicht zur Textmitte –
     bei drei Zeilen steiler; sie lief durch den Maßpfeil der 16,35, die Bewertung unter 45° zur Textmitte sah es nicht."""

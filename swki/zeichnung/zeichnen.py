@@ -851,7 +851,7 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
     Plan 2026-12-04 Punkt 4: mit `richtungen` (Betrachterseite je Rolle) und `eintritt` (Eintrittsseite je Bohrung)
     zuerst die Ansichten von der Eintrittsseite (`ansichten.ansichten_fuer_angabe`); nur von der Gegenseite →
     `ANGABE_GEGENSEITE` (Senkung, Fase, Sackloch dort verdeckt)."""
-    meldungen, masslinien = [], None
+    meldungen, masslinien, hilfslinien = [], None, []
     for m in (m for m in plan if m.quelle == "angabe"):
         namen = (enthalten or {}).get(m.merkmal) or {m.merkmal}
         notiz, zeilen = _notiztext(m.text or "")
@@ -866,10 +866,11 @@ def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
             strecken = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
             umriss = _koerper(strecken)
             if masslinien is None:  # Seiten der Maße stehen schon, die Reihen rücken später nur nach außen
-                masslinien = _masslinien(views)
+                masslinien = _masslinien(views, hilfslinien)
             kreise = [(kante, (mitte, r)) for kante, mitte, r in kreise]
             wahl = min(((*aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, umriss, strecken + masslinien, schaetzung,
-                                                 linien=masslinien, zeilen=len(zeilen))[0], i, rolle, v,
+                                                 linien=masslinien, zeilen=len(zeilen),
+                                                 hilfslinien=hilfslinien)[0], i, rolle, v,
                          kreise, umriss) for i, (_, kreis) in enumerate(kreise)), key=lambda w: (w[0], w[2]))
             break
         if wahl is None:
@@ -949,9 +950,15 @@ def _kreis_am_punkt(drw, kreis: tuple, winkel: float) -> bool:
             continue
         try:
             c = _ruf(sm.GetSelectedObject6(i, -1), "GetCurve")
+        except Exception:  # noqa: BLE001 – COM: Kurve der gewählten Kante nicht lesbar
+            # lauf-6 Kamerahalter (06.12.2026): die gewählte Kante war „von den Clients getrennt“ (RPC_E_DISCONNECTED),
+            # bevor ihre Kurve lesbar war; gewählt ist sie, und der Punkt liegt auf dem gesuchten Kreis. Als Fehlschlag
+            # hing die Hinweislinie über `IView.SelectEntity` auf der Gegenseite, quer durch die Bohrung.
+            return True
+        try:
             return bool(_ruf(c, "IsCircle"))
-        except Exception:  # noqa: BLE001 – COM: gewähltes Objekt ohne Kurve
-            return False
+        except Exception:  # noqa: BLE001 – COM
+            return True
     return False
 
 
@@ -1016,16 +1023,20 @@ def _kanten_und_linien(mu, views: dict, fest: dict, mittel: dict, format_: str,
     return _einmal(kanten), linien
 
 
-def _masslinien(views: dict) -> list[tuple]:
+def _masslinien(views: dict, hilfslinien: list | None = None) -> list[tuple]:
     """Maß- und Hilfslinien aller Anzeigemaße und die Rechtecke der linearen Maßzahlen (Blatt-mm), wie sie gerade
-    liegen (nach der Reihenanlage)."""
+    liegen (nach der Reihenanlage). In `hilfslinien` kommen dazu die Hilfslinien allein (Linie 0 und 1 eines linearen
+    Maßes wie `anf.hilfslinien`; Paket „Prüfung schärfen“: Hinweislinie darüber nur Z-LES-1)."""
     aus = []
     for v in views.values():
         for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
             daten = _ruf(dd, "GetDisplayData")
+            linear = _ruf(dd, "Type2") in anf.LINEAR
             for i in range(_ruf(daten, "GetLineCount")):
                 linie = list(daten.GetLineAtIndex3(i))
                 aus.append(((linie[4] * 1000, linie[5] * 1000), (linie[7] * 1000, linie[8] * 1000)))
+                if hilfslinien is not None and linear and i < 2:
+                    hilfslinien.append(aus[-1])
         for ann, m, _ in _lineare_masse(v):
             ax, ay = (c * 1000 for c in list(_ruf(ann, "GetPosition"))[:2])
             dx, dy = (m.text / 2, 2.0) if m.richtung == "h" else (2.0, m.text / 2)
@@ -1066,7 +1077,8 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
     gelegten Hinweise – nicht zu Kanten. Liefert Rechtecke und Hinweislinien aller Hinweise als Strecken."""
     if not hinweise:
         return []
-    masslinien = _masslinien(views)
+    hilfslinien: list[tuple] = []
+    masslinien = _masslinien(views, hilfslinien)
     hindernisse = statisch + masslinien
     gelegt: list[tuple] = []
     texte_gelegt: list[tuple] = []
@@ -1083,7 +1095,8 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
             for j, (_, kreis) in enumerate(h.kreise):
                 zahl = len(h.varianten[v][1]) if h.varianten else len(h.zeilen)
                 for wert, lage in aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, h.umriss, hindernisse + gelegt, groesse, nah,
-                                                         linien=masslinien, zeilen=zahl):
+                                                         linien=masslinien, zeilen=zahl,
+                                                         hilfslinien=hilfslinien):
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
                     # frei vor Form: die dreizeilige Form nur, wenn die zweizeilige keine freie Lage hat (Review I1)

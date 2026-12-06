@@ -206,7 +206,9 @@ HINWEIS_RICHTUNGEN_GRAD = (45, 135, 315, 225)
 HINWEIS_ABSTAENDE_MM = (12.0, 18.0, 25.0, 35.0)
 # Weitere Lagen (Plan 2026-12-04, Nachbesserung A: Winkel zwischen Rahmen, Nachbaransicht und Maßen – keine der 16 frei):
 # steilere Richtungen, ein weiterer Abstand, Text auch auf der anderen Seite des Hinweislinienendes
-HINWEIS_WEITERE_RICHTUNGEN_GRAD = (60, 120, 300, 240)
+# und flachere (lauf-6 Kamerahalter, 06.12.2026: die Hinweislinie zur ersten von drei Zeilen läuft unter 45° steiler
+# und kreuzte die Maßlinie der 16,35 über der Bohrung in jedem Abstand; unter 35° kommt sie an ihrem Ende vorbei)
+HINWEIS_WEITERE_RICHTUNGEN_GRAD = (60, 120, 300, 240, 35, 145, 325, 215)
 HINWEIS_WEITERE_ABSTAENDE_MM = (45.0,)
 HINWEIS_LAGEN_ANZAHL = (len(HINWEIS_ABSTAENDE_MM) + len(HINWEIS_WEITERE_ABSTAENDE_MM)) \
     * (len(HINWEIS_RICHTUNGEN_GRAD) + len(HINWEIS_WEITERE_RICHTUNGEN_GRAD)) * 2
@@ -232,10 +234,15 @@ def _strecken_kreuzen(p, q, a, b) -> bool:
     return d1 * d2 <= 0 and d3 * d4 <= 0 and not (d1 == d2 == 0)
 
 
+def _strecke(s) -> tuple:
+    """Strecke als Tupel von Tupeln (aufgezeichnete Blätter liefern Listen), zum Vergleich in einer Menge."""
+    return tuple(tuple(float(c) for c in p) for p in s)
+
+
 def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
                            hindernisse: list[tuple], groesse: tuple[float, float],
-                           nah: list[tuple] = (), linien: list[tuple] = (), zeilen: int = 1
-                           ) -> list[tuple[tuple, tuple]]:
+                           nah: list[tuple] = (), linien: list[tuple] = (), zeilen: int = 1,
+                           hilfslinien: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
     """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst. Zeichnungsprüfer
     lauf-6 Kamerahalter (05.12.2026): kreuzt die Hinweislinie (vom Kreis bis zum Textanfang) eine Strecke aus `linien`
     (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text; liegt der Text
@@ -246,6 +253,10 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     eigenen Text (weiter als `EIGEN_RAND_MM` innen; LochbildZ „2 × Ø4 H7“: Text rechts vom Linienende über der
     Bohrung, Linie von unten an „8 tief“ und „Fase“ vorbei zur ersten Zeile), ist `kreuzt` 1,9 – schlechter als jede
     gekreuzte Hinweislinie, besser als ein Text auf einer fremden Linie (2).
+    Paket „Prüfung schärfen“ (Nutzer 06.12.2026): eine Hinweislinie über einer Hilfslinie ist nur ein Hinweis
+    (Z-LES-1), über einer Maßlinie ein Mangel (Z-LES-2). Kreuzt sie nur Strecken aus `hilfslinien` (Teilmenge von
+    `linien`, die Hilfslinien der linearen Maße), ist `kreuzt` 1,2, mit nahem Text 1,3 – besser als jede gekreuzte
+    Maßlinie, schlechter als ein naher Text allein (lauf-6 Kamerahalter: „3 × Ø3,4 – durch“ über der Maßlinie der 16,35).
 
     Die Hinweislinie endet in Richtung 45°/135°/315°/225° im Abstand 12/18/25/35 mm von der Kreismitte; dort beginnt
     der Text (rechts davon bei 45°/315°, links bei 135°/225°), mittig in der Höhe. „Von der Ansichtsmitte weg zuerst“
@@ -267,10 +278,17 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     richtungen = [w for paar in paare for w in paar]
     weitere_paare = [(60, 120), (300, 240)] if oben else [(300, 240), (60, 120)]
     weitere = [w for paar in weitere_paare for w in paar]
+    flache_paare = [(35, 145), (325, 215)] if oben else [(325, 215), (35, 145)]
+    flache = [w for paar in flache_paare for w in paar]
     erste = [(d, w, 1) for d in HINWEIS_ABSTAENDE_MM for w in richtungen]
-    dazu = [(d, w, s) for d in HINWEIS_ABSTAENDE_MM + HINWEIS_WEITERE_ABSTAENDE_MM for w in richtungen + weitere
-            for s in (1, -1) if (d, w, s) not in erste]
+    abstaende = HINWEIS_ABSTAENDE_MM + HINWEIS_WEITERE_ABSTAENDE_MM
+    dazu = [(d, w, s) for d in abstaende for w in richtungen + weitere for s in (1, -1) if (d, w, s) not in erste]
+    # die flachen zuletzt: sie gewinnen nur mit besserer Bewertung, nie über den Rang (Nachlauf LochbildZ 06.12.2026)
+    dazu += [(d, w, s) for d in abstaende for w in flache for s in (1, -1)]
     gx, gy = HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM
+    hilfs = {_strecke(s) for s in hilfslinien}
+    hart = [s for s in linien if _strecke(s) not in hilfs]
+    weich = [s for s in linien if _strecke(s) in hilfs]
     lagen = []
     for i, (d, w, s) in enumerate(erste + dazu):
         ex, ey = mx + d * math.cos(math.radians(w)), my + d * math.sin(math.radians(w))
@@ -285,7 +303,8 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
         innen = (r[0] + EIGEN_RAND_MM, r[1] + EIGEN_RAND_MM, r[2] - EIGEN_RAND_MM, r[3] - EIGEN_RAND_MM)
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
                   else 1.9 if _schneidet(ansatz, ziel, innen)
-                  else 1.5 + 0.25 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in linien)
+                  else 1.5 + 0.25 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in hart)
+                  else 1.2 + 0.1 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in weich)
                   else 1 if nahe else 0)
         lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
     return sorted(lagen)

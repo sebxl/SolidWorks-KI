@@ -900,3 +900,65 @@ def test_stummel_meidet_hilfslinien_quer_auf_beiden_seiten():
     v2 = LinMass(3, "v", 79.5, 77.5, 0.0, 11.6, (192.0, 167.0))
     fremd = z._stummel_fremd(v2, [h8, h5, v2])
     assert set(fremd) == {"-", "+"} and all(sorted(f) == [153.0, 161.0, 161.0, 166.0] for f in fremd.values())
+
+class _GetrennteKante:
+    """Gewählte Kante, deren Kurve nicht lesbar ist (live: RPC_E_DISCONNECTED „von den Clients getrennt“)."""
+
+    def GetCurve(self):
+        raise RuntimeError("Das aufgerufene Objekt wurde von den Clients getrennt.")
+
+
+class _Kurve:
+    def __init__(self, kreis):
+        self.kreis = kreis
+
+    def IsCircle(self):
+        return self.kreis
+
+
+class _Kante:
+    def __init__(self, kreis):
+        self.kurve = _Kurve(kreis)
+
+    def GetCurve(self):
+        return self.kurve
+
+
+class _Auswahl:
+    def __init__(self, objekte):
+        self.objekte = objekte   # [(Typ, Objekt)]
+
+    def GetSelectedObjectCount2(self, _):
+        return len(self.objekte)
+
+    def GetSelectedObjectType3(self, i, _):
+        return self.objekte[i - 1][0]
+
+    def GetSelectedObject6(self, i, _):
+        return self.objekte[i - 1][1]
+
+
+class _Ext:
+    def SelectByID2(self, *a):
+        return True
+
+
+class _PunktDrw:
+    def __init__(self, objekte):
+        self.SelectionManager = _Auswahl(objekte)
+        self.Extension = _Ext()
+
+    def ClearSelection2(self, _):
+        return True
+
+
+@pytest.mark.parametrize("objekte, erwartet", [
+    ([(12, object()), (1, _GetrennteKante())], True),    # lauf-6 Kamerahalter 06.12.2026
+    ([(12, object()), (1, _Kante(True))], True),
+    ([(12, object()), (1, _Kante(False))], False),       # andere Kante (Linie) am Punkt
+    ([(12, object())], False),                           # nur die Ansicht gewählt
+])
+def test_kreis_am_punkt_auch_mit_getrennter_kante(objekte, erwartet):
+    """Die Punktwahl trifft eine Kante, deren Kurve COM nicht mehr liefert: gewählt ist sie trotzdem, der Punkt liegt
+    auf dem Kreis – sonst hängt die Hinweislinie über `SelectEntity` auf der Gegenseite quer durch die Bohrung."""
+    assert z._kreis_am_punkt(_PunktDrw(objekte), ((88.65, 222.085), 3.75), 41.3) is erwartet

@@ -520,7 +520,9 @@ def test_zeichnen_ursprung_aussen(capsys, tmp_path):
         werte = [m.wert for m in plan if m.quelle == "modell"]
         assert werte.count(50) == 1 and 12.0 in werte, werte       # Höhe einmal; 12 = Langloch ab Anlagekante (KA)
         text = " ".join(_pdf_text(z["pdf"]).split())
-        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00", "5,00", "(42,00)"):
+        # „42,00“ ohne Klammern: SolidWorks zeichnet die Klammern eines Hilfsmaßes als Bögen, nicht als Textzeichen (im
+        # PDF-Text stehen dort Leerzeichen; Lauf A/B 06.12.2026, Blatt angesehen). Die Klammer prüft der Rückleser unten.
+        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00", "5,00", "42,00"):
             assert zeile in text, (zeile, text)
         for weg in ("200,00", "188,00", "150,00", "120,00", "160,00"):   # Maschinenkoordinaten
             assert weg not in text, weg
@@ -533,6 +535,9 @@ def test_zeichnen_ursprung_aussen(capsys, tmp_path):
         assert code == 0, b
         p = {x["id"]: x for x in b["pruefungen"]}
         assert p["gewinde"]["ok"] is True and p["ueberbestimmt"]["ok"] is True, b["maengel"]
+        # Hilfsmaß 42 in Klammern, zurückgelesen (`IDisplayDimension.ShowParenthesis`), genau eines
+        klammern = [(m["wert"], m["richtung"]) for m in b["ist"]["masse"] if m["klammer"]]
+        assert len(klammern) == 1 and abs(klammern[0][0] - 42.0) < 1e-6, klammern
         fremd = [m for m in b["maengel"] if m["regel"] not in ("Z-LES-1",)
                  and (m["regel"], m["merkmal"]) not in BEKANNT_URSPRUNG_MAENGEL]
         assert not fremd, fremd
