@@ -655,12 +655,37 @@ def test_hinweislinie_ueber_flansch_kreuzt_hilfslinie_aus_der_mitte(scharf, r_en
 
 
 def test_hinweislinie_mit_oe_am_umriss_ist_nicht_die_eigene_bohrung(scharf):
-    """Review Task 11 (I1): Auch mit einem Ø im Text gilt die Ausnahme nur, wenn der Endkreis eine Innenkontur ist. Die
-    Angabe „Ø20 H7“ endet hier am Außenkreis (Umriss der Ansicht) und kreuzt die Hilfslinie auf der Stirnfläche."""
+    """Review Task 11 (I1): Auch mit einem Ø im Text gilt die Ausnahme nur innerhalb der eigenen Bohrung. Die Angabe
+    „Ø20 H7“ endet hier am Außenkreis (Umriss der Ansicht) und kreuzt die Hilfslinie auf der Stirnfläche."""
     e = (150 + 50 * math.cos(math.radians(330)), 150 + 50 * math.sin(math.radians(330)))
     a = angabe("Ø20 H7", [((80, 140), (95, 135), e)], rechteck=(65, 138, 80, 143), ansicht=FL)
     befunde, _ = lesbarkeit_geometrie(ist([FL_MASS], [a], [ansicht(FL, FL_KANTEN)]), REGELN, None)
     assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
+
+
+# Re-Review Task 11 (I1): quadratische Platte 50…250 mit Nabe r = 50 und Bohrung r = 10 um (150/150); der Nabenkreis
+# ist nicht der Umriss
+NABE_KANTEN = ((((50, 50), (250, 50)), ((250, 50), (250, 250)), ((250, 250), (50, 250)), ((50, 250), (50, 50)))
+               + kreis((150, 150), 50, 48) + kreis((150, 150), 10, 24))
+
+
+@pytest.mark.parametrize("text", ["Ø20 H7", "Ø100"])
+def test_hinweislinie_am_nabenkreis_kreuzt_hilfslinie_ausserhalb_der_bohrung(scharf, text):
+    """Re-Review Task 11 (I1), Ruling Controller: Die Hinweislinie endet am Nabenkreis r = 50 und kreuzt die Hilfslinie
+    aus der Mitte 20,6 mm von der Mitte, auf der Nabe. Die eigene Bohrung ist der innerste Kreis um die Mitte (r = 10):
+    „Ø20 H7“ nennt sie, q liegt außerhalb (20,6 > 10). „Ø100“ nennt die Nabe, nicht die Bohrung. Beide Befunde
+    bleiben."""
+    e = (150 + 50 * math.cos(math.radians(330)), 150 + 50 * math.sin(math.radians(330)))
+    a = angabe(text, [((80, 140), (95, 135), e)], rechteck=(65, 138, 80, 143), ansicht=FL)
+    befunde, _ = lesbarkeit_geometrie(ist([FL_MASS], [a], [ansicht(FL, NABE_KANTEN)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
+
+
+def test_hinweislinie_in_der_eigenen_bohrung_mit_durchmesserzeichen_u2300(scharf):
+    """Re-Review Task 11 (Minor): Der Ø darf auch als „⌀“ (U+2300) im Angabetext stehen – Kamerahalter wie oben."""
+    a = replace(KH_BOHRUNG, text="3 × ⌀3,4 – durch")
+    befunde, _ = lesbarkeit_geometrie(ist([KH_10_5, KH_16_35, KH_38_5], [a], [ansicht(KH, KH_KANTEN)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@f4_skizze: Hilfslinie", "D4@f3_positionen: Maßlinie"]
 
 
 def test_hinweislinie_ueber_hilfslinie_ausserhalb_des_koerpers_bleibt(scharf):

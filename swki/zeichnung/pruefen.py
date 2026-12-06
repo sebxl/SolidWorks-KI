@@ -1172,35 +1172,42 @@ def _kreis_um(p, r: float, kanten) -> bool:
     return max(luecken) < math.pi / 2
 
 
-_OE_WERT = re.compile(r"(?:Ø|<MOD-DIAM>)\s*(\d+(?:[.,]\d+)?)")
+_OE_WERT = re.compile(r"(?:Ø|⌀|<MOD-DIAM>)\s*(\d+(?:[.,]\d+)?)")
+
+
+def _innerster_kreis(mitte, kanten) -> float | None:
+    """Radius des innersten ganzen Kreises um mitte in den Kanten (`_kreis_um`), sonst None."""
+    for r in sorted({round(math.dist(q, mitte), 3) for k in kanten for q in k}):
+        if _kreis_um(mitte, r, kanten):
+            return r
+    return None
 
 
 def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten) -> bool:
-    """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m im Kreis der eigenen Bohrung
-    der Angabe (Messlauf Task 11, Kamerahalter)? Die Hilfslinie beginnt am Messpunkt (Mitte); ein Ø aus dem Text der
-    Angabe steht als Kreis um diese Mitte in den Kanten (die Bohrung der Angabe); ein Ende der Hinweislinie liegt auf
-    einem Kreis um die Mitte, der nicht kleiner als dieser Ø ist (Bohrung oder ihre Senkung) und als Innenkontur ganz
-    im Rechteck der Kanten liegt (nicht der Umriss); q liegt nicht weiter von der Mitte als dieses Ende. Review Task 11
-    (I1): ohne Ø im Text oder mit dem Umriss als Endkreis gilt die Ausnahme nicht."""
+    """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m in der eigenen Bohrung der
+    Angabe (Messlauf Task 11, Kamerahalter; Re-Review Task 11, Ruling Controller)?
+
+    - Die Hilfslinie beginnt am Messpunkt (Mitte).
+    - Die Bohrung ist der innerste ganze Kreis um die Mitte (`_innerster_kreis`), und ein Ø des Angabetexts (`Ø`, `⌀`,
+      `<MOD-DIAM>`) nennt ihn. Weitere Ø des Texts, die als ganzer Kreis um die Mitte stehen, zählen mit (Senkung).
+    - Ein Ende der Hinweislinie liegt auf einem ganzen Kreis um die Mitte (sie setzt an dieser Bohrung an).
+    - q liegt nicht weiter von der Mitte als der größte dieser Ø (+ `TOL_MM`); der Endkreis begrenzt q nicht.
+
+    Bekannte Grenze: „Ø100“ an einem vollen Zapfen ohne Bohrung – der Zapfen ist dann der innerste Kreis und gilt als
+    Bohrung."""
     radien = [float(w.replace(",", ".")) / 2 for w in _OE_WERT.findall(a.text or "")]
     if not radien or not kanten:
         return False
-    box = (min(p[0] for k in kanten for p in k), min(p[1] for k in kanten for p in k),
-           max(p[0] for k in kanten for p in k), max(p[1] for k in kanten for p in k))
     enden = [p for zug in a.hinweislinien or () if zug for p in (zug[0], zug[-1])]
-
-    def innen(mitte, r) -> bool:
-        return (box[0] + TOL_MM < mitte[0] - r and mitte[0] + r < box[2] - TOL_MM
-                and box[1] + TOL_MM < mitte[1] - r and mitte[1] + r < box[3] - TOL_MM)
-
     for mitte in m.punkte or ():
         if min(math.dist(linie[0], mitte), math.dist(linie[1], mitte)) > HILFSLINIE_LUECKE_MM + TOL_MM:
             continue
-        bohrung = [rb for rb in radien if _kreis_um(mitte, rb, kanten)]
-        if not bohrung:
+        innen = _innerster_kreis(mitte, kanten)
+        if innen is None or not any(abs(rb - innen) <= TOL_MM for rb in radien):
             continue
-        if any(math.dist(q, mitte) <= (r := math.dist(e, mitte)) + TOL_MM and r >= min(bohrung) - TOL_MM
-               and innen(mitte, r) and _kreis_um(mitte, r, kanten) for e in enden):
+        bohrung = max(rb for rb in radien if _kreis_um(mitte, rb, kanten))
+        if math.dist(q, mitte) <= bohrung + TOL_MM and any(_kreis_um(mitte, math.dist(e, mitte), kanten)
+                                                          for e in enden):
             return True
     return False
 
