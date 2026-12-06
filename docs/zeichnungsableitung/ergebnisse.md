@@ -1473,6 +1473,13 @@ nachgeprüft (Abschnitt unten).
   - Keine Zonenbeschriftung als `ausserhalb`.
   - Die Negativtests und das Stufe-3-Teil (Krampe, `bestanden` True) bestehen.
   - Spitze 6047 MB (`--grenze-mb` prüft nur vor jedem Test).
+- **Abschluss-Review (06.12.), Fix 154bf50:**
+  - `rueckleser.koerper` nimmt den Radius eines Kreises nur noch in Draufsicht dazu. Eine Bohrung von der Seite blähte das
+    Körperrechteck bis 11,5 mm auf; mit Z-LES-2 hart drohte daraus ein Fehlalarm `hilfslinie_in_fremder_ansicht`.
+  - Die Platzierung (`zeichnen._koerper_je_ansicht`) rechnet weiter ihr eigenes Rechteck.
+  - Live nachgeprüft: SpannplatteZ, BuchseZ, LochbildZ und Spannplatte grün (4 von 4).
+  - Die LochbildZ-Erwartung (`bestanden` False, genau 4× `hinweislinie_kreuzt`) wartet auf die Bestätigung des Nutzers
+    (Spec §5.6).
 
 ## Offen für Z1.3/Z1.4
 
