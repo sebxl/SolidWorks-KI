@@ -96,11 +96,13 @@ def test_hinweislinie_durch_pfeil_16_35(scharf):
     bohrung = angabe("3 × Ø3,4", [((120, 120), (145, 150), (150, 150))], rechteck=(150, 149, 170, 153))
     befunde, _ = lesbarkeit_geometrie(ist([M38, m16], [bohrung]), REGELN, None)
     hk = [b for b in befunde if b["merkmal"] == "hinweislinie_kreuzt"]
-    assert len(hk) == 2 and all(b["regel"] == "Z-LES-2" for b in hk)
-    zu16 = next(b["text"] for b in hk if "16,35" in b["text"])
-    zu38 = next(b["text"] for b in hk if "38,50" in b["text"])
-    assert "3 × Ø3,4" in zu16 and "Pfeilspitze" in zu16 and SEITE in zu16
-    assert "Hilfslinie" in zu38 and "Pfeilspitze" not in zu38
+    assert len(hk) == 1 and hk[0]["regel"] == "Z-LES-2"
+    zu16 = hk[0]["text"]
+    assert "3 × Ø3,4" in zu16 and "16,35" in zu16 and "Pfeilspitze" in zu16 and SEITE in zu16
+    # Hinweislinie über eine Hilfslinie: Hinweis (Nutzer 06.12.2026, LochbildZ)
+    hh = [b for b in befunde if b["merkmal"] == "hinweislinie_kreuzt_hilfslinie"]
+    assert all(b["regel"] == "Z-LES-1" and "Pfeilspitze" not in b["text"] for b in hh)
+    assert sorted(b["text"].split(" kreuzt ")[1].split(" (")[0] for b in hh) == ["16,35", "38,50"]
 
 
 def test_hinweislinie_durch_pfeilspitze_allein():
@@ -513,9 +515,14 @@ def _mit_punkten(m, punkte):
 
 
 def _hinweis_mit(befunde):
-    """Namen der Maße, die eine Hinweislinie kreuzt (Befundart `hinweislinie_kreuzt`), mit dem getroffenen Teil."""
+    """Namen der Maße, die eine Hinweislinie kreuzt (Befundarten `hinweislinie_kreuzt` und
+    `hinweislinie_kreuzt_hilfslinie`), mit dem getroffenen Teil."""
     return sorted(b["text"].split(" kreuzt ")[1].split(" (")[0] + ": " + b["text"].rsplit(": ", 1)[1]
-                  for b in befunde if b["merkmal"] == "hinweislinie_kreuzt")
+                  for b in befunde if b["merkmal"] in ("hinweislinie_kreuzt", "hinweislinie_kreuzt_hilfslinie"))
+
+
+def _regeln_je_art(befunde):
+    return {(b["merkmal"], b["regel"]) for b in befunde if b["merkmal"].startswith("hinweislinie_kreuzt")}
 
 
 # Kamerahalter AP68-KH-R2 lauf-6, Zeichenansicht3 (Winkel von der Seite, Bohrungen mit Senkung)
@@ -552,6 +559,7 @@ def test_hinweislinie_in_der_eigenen_bohrung_kreuzt_nicht_kamerahalter(scharf):
     befunde, _ = lesbarkeit_geometrie(ist([KH_10_5, KH_16_35, KH_38_5], [KH_BOHRUNG], [ansicht(KH, KH_KANTEN)]),
                                       REGELN, None)
     assert _hinweis_mit(befunde) == ["D1@f4_skizze: Hilfslinie", "D4@f3_positionen: Maßlinie"]
+    assert _regeln_je_art(befunde) == {("hinweislinie_kreuzt", "Z-LES-2"), ("hinweislinie_kreuzt_hilfslinie", "Z-LES-1")}
 
 
 # LochbildZ Z1-LB, Zeichenansicht1 (Platte 90 × 70, Ansicht 1:1)
@@ -583,15 +591,28 @@ LB_ANGABEN = (angabe("2 × Ø4 H7 <MOD-EP>", [((63.061, 130.915), (90.751, 157.2
                      rechteck=(177.32, 119.294, 228.678, 134.724), ansicht=LB))
 
 
-def test_hinweislinie_kreuzt_hilfslinie_knapp_neben_der_bohrung_bleibt_lochbild(scharf):
+def test_hinweislinie_kreuzt_hilfslinie_knapp_neben_der_bohrung_bleibt_lochbild_als_hinweis(scharf):
     """Messlauf Task 11, LochbildZ: beide Hinweislinien queren Hilfslinien der 90, 12 und 21 außerhalb des Körpers
     (echt, im PNG sichtbar). Die Kreuzung mit der Hilfslinie der 21 liegt 4,55 mm von der Mitte der eigenen Bohrung
     (Radius 3,75), also außerhalb des Kreises: sie bleibt. Die Kreuzungen mit der 70 liegen auf der Unterkante, auf der
-    die Hilfslinie läuft: kein Befund (Ruling Controller 06.12.)."""
+    die Hilfslinie läuft: kein Befund (Ruling Controller 06.12.). Hinweislinie über Hilfslinie ist ein Hinweis (Nutzer
+    06.12.2026: „Wir können mit dem auch leben“; das Brechen der Hilfslinie je Maß bietet die API nicht)."""
     befunde, _ = lesbarkeit_geometrie(ist(LB_MASSE, LB_ANGABEN, [ansicht(LB, LB_KANTEN)]), REGELN, None)
     assert _hinweis_mit(befunde) == ["D1@f1_skizze: Hilfslinie"] * 2 + ["D1@f2_positionen: Hilfslinie",
                                                                        "D1@f3_positionen: Hilfslinie"]
-    assert all(b["regel"] == "Z-LES-2" for b in befunde if b["merkmal"] == "hinweislinie_kreuzt")
+    assert _regeln_je_art(befunde) == {("hinweislinie_kreuzt_hilfslinie", "Z-LES-1")}
+
+
+def test_hinweislinie_ueber_masslinie_und_hilfslinie_zwei_befunde(scharf):
+    """Kreuzt eine Hinweislinie Maß- und Hilfslinie desselben Maßes, ist die Maßlinie hart (Z-LES-2) und die
+    Hilfslinie ein Hinweis (Z-LES-1): zwei Befunde."""
+    m = mass("D1@x", 40, [((105, 150), (145, 150))], [((105, 141), (105, 152)), ((145, 141), (145, 152))],
+             pfeile=((105, 150), (145, 150)))
+    a = angabe("A", [((100, 144), (120, 156))], rechteck=(85, 142, 99, 146))
+    befunde, _ = lesbarkeit_geometrie(ist([m], [a]), REGELN, None)
+    assert sorted((b["merkmal"], b["regel"], b["text"].rsplit(": ", 1)[1]) for b in befunde
+                  if b["merkmal"].startswith("hinweislinie_kreuzt")) == [
+        ("hinweislinie_kreuzt", "Z-LES-2", "Maßlinie"), ("hinweislinie_kreuzt_hilfslinie", "Z-LES-1", "Hilfslinie")]
 
 
 @pytest.mark.parametrize("fall", ["spannplatte_2xd8_120", "spannplatte_z_ra16_12", "spannplatte_z_sw_m6_120",
@@ -888,5 +909,7 @@ def test_hinweislinie_kreuzt_braucht_kanten_ohne_kanten_nicht_voll_gelaufen():
     Teilprüfung nicht als „voll“ ohne Ausnahmen (Fehlalarm), sondern gilt als nicht geprüft."""
     ohne_kanten = IstAnsicht(SEITE, None, "ansicht", "1:1", None, koerper=_box(KOERPER), kanten=None)
     befunde, gruende = lesbarkeit_geometrie(ist([M38, M16], [BOHRUNG], [ohne_kanten]), REGELN, None)
-    assert "hinweislinie_kreuzt" in [g.split(" ", 1)[0] for g in gruende]
-    assert [g for g in gruende if g.startswith("hinweislinie_kreuzt")][0].count("Kanten") == 1
+    assert "hinweislinie_kreuzt_hilfslinie" in [g.split(" ", 1)[0] for g in gruende]
+    assert [g for g in gruende if g.startswith("hinweislinie_kreuzt_hilfslinie ")][0].count("Kanten") == 1
+    # die harte Teilprüfung (Maßlinie, Pfeilspitze, Hinweislinie) braucht keine Kanten
+    assert "hinweislinie_kreuzt" not in [g.split(" ", 1)[0] for g in gruende]

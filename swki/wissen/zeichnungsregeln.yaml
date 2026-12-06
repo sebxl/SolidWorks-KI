@@ -214,8 +214,10 @@
 - id: Z-LES-2
   pruefung: lesbarkeit
   text: Keine Überdeckung von Text, keine Kreuzung von Maß- und Hinweislinien, keine Linie auf der Schnittlinie,
-    keine vermeidbare Hilfslinie durch Körper oder Schraffur.
-  quelle: "Nutzer 05.12.2026 (Design 2026-12-05-zeichnung-pruefung-schaerfen §5.1); R-Kap. 8"
+    keine vermeidbare Hilfslinie durch Körper oder Schraffur. Eine Hinweislinie über einer Hilfslinie ist nur ein
+    Hinweis (Z-LES-1).
+  quelle: "Nutzer 05.12.2026 (Design 2026-12-05-zeichnung-pruefung-schaerfen §5.1); Hinweislinie über Hilfslinie: Nutzer
+    06.12.2026; R-Kap. 8"
   beleg: B
   art: hart
   herkunft: projekt

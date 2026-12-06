@@ -996,7 +996,8 @@ HILFSLINIE_LUECKE_MM = 1.0   # Lücke zwischen Messpunkt und Hilfslinie (wie zei
 # Rückleser vom 04./05.12. (fremde Ansicht, Schraffur) stehen mit: auch sie sind Z-LES-2-Teilprüfungen.
 _GEO_DATEN: dict[str, tuple[str, ...]] = {
     "masslinie_kreuzt_masslinie": ("masslinie",),
-    "hinweislinie_kreuzt": ("hinweislinien", "masslinie", "hilfslinien", "kanten"),   # Ausnahmen brauchen Kanten
+    "hinweislinie_kreuzt": ("hinweislinien", "masslinie"),
+    "hinweislinie_kreuzt_hilfslinie": ("hinweislinien", "hilfslinien", "kanten"),   # Ausnahmen brauchen Kanten
     "linie_auf_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
     "hilfslinie_durch_koerper": ("hilfslinien", "kanten", "ansicht_des_masses"),
     "beschriftung_ueberdeckt": ("beschriftung_lage", "zahl", "rechteck", "masslinie", "hilfslinien", "hinweislinien",
@@ -1007,8 +1008,10 @@ _GEO_DATEN: dict[str, tuple[str, ...]] = {
     "hilfslinie_kreuzt": ("hilfslinien", "masslinie"),
     "kreuzt_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
 }
-# Befundarten, die immer Z-LES-1 sind (DIN 406-11 „möglichst“: oft unvermeidbar); alle anderen über `les_regel`
-_GEO_LES_1 = ("hilfslinie_kreuzt", "kreuzt_schnittlinie")
+# Befundarten, die immer Z-LES-1 sind (DIN 406-11 „möglichst“: oft unvermeidbar); alle anderen über `les_regel`.
+# Hinweislinie über Hilfslinie: Nutzer 06.12.2026 (LochbildZ, „Wir können mit dem auch leben“); SolidWorks könnte die
+# Hilfslinie dort brechen, das Häkchen je Maß bietet die API von SW 2025 aber nicht (nur Lücke und „nur an Pfeilen“).
+_GEO_LES_1 = ("hilfslinie_kreuzt", "kreuzt_schnittlinie", "hinweislinie_kreuzt_hilfslinie")
 _BESCHRIFTUNG_PDF = re.compile(r"^(?:SCHNITT|DETAIL|AUSSCHNITT|EINZELHEIT|ANSICHT)\s+(\S+)", re.IGNORECASE)
 
 
@@ -1345,8 +1348,9 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
             if k > i and hl[i] and hl[k] and zuege_kreuzen(hl[i], hl[k]):
                 befund("hilfslinie_kreuzt", f"Hilfslinie von {_bez_mass(m)} kreuzt Hilfslinie von {_bez_mass(n)}")
 
-    # Hinweislinie kreuzt Maß-, Hilfs- oder andere Hinweislinie, läuft durch eine Pfeilspitze (Z-LES-2); in der eigenen
-    # Bohrung berührt sie die Hilfslinie nur (`_in_eigener_bohrung`)
+    # Hinweislinie kreuzt Maß- oder andere Hinweislinie, läuft durch eine Pfeilspitze (Z-LES-2); kreuzt sie eine
+    # Hilfslinie, ist das ein Hinweis (Z-LES-1, `hinweislinie_kreuzt_hilfslinie`); in der eigenen Bohrung berührt sie
+    # die Hilfslinie nur (`_in_eigener_bohrung`)
     ansichten = {v.name: v for v in ist.ansichten}
     for j, a in enumerate(angaben):
         if not hw[j]:
@@ -1356,12 +1360,13 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
             kanten = (v.kanten or ()) if v is not None else ()
             faktor = _massstab_faktor(v.massstab) if v is not None else None
             teile = [t for t, ja in (("Pfeilspitze", _durch_pfeil(a, m)),
-                                     ("Maßlinie", bool(ml[i]) and zuege_kreuzen(hw[j], ml[i])),
-                                     ("Hilfslinie", bool(hl[i]) and _hinweis_kreuzt_hilfslinie(a, hw[j], m, hl[i],
-                                                                                                kanten, faktor))) if ja]
+                                     ("Maßlinie", bool(ml[i]) and zuege_kreuzen(hw[j], ml[i]))) if ja]
             if teile:
                 befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt {_bez_mass(m)}: "
                                               f"{', '.join(teile)}")
+            if hl[i] and _hinweis_kreuzt_hilfslinie(a, hw[j], m, hl[i], kanten, faktor):
+                befund("hinweislinie_kreuzt_hilfslinie", f"Hinweislinie von {_bez_angabe(a)} kreuzt {_bez_mass(m)}: "
+                                                         "Hilfslinie")
         for k in range(j + 1, len(angaben)):
             if hw[k] and zuege_kreuzen(hw[j], hw[k]):
                 befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt Hinweislinie von "
@@ -1467,8 +1472,8 @@ def lesbarkeit_geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[st
     nennt Maß bzw. Angabe und Ansicht) und je Teilprüfung, der Rückleserdaten fehlen, ein Grund („<Befundart> nicht
     geprüft – nicht gelesen: …“; mit fehlenden Daten läuft sie über das Vorhandene, Befunde zählen). Befundarten:
     `masslinie_kreuzt_masslinie`, `hinweislinie_kreuzt`, `linie_auf_schnittlinie`, `hilfslinie_durch_koerper`,
-    `beschriftung_ueberdeckt`, `ausserhalb` (Regel über `les_regel`), `hilfslinie_kreuzt`, `kreuzt_schnittlinie` (immer
-    Z-LES-1). Die Gründe nennen auch `hilfslinie_in_fremder_ansicht` und `hilfslinie_durch_schraffur`, deren Befunde
+    `beschriftung_ueberdeckt`, `ausserhalb` (Regel über `les_regel`), `hilfslinie_kreuzt`, `kreuzt_schnittlinie`,
+    `hinweislinie_kreuzt_hilfslinie` (immer Z-LES-1). Die Gründe nennen auch `hilfslinie_in_fremder_ansicht` und `hilfslinie_durch_schraffur`, deren Befunde
     eigene Funktionen liefern. `pdf_texte`: Rückfall für die Lage der Beschriftung; `band`: Band der Sammelangaben
     (Sperrfläche für `ausserhalb` wie in `zeichnen`); `pdf_text_ueber_text`: Rechtecke der PDF-Befunde
     `text_ueber_text` – dasselbe Paar Beschriftung/Text meldet die Geometrie nicht noch einmal. Je Paar

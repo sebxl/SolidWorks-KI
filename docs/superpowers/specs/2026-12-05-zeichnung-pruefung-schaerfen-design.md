@@ -115,7 +115,8 @@ Hinweis geprüft). `nicht_geprueft` bleibt die Liste der Prüfungs-IDs. Der Prü
 | `hilfslinie_in_fremder_ansicht` | Rückleser | Z-LES-2 | Nutzer 04.12.2026 (Kamerasäule) |
 | `hilfslinie_durch_schraffur` | Rückleser | Z-LES-2 | Nur gemeldet, wenn die Gegenseite deutlich kürzer wäre (schon heute so) |
 | neu `masslinie_kreuzt_masslinie` | Rückleser | Z-LES-2 | Maßlinien zweier Maße kreuzen sich |
-| neu `hinweislinie_kreuzt` | Rückleser | Z-LES-2 | Hinweislinie kreuzt Maß-, Hilfs- oder andere Hinweislinie |
+| neu `hinweislinie_kreuzt` | Rückleser | Z-LES-2 | Hinweislinie kreuzt Maß- oder andere Hinweislinie oder läuft durch eine Pfeilspitze |
+| neu `hinweislinie_kreuzt_hilfslinie` | Rückleser | Z-LES-1 | Hinweislinie kreuzt Hilfslinie (Nachtrag Nutzer 06.12.2026, LochbildZ: hinnehmbar; das Brechen der Hilfslinie je Maß bietet die API nicht) |
 | neu `linie_auf_schnittlinie` | Rückleser | Z-LES-2 | Maß-, Hilfs- oder Hinweislinie liegt auf der Schnittlinie (kollinear, Überlappung > 1 mm) |
 | neu `hilfslinie_durch_koerper` | Rückleser | Z-LES-2 | Hilfslinie kreuzt sichtbare Kanten der eigenen Ansicht, obwohl die Gegenseite weniger Kreuzungen hätte |
 | neu `beschriftung_ueberdeckt` | Rückleser + PDF | Z-LES-2 | Ansichts- oder Schnittbeschriftung überdeckt bzw. wird überdeckt (Text, Linie, Kante) |

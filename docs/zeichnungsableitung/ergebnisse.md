@@ -1480,6 +1480,19 @@ nachgeprüft (Abschnitt unten).
   - Live nachgeprüft: SpannplatteZ, BuchseZ, LochbildZ und Spannplatte grün (4 von 4).
   - Die LochbildZ-Erwartung (`bestanden` False, genau 4× `hinweislinie_kreuzt`) wartet auf die Bestätigung des Nutzers
     (Spec §5.6).
+- **Hinweislinie über Hilfslinie (Nutzer 06.12.2026):**
+  - Der Nutzer hat die 4 Kreuzungen im LochbildZ am Bild geprüft. SolidWorks könnte die Hilfslinie an der Kreuzung brechen,
+    sonst „Wir können mit dem auch leben“.
+  - Live-Sonde an einer Kopie der Kamerahalter-Zeichnung: Die Lücke `swDetailingDimBreakGap` steht schon auf 1,524 mm,
+    `swDetailingDimBreakAroundArrow` auf False. Gebrochen wird aber nur bei Maßen mit dem Häkchen „Linien brechen“. Das
+    Häkchen je Maß bietet die API von SW 2025 nicht (`IDisplayDimension`: nur `SetBrokenLeader2`, das betrifft den
+    Maßtext). Ein Brechen ist also nicht möglich.
+  - Deshalb ist „Hinweislinie kreuzt Hilfslinie“ jetzt Z-LES-1 (`hinweislinie_kreuzt_hilfslinie`, wie `hilfslinie_kreuzt`).
+    Hart (Z-LES-2) bleiben Hinweislinie über Maßlinie, durch eine Pfeilspitze und über eine andere Hinweislinie
+    (`hinweislinie_kreuzt`). Kreuzt eine Hinweislinie Maß- und Hilfslinie desselben Maßes, gibt es zwei Befunde.
+  - LochbildZ besteht wieder (Krampe `bestanden` True, `BEKANNT_LOCHBILD_MAENGEL` entfällt). Der Kamerahalter behält
+    1 harten Befund (Hinweislinie „3 × Ø3,4“ über die Maßlinie der 16,35); die Kreuzung mit der Hilfslinie der 38,5 ist
+    ein Hinweis.
 
 ## Offen für Z1.3/Z1.4
 
