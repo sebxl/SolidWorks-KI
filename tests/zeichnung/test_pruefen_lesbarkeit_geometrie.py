@@ -2,6 +2,7 @@
 Beschriftung, außerhalb. Die Geometrie ist den Befunden der Zeichnungsprüfer vom 04./05.12.2026 nachgebaut (Kamerahalter,
 Seitenansicht; Blatt-mm, A3 quer, Zeichenfeld 20…410 × 10…287)."""
 
+import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -635,6 +636,33 @@ def test_hinweislinie_ueber_hilfslinie_auf_koerperkante_kein_befund(scharf, fall
     assert _hinweis_mit(befunde) == []
 
 
+FL = "Vorderansicht"
+FL_KANTEN = kreis((150, 150), 50, 48) + kreis((150, 150), 10, 24)
+FL_MASS = _mit_punkten(mass("D1@x", 40, [((150, 88), (190, 88))], [((150, 149), (150, 85)), ((190, 101), (190, 85))],
+                            ansicht=FL), ((150, 150), (190, 100)))
+
+
+@pytest.mark.parametrize("r_ende", [50, 45])
+def test_hinweislinie_ueber_flansch_kreuzt_hilfslinie_aus_der_mitte(scharf, r_ende):
+    """Review Task 11 (I1): Flansch-Stirnansicht, Außenkreis r = 50 und Bohrung r = 10 um (150/150). Die Hilfslinie
+    des Maßes beginnt an der Mitte; die Hinweislinie von „Ra 3,2“ kommt von links außen und endet am Außenkreis (bzw.
+    davor bei r = 45). Sie kreuzt die Hilfslinie 20,6 mm von der Mitte, auf der Stirnfläche. Das ist nicht die eigene
+    Bohrung der Angabe (kein Ø im Text, der Außenkreis ist der Umriss): der Befund bleibt."""
+    e = (150 + r_ende * math.cos(math.radians(330)), 150 + r_ende * math.sin(math.radians(330)))
+    a = angabe("Ra 3,2", [((80, 140), (95, 135), e)], rechteck=(65, 138, 80, 143), ansicht=FL)
+    befunde, _ = lesbarkeit_geometrie(ist([FL_MASS], [a], [ansicht(FL, FL_KANTEN)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
+
+
+def test_hinweislinie_mit_oe_am_umriss_ist_nicht_die_eigene_bohrung(scharf):
+    """Review Task 11 (I1): Auch mit einem Ø im Text gilt die Ausnahme nur, wenn der Endkreis eine Innenkontur ist. Die
+    Angabe „Ø20 H7“ endet hier am Außenkreis (Umriss der Ansicht) und kreuzt die Hilfslinie auf der Stirnfläche."""
+    e = (150 + 50 * math.cos(math.radians(330)), 150 + 50 * math.sin(math.radians(330)))
+    a = angabe("Ø20 H7", [((80, 140), (95, 135), e)], rechteck=(65, 138, 80, 143), ansicht=FL)
+    befunde, _ = lesbarkeit_geometrie(ist([FL_MASS], [a], [ansicht(FL, FL_KANTEN)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
+
+
 def test_hinweislinie_ueber_hilfslinie_ausserhalb_des_koerpers_bleibt(scharf):
     """Gegenprobe zum Ruling 06.12.: Die Hilfslinie der 120 läuft auf der Unterkante (y = 194) und über die Platte hinaus
     nach links (bis x = 33,53). Kreuzt die Hinweislinie das Stück außerhalb des Körpers (x = 60, links von x = 85,5),
@@ -688,6 +716,20 @@ def test_hilfslinie_nach_der_kante_durch_den_koerper_bleibt(scharf):
     assert _arten(befunde) == ["hilfslinie_durch_koerper"] and "auf der Gegenseite 0" in befunde[0]["text"]
 
 
+def test_hilfslinie_nach_deckung_an_innerer_kante_durch_den_koerper_bleibt(scharf):
+    """Review Task 11 (I2): Körper 0…100 × 0…50 mit innerer Absatzkante y = 20 (x = 0…60, geteilt bei 40) und Stiel
+    x = 40 (y = 0…20). Die linke Hilfslinie läuft auf dem Stiel bis zum T bei (40/20) und danach frei durch den Körper
+    bis zur Oberkante: Am Deckungsende quert sie die Absatzkante, hinter der noch Körper liegt – das zählt (2 Kanten,
+    Gegenseite 1, Befund wie vor `_ohne_deckung`)."""
+    kanten = (((0, 0), (100, 0)), ((100, 0), (100, 50)), ((100, 50), (0, 50)), ((0, 50), (0, 0)),
+              ((0, 20), (40, 20)), ((40, 20), (60, 20)), ((40, 0), (40, 20)))
+    m = _mit_punkten(mass("D2@x", 40, [((40, 58), (80, 58))], [((40, 1), (40, 60)), ((80, 51), (80, 60))]),
+                     ((40, 0), (80, 50)))
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(kanten=kanten)]), REGELN, None)
+    assert [b["text"] for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"] == [
+        "hilfslinie_durch_koerper: Hilfslinien von D2@x (40, Seitenansicht) kreuzen 2 Körperkanten, auf der Gegenseite 1"]
+
+
 def test_echte_befunde_im_sw_rueckfall_bleiben(scharf, monkeypatch, tmp_path):
     """Messlauf Task 11, SpannplatteZ im SW-Rückfall (Z1-Z14NEG-*): die Maßzahl der 40 (D1@g1_positionen) ragt oben ins
     Rahmenband (y bis 287,37, Zeichenfeld bis 287), und die Maßzahl 20,00 steht über dem Schnittbuchstaben C
@@ -726,3 +768,24 @@ def test_hilfslinie_durch_koerper_gegenseite_auf_absatzkante_sw_rueckfall_6(scha
     koerper = [b["text"] for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"]
     assert koerper == ["hilfslinie_durch_koerper: Hilfslinien von D1@k1_skizze (6, Zeichenansicht3) kreuzen 2 "
                        "Körperkanten, auf der Gegenseite 0"]
+
+
+@pytest.mark.parametrize("name, hilfslinien, punkte", [
+    ("D2@k1_skizze", [((244.94, 211.44), (244.94, 174.5)), ((246.94, 211.44), (246.94, 174.5))],
+     ((244.94, 212.44), (246.94, 212.44))),
+    ("D4@k1_skizze", [((244.94, 211.44), (244.94, 182.5)), ((236.94, 223.44), (236.94, 182.5))],
+     ((244.94, 212.44), (236.94, 224.44)))])
+def test_hilfslinie_aus_der_nut_an_der_ecke_sw_rueckfall(scharf, name, hilfslinien, punkte):
+    """Fix-Runde 1 Task 11, SpannplatteZ im SW-Rückfall (Z1-Z14NEG-*), D2@k1 (4) und D4@k1 (16), Zeichenansicht3: Die
+    Hilfslinie läuft auf der Nutwand x = 244,94 bis zur Ecke (244,94/209,44) und danach durch den Körper bis zur
+    Oberkante. Die Nutkante y = 209,44 geht dort nur nach rechts (Ecke, kein T): die Hilfslinie setzt die Nutwand fort
+    und quert keine Kante. 1 zu 1 wie vor `_ohne_deckung` – kein Befund (die Gegenseite liefe 41 mm durch den Körper)."""
+    v = "Zeichenansicht3"
+    kanten = (((246.94, 194.44), (236.94, 194.44)), ((236.94, 254.44), (236.94, 194.44)),
+              ((246.94, 254.44), (236.94, 254.44)), ((246.94, 254.44), (246.94, 212.44)),
+              ((244.94, 212.44), (246.94, 212.44)), ((244.94, 209.44), (244.94, 212.44)),
+              ((246.94, 209.44), (244.94, 209.44)), ((246.94, 209.44), (246.94, 194.44)),
+              ((246.94, 212.44), (246.94, 200.94)))
+    m = _mit_punkten(mass(name, 4, [((244.94, 176.5), (246.94, 176.5))], hilfslinien, ansicht=v), punkte)
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(v, kanten)]), REGELN, None)
+    assert [b["text"] for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"] == []

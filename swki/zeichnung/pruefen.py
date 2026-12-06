@@ -1172,17 +1172,35 @@ def _kreis_um(p, r: float, kanten) -> bool:
     return max(luecken) < math.pi / 2
 
 
+_OE_WERT = re.compile(r"(?:Ø|<MOD-DIAM>)\s*(\d+(?:[.,]\d+)?)")
+
+
 def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten) -> bool:
-    """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m im Kreis der Bohrung, an der
-    beide ansetzen (Messlauf Task 11, Kamerahalter)? Die Hilfslinie beginnt am Messpunkt (Mitte), ein Ende der
-    Hinweislinie liegt auf einem Kreis der Ansicht um diesen Messpunkt, und q liegt nicht weiter von der Mitte als dieses
-    Ende. Dann berühren sich beide nur in der eigenen Bohrung."""
+    """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m im Kreis der eigenen Bohrung
+    der Angabe (Messlauf Task 11, Kamerahalter)? Die Hilfslinie beginnt am Messpunkt (Mitte); ein Ø aus dem Text der
+    Angabe steht als Kreis um diese Mitte in den Kanten (die Bohrung der Angabe); ein Ende der Hinweislinie liegt auf
+    einem Kreis um die Mitte, der nicht kleiner als dieser Ø ist (Bohrung oder ihre Senkung) und als Innenkontur ganz
+    im Rechteck der Kanten liegt (nicht der Umriss); q liegt nicht weiter von der Mitte als dieses Ende. Review Task 11
+    (I1): ohne Ø im Text oder mit dem Umriss als Endkreis gilt die Ausnahme nicht."""
+    radien = [float(w.replace(",", ".")) / 2 for w in _OE_WERT.findall(a.text or "")]
+    if not radien or not kanten:
+        return False
+    box = (min(p[0] for k in kanten for p in k), min(p[1] for k in kanten for p in k),
+           max(p[0] for k in kanten for p in k), max(p[1] for k in kanten for p in k))
     enden = [p for zug in a.hinweislinien or () if zug for p in (zug[0], zug[-1])]
+
+    def innen(mitte, r) -> bool:
+        return (box[0] + TOL_MM < mitte[0] - r and mitte[0] + r < box[2] - TOL_MM
+                and box[1] + TOL_MM < mitte[1] - r and mitte[1] + r < box[3] - TOL_MM)
+
     for mitte in m.punkte or ():
         if min(math.dist(linie[0], mitte), math.dist(linie[1], mitte)) > HILFSLINIE_LUECKE_MM + TOL_MM:
             continue
-        if any(math.dist(q, mitte) <= (r := math.dist(e, mitte)) + TOL_MM and _kreis_um(mitte, r, kanten)
-               for e in enden):
+        bohrung = [rb for rb in radien if _kreis_um(mitte, rb, kanten)]
+        if not bohrung:
+            continue
+        if any(math.dist(q, mitte) <= (r := math.dist(e, mitte)) + TOL_MM and r >= min(bohrung) - TOL_MM
+               and innen(mitte, r) and _kreis_um(mitte, r, kanten) for e in enden):
             return True
     return False
 
@@ -1233,9 +1251,40 @@ def _ohne_deckung(s: Strecke, kanten) -> list[Strecke]:
     return [((s[0][0] + u * d[0], s[0][1] + u * d[1]), (s[0][0] + w * d[0], s[0][1] + w * d[1])) for u, w in stuecke]
 
 
-def _koerperkreuzungen(linie: Strecke, kanten) -> int:
-    """Kreuzungen der Hilfslinie mit den Kanten ohne die Stücke auf einer Kante (`_ohne_deckung`)."""
-    return sum(kreuzungen_mit(t, kanten) for t in _ohne_deckung(linie, kanten))
+def _quer_beidseits(p, d, kanten) -> bool:
+    """Läuft an p eine Kante quer zur Richtung d nach beiden Seiten weiter (T oder Kreuz, keine Ecke)?"""
+    seiten = set()
+    for k in kanten:
+        if abstand(p, k) > TOL_MM:
+            continue
+        for q in k:
+            quer = d[0] * (q[1] - p[1]) - d[1] * (q[0] - p[0])
+            if abs(quer) > TOL_MM:
+                seiten.add(quer > 0)
+    return len(seiten) == 2
+
+
+def _koerperkreuzungen(linie: Strecke, kanten, box: Rechteck) -> int:
+    """Kreuzungen der Hilfslinie mit den Kanten ohne die Stücke auf einer Kante (`_ohne_deckung`). Endet die Deckung
+    innerhalb der Hilfslinie an einem T (die Querkante läuft nach beiden Seiten weiter, `_quer_beidseits`) und läuft
+    das freie Stück von dort in den Körper (Punkt kurz dahinter im Rechteck der Kanten), quert sie dort eine innere
+    Kante, hinter der noch Körper liegt: das zählt eine Kreuzung (Review Task 11, I2). Tritt das freie Stück am Rand
+    des Rechtecks aus (Deckung bis zum Umriss) oder endet die Deckung an einer Ecke (die Hilfslinie setzt die Kante
+    fort), bleibt das Ende ein Stoß."""
+    stuecke = _ohne_deckung(linie, kanten)
+    n = sum(kreuzungen_mit(t, kanten) for t in stuecke)
+    for t in stuecke:
+        laenge = math.dist(*t)
+        for p, w in ((t[0], t[1]), (t[1], t[0])):
+            if min(math.dist(p, linie[0]), math.dist(p, linie[1])) <= TOL_MM:
+                continue  # Ende der Hilfslinie, keine Deckungsgrenze
+            u = min(HILFSLINIE_LUECKE_MM, laenge / 2) / laenge
+            x, y = p[0] + u * (w[0] - p[0]), p[1] + u * (w[1] - p[1])
+            d = ((w[0] - p[0]) / laenge, (w[1] - p[1]) / laenge)
+            im_koerper = box[0] + TOL_MM < x < box[2] - TOL_MM and box[1] + TOL_MM < y < box[3] - TOL_MM
+            if im_koerper and _quer_beidseits(p, d, kanten):
+                n += 1
+    return n
 
 
 def _durch_pfeil(a: IstAngabe, m: IstMass) -> bool:
@@ -1307,15 +1356,15 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
                 befund("kreuzt_schnittlinie", f"{bez} quert die Schnittlinie {_bez_ansicht(v)}")
 
     # Hilfslinie durch den Körper, obwohl die Gegenseite weniger Kanten kreuzte (Z-LES-2); Stücke auf einer Kante
-    # zählen nicht (`_ohne_deckung`)
+    # zählen nicht (`_ohne_deckung`), ein Deckungsende an einer inneren Kante schon (`_koerperkreuzungen`)
     for i, m in enumerate(masse):
         v = ansichten.get(m.ansicht)
         if not hl[i] or v is None or not v.kanten:
             continue
         box = (min(p[0] for k in v.kanten for p in k), min(p[1] for k in v.kanten for p in k),
                max(p[0] for k in v.kanten for p in k), max(p[1] for k in v.kanten for p in k))
-        hier = sum(_koerperkreuzungen(s, v.kanten) for s in hl[i])
-        gegen = sum(_koerperkreuzungen(_gegenseite(s, box), v.kanten) for s in hl[i])
+        hier = sum(_koerperkreuzungen(s, v.kanten, box) for s in hl[i])
+        gegen = sum(_koerperkreuzungen(_gegenseite(s, box), v.kanten, box) for s in hl[i])
         if hier > gegen:
             befund("hilfslinie_durch_koerper", f"Hilfslinien von {_bez_mass(m)} kreuzen {hier} Körperkanten, auf der "
                                                f"Gegenseite {gegen}")
