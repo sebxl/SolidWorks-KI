@@ -27,11 +27,12 @@ VORHER = (((167.2, 133.2), (88.2, 133.2)), ((167.2, 238.2), (88.2, 238.2)))
 NACHHER = (((167.2, 133.2), (190.0, 133.2)), ((167.2, 238.2), (190.0, 238.2)))
 
 
-def test_hilfslinie_in_fremder_ansicht_ist_hinweis():
+def test_hilfslinie_in_fremder_ansicht_ist_z_les_2():
+    """Befundart laut Design §5.1 Z-LES-2 (Task 12: scharf, `ok` False statt Hinweis)."""
     p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_ist(VORHER))
-    assert p["ok"] is None
+    assert p["ok"] is False
     treffer = [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_in_fremder_ansicht"]
-    assert len(treffer) == 1 and treffer[0]["regel"] == "Z-LES-1"
+    assert len(treffer) == 1 and treffer[0]["regel"] == "Z-LES-2"
     assert "D1@f1" in treffer[0]["text"] and "Zeichenansicht3" in treffer[0]["text"]
 
 
@@ -49,12 +50,12 @@ def _schnitt_ist(schraffur):
 
 def test_hilfslinie_durch_schraffur_nur_wenn_die_gegenseite_freier_ist():
     """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): die Hilfslinie der 7,50 lief 59 mm durch den Querschnitt.
-    Z-LES-1 nur, wenn die Gegenseite weniger Schraffur hätte; unvermeidbar (2,50 unten 11,5 mm, oben 48,5 mm,
+    Z-LES-2 (Task 12: scharf) nur, wenn die Gegenseite weniger Schraffur hätte; unvermeidbar (2,50 unten 11,5 mm, oben 48,5 mm,
     Organizer 05.12.: Funktionsmaß, kürzere Seite) kein Befund."""
     p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_schnitt_ist((48.5, 11.5)))
     treffer = [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_durch_schraffur"]
-    assert len(treffer) == 1 and treffer[0]["regel"] == "Z-LES-1" and "RD1@Schnitt" in treffer[0]["text"]
-    assert p["ok"] is None
+    assert len(treffer) == 1 and treffer[0]["regel"] == "Z-LES-2" and "RD1@Schnitt" in treffer[0]["text"]
+    assert p["ok"] is False
     for frei in ((11.5, 48.5), (0.0, 0.0), None):
         p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_schnitt_ist(frei))
         assert not [m for m in p["maengel"] if m["merkmal"] == "hilfslinie_durch_schraffur"], frei

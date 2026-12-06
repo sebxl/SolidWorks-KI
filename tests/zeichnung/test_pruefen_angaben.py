@@ -377,8 +377,10 @@ def test_lesbarkeit_ohne_pdf_nicht_geprueft():
 
 
 def test_lesbarkeit_ist_hinweis(monkeypatch, tmp_path):
+    """Berichtsmodus (Z-LES-2 nicht scharf): Überdeckung ist Z-LES-1 und nur Hinweis."""
     from swki.zeichnung.lesbarkeit import Befund
 
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)
     ort = []
     monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw: (ort.append(ausschluss) or
                         [Befund("text_ueber_text", "40", (1.0, 2.0, 3.0, 4.0), "50")]))
@@ -391,11 +393,27 @@ def test_lesbarkeit_ist_hinweis(monkeypatch, tmp_path):
     assert u["bestanden"] is True and _pruefung(u, "lesbarkeit")["ok"] is None
 
 
+def test_lesbarkeit_scharf_text_ueber_text_ist_z_les_2(monkeypatch, tmp_path):
+    """Task 12: scharf ist die Überdeckung (Befundart laut §5.1 Z-LES-2) ein harter Mangel."""
+    from swki.zeichnung.ist import Ist
+    from swki.zeichnung.lesbarkeit import Befund
+
+    monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw:
+                        [Befund("text_ueber_text", "40", (1.0, 2.0, 3.0, 4.0), "50")])
+    pdf = tmp_path / "z.pdf"
+    pdf.write_bytes(b"%PDF")
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=Ist("A3quer", "1:1", (), (), ()))
+    assert p["ok"] is False and _regeln_der(p) == {"Z-LES-2"}
+
+
 def test_lesbarkeit_ohne_befund(monkeypatch, tmp_path):
+    from swki.zeichnung.ist import Ist
+
     monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw: [])
     pdf = tmp_path / "z.pdf"
     pdf.write_bytes(b"%PDF")
-    assert pruefe_lesbarkeit(pdf, "A3quer", REGELN)["ok"] is True
+    # scharf ist Z-LES-2 nur entschieden, wenn auch die Geometrie lief (leeres, vollständig gelesenes Blatt)
+    assert pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=Ist("A3quer", "1:1", (), (), ()))["ok"] is True
 
 
 def test_durchmesser_tag_ist_zeichen():

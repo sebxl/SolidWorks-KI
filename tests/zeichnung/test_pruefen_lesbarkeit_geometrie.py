@@ -282,8 +282,9 @@ def _kreuzende():
     return ist([x, y])
 
 
-def test_ohne_pdf_geometrie_befunde_trotzdem():
+def test_ohne_pdf_geometrie_befunde_trotzdem(monkeypatch):
     """Review Focus 2: ohne PDF ist Z-LES-2 nicht gelaufen, die Geometrie-Befunde stehen trotzdem im Bericht."""
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)   # Berichtsmodus ausdrücklich (Task 12; Befund ist dort Z-LES-1)
     p = pruefe_lesbarkeit(None, "A3quer", REGELN, ist=_kreuzende())
     assert p["stand"]["Z-LES-2"] is None and p["ok"] is None
     assert [m["merkmal"] for m in p["maengel"]] == ["masslinie_kreuzt_masslinie"] and "kein PDF" in p["hinweis"]
@@ -309,14 +310,16 @@ def test_scharf_alles_gelesen_stand_true(scharf, pdf):
     assert p["ok"] is True and p["stand"] == {"Z-LES-1": True, "Z-LES-2": True} and "hinweis" not in p
 
 
-def test_berichtsmodus_stand_none(pdf):
+def test_berichtsmodus_stand_none(pdf, monkeypatch):
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)   # Berichtsmodus ausdrücklich
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([M38, M16], [BOHRUNG]))
     assert pruefen.Z_LES_2_SCHARF is False
     assert p["stand"]["Z-LES-2"] is None and p["ok"] is True
 
 
-def test_berichtsmodus_ok_wie_bisher_trotz_datenluecke(pdf):
+def test_berichtsmodus_ok_wie_bisher_trotz_datenluecke(pdf, monkeypatch):
     """Bis der Rückleser die Felder füllt (Task 8), ändert die fehlende Geometrie `ok` im Berichtsmodus nicht."""
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)   # Berichtsmodus ausdrücklich
     alt = Ist("A3quer", "1:1", (IstAnsicht(SEITE, None, "ansicht", "1:1", None),),
               (IstMass("D1", SEITE, "laenge", 10.0, "", "", False, ist_toleranz(None), "h", None, False),), ())
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=alt)
@@ -329,7 +332,8 @@ def test_scharf_masslinien_kreuzen_ok_false(scharf, pdf):
     assert p["maengel"][0]["regel"] == "Z-LES-2"
 
 
-def test_berichtsmodus_befund_ist_hinweis(pdf):
+def test_berichtsmodus_befund_ist_hinweis(pdf, monkeypatch):
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)   # Berichtsmodus ausdrücklich
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=_kreuzende())
     assert p["ok"] is None and p["maengel"][0]["regel"] == "Z-LES-1"
 

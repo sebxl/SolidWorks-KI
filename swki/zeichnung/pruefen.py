@@ -947,9 +947,9 @@ def rahmen_texte(ist: Ist) -> tuple[str, ...]:
     return tuple(aus)
 
 
-# Z-LES-2 (harte Lesbarkeit, Design 2026-12-05 §5.1) bleibt im Berichtsmodus: Befunde gehen an Z-LES-1, `ok` ändert sich
-# nicht, der Stand von Z-LES-2 ist None. Scharf erst nach dem Messlauf (§5.6).
-Z_LES_2_SCHARF = False
+# Z-LES-2 (harte Lesbarkeit, Design 2026-12-05 §5.1): scharf seit Task 12 (06.12.2026). Auf False: Berichtsmodus, Befunde gehen an Z-LES-1, `ok` ändert sich
+# nicht, der Stand von Z-LES-2 ist None.
+Z_LES_2_SCHARF = True
 # Befundarten (PDF und Meldungen von `zeichnen`), die im Zielzustand Z-LES-2 sind; andere bleiben Z-LES-1
 _LES_2_ARTEN = ("text_ueber_text", "linie_durch_text", "ausserhalb")
 # Meldungen `LESBARKEIT: <art>`, die `zeichnung pruefen` selbst erhebt (PDF bzw. Rückleser): nur Bericht

@@ -56,9 +56,13 @@ pytestmark = pytest.mark.sw
 REFERENZ = Path(__file__).parents[1] / "referenz" / "zeichnung"
 # spec, bestanden, Rückfall auf die SW-Standardformate (dort fehlt der Buchse nur Z1_5_SCHRIFTFELD)
 FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True),
-          ("lochbild_z.yaml", True, False), ("lochbild_z.yaml", False, True)]   # Lochbild: Nutzer 29.11.2026
+          ("lochbild_z.yaml", False, False), ("lochbild_z.yaml", False, True)]   # Lochbild: Nutzer 29.11.2026
 # Gesamtreview „Z“: die Vorlage verknüpft BENENNUNG nicht mit der Eigenschaft und zeigt keine Dokumentart (Z1.5)
 Z1_5_SCHRIFTFELD = {("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Dokumentart")}
+# Z-LES-2 scharf (Task 12, 06.12.2026): LochbildZ hat auf jedem Blatt 4 echte `hinweislinie_kreuzt` („2 × Ø4 H7“ und
+# „3 × Ø3,4“ queren Hilfslinien der Maße 90, 12, 21; Messlauf Task 11, `docs/zeichnungsableitung/ergebnisse.md`). Bekannt
+# offen: `bestanden` ist False, bis die Platzierung sie vermeidet; ein anderer neuer Z-LES-2-Befund lässt den Test scheitern.
+BEKANNT_LOCHBILD_MAENGEL = {("lesbarkeit", "Z-LES-2", "hinweislinie_kreuzt")}
 OEFFNEN_SCHREIBEN = 1     # swOpenDocOptions_Silent (ohne ReadOnly: die Kopie wird verändert)
 SPEICHERN_STILL = 1       # swSaveAsOptions_Silent
 SUFFIX = 2                # swDimensionTextParts_e.swDimensionTextSuffix
@@ -167,9 +171,10 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         assert len(ist["masse"]) == z["masse"]["gesetzt"], (len(ist["masse"]), z["masse"])
         uebergabe = set(z["meldungen"])
         luecke = set() if felder else Z1_5_SCHRIFTFELD
+        bekannt = BEKANNT_LOCHBILD_MAENGEL if spec == "lochbild_z.yaml" else set()
         aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe
                          and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False
-                         and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke]
+                         and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke | bekannt]
         assert aus_dem_lesen == [], aus_dem_lesen
         schriftfeld = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"] if m["pruefung"] == "schriftfeld"}
         assert schriftfeld == luecke, b["maengel"]
@@ -194,7 +199,7 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
                 if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
         if spec in ("buchse_z.yaml", "lochbild_z.yaml"):   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
             # (Lochbild bis 04.12.2026 fälschlich unter der Erwartung der Spannplatte Z, Plan 2026-12-04 Punkt 9)
-            assert hart == luecke, b["maengel"]
+            assert hart == luecke | bekannt, b["maengel"]
         else:   # Spannplatte Z: nur die Rauheit an einer von zwei Taschen (offene Nutzerentscheidung)
             assert {r for _, r, _ in hart} == {"Z-TOL-4"}, b["maengel"]
     finally:
@@ -325,7 +330,7 @@ def test_negativ_spannplatte_z(capsys, tmp_path, request, rueckfall):
         kopie = _veraendere(drw, "negativ", aendern)
         neu, bericht = _neue_maengel(capsys, spec_pfad, lauf, kopie,
                                      {("schriftfeld", "Z-SCH-1", "Benennung")} if rueckfall else frozenset(),
-                                     entfallen=("D2@k1_pfad",))   # das gelöschte Maß 27 (Z-LES-1 hilfslinie_kreuzt)
+                                     entfallen=("D2@k1_pfad",))   # das gelöschte Maß 27 (hilfslinie_kreuzt)
         assert (_sha(teil), _sha(drw)) == vorher, "das Original (Teil oder Zeichnung) wurde verändert"
         assert bericht["bestanden"] is False
         regeln = Counter((p, r, m) for p, r, m, _ in neu)

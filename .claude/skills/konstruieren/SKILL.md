@@ -252,6 +252,9 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   Eine Runde endet, wenn Prüfbericht und Zeichnungsprüfer bestanden sind. Hinweise (Abschnitt „Hinweise zur Zeichnung (ändern oder
   hinnehmen)“ im Bericht) gehen gesammelt an den Nutzer; aus einem Hinweis wird erst nach seiner Entscheidung eine neue Regel oder
   ein Eintrag in `swki/wissen/zeichnung_ausnahmen.yaml`.
+  Lesbarkeit: Z-LES-2 ist hart (Überdeckung, Kreuzung, Linie auf der Schnittlinie, vermeidbare Hilfslinie durch Körper/Schraffur;
+  `bestanden` False). Nach Änderungen an der Platzierung zuerst `-m werkzeuge.zeichnung_nachlauf` (ohne SolidWorks, Exit 1 bei einem
+  schlechteren Blatt), die Live-Suite der Zeichnung mit `-m werkzeuge.live_frisch … --grenze-mb 4000`.
 
 ### Modellierregeln (Feature-Baum wie vom Konstrukteur)
 Änderbarkeit zuerst, dann der Baum, wie ihn ein Konstrukteur anlegt; Standard des Nutzers (01.11.2026) in Regel 3, 6, 8:

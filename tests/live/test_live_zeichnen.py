@@ -487,7 +487,8 @@ REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELH
 # Langlochs, „12 ±0,1“ dauerhaft an der Bogenmitte), Tiefenmaße im Frässchnitt (umgehängt an die Schnittkanten),
 # „SCHNITT A-A“ gekreuzt (Seitenwechsel).
 BEKANNT_URSPRUNG = ("LESBARKEIT: linie_durch_text „A“",)
-BEKANNT_URSPRUNG_MAENGEL: set[tuple[str, str]] = set()
+# Dieselbe Hilfslinie ist seit Z-LES-2 scharf (Task 12, 06.12.2026) ein Mangel der Prüfung: kennt der Test ebenso.
+BEKANNT_URSPRUNG_MAENGEL: set[tuple[str, str]] = {("Z-LES-2", "linie_durch_text")}
 
 
 def test_zeichnen_ursprung_aussen(capsys, tmp_path):

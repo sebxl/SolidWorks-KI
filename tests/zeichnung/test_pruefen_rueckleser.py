@@ -337,7 +337,7 @@ def test_lesbarkeit_bekommt_rahmen(monkeypatch, tmp_path):
     pdf = tmp_path / "z.pdf"
     pdf.write_bytes(b"%PDF")
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, rahmen_texte=("0,05 A", "0,02"))
-    assert p["ok"] is True
+    assert p["ok"] is None   # scharf (Task 12): ohne Ist ist Z-LES-2 nicht gelaufen
     assert gesehen["rahmen"] == (("0,05 A", (1.0, 2.0, 3.0, 4.0)), ("0,02", (5.0, 6.0, 7.0, 8.0)))
     gesehen.clear()
     _bewerte(_ideal_sp(), pdf=pdf)

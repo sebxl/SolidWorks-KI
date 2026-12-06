@@ -36,10 +36,11 @@ def test_lesbarkeit_meldung_andere_art_bleibt_z_les_1():
 
 
 def test_berichtsmodus_z_les_2_nie_gelaufen(monkeypatch, tmp_path):
+    monkeypatch.setattr(pruefen, "Z_LES_2_SCHARF", False)   # Task 12: Berichtsmodus ausdrücklich
     monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw: [])
     pdf = tmp_path / "z.pdf"
     pdf.write_bytes(b"%PDF")
-    assert pruefen.Z_LES_2_SCHARF is False and les_regel() == "Z-LES-1"
+    assert les_regel() == "Z-LES-1"
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN)
     assert p["ok"] is True and p["stand"] == {"Z-LES-1": True, "Z-LES-2": None}
     p = pruefe_lesbarkeit(None, "A3quer", REGELN)

@@ -1448,6 +1448,19 @@ künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES
 (Negativtests) je 3. Mit Z-LES-2 scharf fallen LochbildZ und der Kamerahalter durch; Spannplatte, SpannplatteZ, Buchse,
 BuchseZ und Kamerasäule bestehen. Voraussetzung: Lauf B belegt die Rahmenbeschriftung (`OwnerType`).
 
+## Z-LES-2 scharf (Task 12, 06.12.2026)
+
+- `Z_LES_2_SCHARF = True` in `swki/zeichnung/pruefen.py`: Z-LES-2 ist hart, `ok` der Lesbarkeit False bei einem Befund.
+- Live geprüft (Controller, 06.12.): `IAnnotation.OwnerType` = 2 für die Zonenbeschriftung des Rahmens, sie wird ausgelassen;
+  der Kamerahalter zeigt live genau die 2 simulierten Befunde `hinweislinie_kreuzt`.
+- Erwartete Durchfaller mit echten Befunden: LochbildZ (4 je Blatt, beide Formatsätze; im Live-Test als
+  `BEKANNT_LOCHBILD_MAENGEL` geführt), Kamerahalter (2, nicht in der Live-Suite), die Negativblätter im SW-Rückfall (je 3:
+  `hilfslinie_durch_koerper` D1@k1, `text_ueber_text` „20,00 mit C“, `ausserhalb` Maßzahl D1@g1; im Original und im Negativ
+  gleich, fallen beim Vergleich mit `_neue_maengel` heraus). UrsprungZ: die Schnittlinie kreuzt „A“ jetzt als
+  Z-LES-2 `linie_durch_text` (`BEKANNT_URSPRUNG_MAENGEL`). Der Fehler „(42,00)“ in UrsprungZ stammt aus fb66ab1, nicht aus
+  diesem Paket.
+- Lauf B: folgt (Controller).
+
 ## Offen für Z1.3/Z1.4
 
 - **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec
