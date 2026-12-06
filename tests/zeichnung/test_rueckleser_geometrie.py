@@ -763,3 +763,27 @@ def test_angaben_des_blatts_ohne_rahmenbeschriftung():
     # ohne Format (ältere Aufrufer) bzw. in einer Zeichenansicht: nichts ausgelassen
     assert len(rl._angaben(_BlattAnsicht(notizen), "Blatt1", [], blatt=True)) == 5
     assert len(rl._angaben(_BlattAnsicht(notizen), "Zeichenansicht1", [], format_="A3quer")) == 5
+
+
+# --- Körperrechteck: Kreise in Kantenansicht (Abschluss-Review I1, 06.12.2026) ---------------------------------------
+
+def test_koerper_bohrung_in_kantenansicht_blaeht_nicht_quer_auf():
+    """Eine Bohrung, von der Seite gesehen (Achse in der Blattebene), liegt als Strecke vor: zählt nur ihre Strecke,
+    nicht ±r in beide Richtungen (gemessen bis 11,5 mm zu breit)."""
+    rand = [_k((100.0, 100.0), (160.0, 100.0)), _k((160.0, 100.0), (160.0, 140.0))]
+    # Vollkreis Ø20 um (130, 120), Achse längs x: Strecke (130, 110)-(130, 130)
+    bohrung = _k((130.0, 120.0), (130.0, 120.0), kreis=((130.0, 120.0), 10.0))
+    ohne = rl.koerper(rand)
+    assert rl.koerper(rand + [bohrung], [None, None, (1.0, 0.0, 0.0)]) == ohne
+    # Bogen in Kantenansicht: nur die Enden
+    bogen = _k((175.0, 120.0), (175.0, 130.0), kreis=((170.0, 125.0), 7.0))
+    assert rl.koerper(rand + [bogen], [None, None, (1.0, 0.0, 0.0)]) == (100.0, 100.0, 175.0, 140.0)
+
+
+def test_koerper_kreis_in_draufsicht_mit_radius():
+    rand = [_k((100.0, 100.0), (160.0, 100.0))]
+    kreis = _k((150.0, 100.0), (150.0, 100.0), kreis=((150.0, 100.0), 20.0))
+    soll = (100.0, 80.0, 170.0, 120.0)
+    assert rl.koerper(rand + [kreis], [None, (0.0, 0.0, 1.0)]) == soll   # Achse senkrecht zum Blatt
+    assert rl.koerper(rand + [kreis]) == soll                            # Lage unbekannt: wie kreis_strecken (Draufsicht)
+    assert rl.koerper(rand + [kreis], [None, (1.0, 0.0, 1.0)]) == soll   # schräg (|z| ≥ 0,5 normiert): Draufsicht

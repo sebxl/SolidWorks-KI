@@ -90,3 +90,16 @@ def test_hinweis_nur_bei_stand_none():
     bericht = {"pruefungen": [{"id": "ansichten", "regeln": ["Z-ANS-1"], "stand": {"Z-ANS-1": True}, "hinweis": "XYZ"}]}
     _, offen = maschinell_entschieden(bericht, lade_regeln())
     assert not any(o.startswith("Z-ANS-1") and "XYZ" in o for o in offen)
+
+
+def test_lies_uebergabe_nur_ein_dict_sonst_none(tmp_path):
+    """Abschluss-Review Minor 8: JSON, das kein Objekt ist (Liste, Zahl, null), ist keine Übergabe – `None`, kein Wurf."""
+    from swki.durchlauf import lies_uebergabe
+
+    pdf, spec = tmp_path / "t.pdf", tmp_path / "t.yaml"
+    for inhalt, soll in (('{"meldungen": []}', {"meldungen": []}), ("[1, 2]", None), ("42", None), ("null", None),
+                         ('"text"', None), ("{kaputt", None)):
+        (tmp_path / "zeichnung.json").write_text(inhalt, encoding="utf-8")
+        assert lies_uebergabe(pdf, spec, False) == soll, inhalt
+    (tmp_path / "zeichnung.json").unlink()
+    assert lies_uebergabe(pdf, spec, False) is None

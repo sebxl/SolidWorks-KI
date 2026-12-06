@@ -996,7 +996,7 @@ HILFSLINIE_LUECKE_MM = 1.0   # Lücke zwischen Messpunkt und Hilfslinie (wie zei
 # Rückleser vom 04./05.12. (fremde Ansicht, Schraffur) stehen mit: auch sie sind Z-LES-2-Teilprüfungen.
 _GEO_DATEN: dict[str, tuple[str, ...]] = {
     "masslinie_kreuzt_masslinie": ("masslinie",),
-    "hinweislinie_kreuzt": ("hinweislinien", "masslinie", "hilfslinien"),
+    "hinweislinie_kreuzt": ("hinweislinien", "masslinie", "hilfslinien", "kanten"),   # Ausnahmen brauchen Kanten
     "linie_auf_schnittlinie": ("schnittlinie", "masslinie", "hilfslinien", "hinweislinien"),
     "hilfslinie_durch_koerper": ("hilfslinien", "kanten", "ansicht_des_masses"),
     "beschriftung_ueberdeckt": ("beschriftung_lage", "zahl", "rechteck", "masslinie", "hilfslinien", "hinweislinien",

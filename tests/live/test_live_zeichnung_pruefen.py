@@ -61,8 +61,11 @@ FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), 
 Z1_5_SCHRIFTFELD = {("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Dokumentart")}
 # Z-LES-2 scharf (Task 12, 06.12.2026): LochbildZ hat auf jedem Blatt 4 echte `hinweislinie_kreuzt` („2 × Ø4 H7“ und
 # „3 × Ø3,4“ queren Hilfslinien der Maße 90, 12, 21; Messlauf Task 11, `docs/zeichnungsableitung/ergebnisse.md`). Bekannt
-# offen: `bestanden` ist False, bis die Platzierung sie vermeidet; ein anderer neuer Z-LES-2-Befund lässt den Test scheitern.
-BEKANNT_LOCHBILD_MAENGEL = {("lesbarkeit", "Z-LES-2", "hinweislinie_kreuzt")}
+# offen: `bestanden` ist False, bis die Platzierung sie vermeidet. Mit Anzahl (Abschluss-Review I2): ein fünfter
+# `hinweislinie_kreuzt` an anderer Stelle oder ein anderer neuer Z-LES-2-Befund lässt den Test scheitern.
+# Nutzerbestätigung ausstehend (Spec §5.6, Abschluss-Review 06.12.2026): ob `bestanden` False bleibt, entscheidet
+# der Nutzer.
+BEKANNT_LOCHBILD_MAENGEL = {("lesbarkeit", "Z-LES-2", "hinweislinie_kreuzt"): 4}
 OEFFNEN_SCHREIBEN = 1     # swOpenDocOptions_Silent (ohne ReadOnly: die Kopie wird verändert)
 SPEICHERN_STILL = 1       # swSaveAsOptions_Silent
 SUFFIX = 2                # swDimensionTextParts_e.swDimensionTextSuffix
@@ -171,12 +174,12 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         assert len(ist["masse"]) == z["masse"]["gesetzt"], (len(ist["masse"]), z["masse"])
         uebergabe = set(z["meldungen"])
         luecke = set() if felder else Z1_5_SCHRIFTFELD
-        bekannt = BEKANNT_LOCHBILD_MAENGEL if spec == "lochbild_z.yaml" else set()
+        bekannt = BEKANNT_LOCHBILD_MAENGEL if spec == "lochbild_z.yaml" else {}
         # Z-LES-1 ist Hinweisregel und macht `ok` nie False; seit Z-LES-2 scharf ist `lesbarkeit` False und zieht die
         # Z-LES-1-Hinweise derselben Prüfung mit (Lauf B, LochbildZ): sie zählen hier nicht als hart.
         aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe and m["regel"] != "Z-LES-1"
                          and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False
-                         and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke | bekannt]
+                         and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke | bekannt.keys()]
         assert aus_dem_lesen == [], aus_dem_lesen
         schriftfeld = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"] if m["pruefung"] == "schriftfeld"}
         assert schriftfeld == luecke, b["maengel"]
@@ -202,7 +205,12 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
                 and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
         if spec in ("buchse_z.yaml", "lochbild_z.yaml"):   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
             # (Lochbild bis 04.12.2026 fälschlich unter der Erwartung der Spannplatte Z, Plan 2026-12-04 Punkt 9)
-            assert hart == luecke | bekannt, b["maengel"]
+            assert hart == luecke | bekannt.keys(), b["maengel"]
+            # die bekannten Befunde mit Anzahl: ein weiterer an anderer Stelle ist ein neuer Befund
+            zaehl = Counter((m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
+                            if (m["pruefung"], m["regel"], m["merkmal"]) in bekannt and m["regel"] != "Z-LES-1"
+                            and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False)
+            assert dict(zaehl) == bekannt, (dict(zaehl), b["maengel"])
         else:   # Spannplatte Z: nur die Rauheit an einer von zwei Taschen (offene Nutzerentscheidung)
             assert {r for _, r, _ in hart} == {"Z-TOL-4"}, b["maengel"]
     finally:

@@ -86,6 +86,7 @@ def _n_beschriftung(args, kw, roh):
 
 
 def _n_stummel(args, kw, roh):
+    assert not kw, "stummel wird ohne Schlüsselwortargumente aufgezeichnet (zeichnen.py)"
     m, umriss, schraffur, kanten = args[:4]
     return seiten.stummel(m, umriss, schraffur, kanten, zeichnen._stummel_fremd(m, roh["masse"]))
 

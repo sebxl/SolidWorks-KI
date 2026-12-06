@@ -433,6 +433,16 @@ def _gerundet(p: Punkt) -> Punkt:
     return (round(p[0], 3), round(p[1], 3))
 
 
+def _in_kantenansicht(achse: tuple | None) -> bool:
+    """Steht die Kreisachse (Ansichtskoordinaten, Länge beliebig) in der Blattebene (|z| < `KANTENANSICHT_Z` nach
+    Normierung)? Dann sieht man den Kreis von der Kante, er erscheint als Strecke. None (Lage unbekannt) gilt als
+    Draufsicht."""
+    if achse is None:
+        return False
+    n3 = math.sqrt(sum(x * x for x in achse[:3]))
+    return n3 > 1e-12 and abs(achse[2] / n3) < KANTENANSICHT_Z
+
+
 def kreis_strecken(m: Punkt, r: float, a: Punkt, e: Punkt, achse: tuple | None = None) -> tuple[Strecke, ...]:
     """Kreiskante (Mitte m, Radius r in Blatt-mm, Enden a, e) als Strecken. `achse`: Kreisachse in Ansichtskoordinaten
     (`_kreisachsen`; Länge beliebig) oder None (unbekannt → wie senkrecht zum Blatt).
@@ -441,14 +451,12 @@ def kreis_strecken(m: Punkt, r: float, a: Punkt, e: Punkt, achse: tuple | None =
     - Sonst a ≈ e (`VOLLKREIS_MM`) → Vollkreis als `KREIS_ECKEN`-Eck; Bogen als Polygon über den kürzeren Weg von a
       nach e (Festlegung: Bögen ≤ 180°, wie `zeichnen._strecken`; ein Bogen von genau 180° kann so auf der falschen
       Seite der Sehne liegen – bekannt, bewusst nicht geändert)."""
-    if achse is not None:
-        n3 = math.sqrt(sum(x * x for x in achse[:3]))
-        if n3 > 1e-12 and abs(achse[2] / n3) < KANTENANSICHT_Z:
-            if math.dist(a, e) > VOLLKREIS_MM:
-                return ((_gerundet(a), _gerundet(e)),)
-            d = _einheit((-achse[1], achse[0]))
-            if d is not None:
-                return ((_gerundet((m[0] - r * d[0], m[1] - r * d[1])), _gerundet((m[0] + r * d[0], m[1] + r * d[1]))),)
+    if _in_kantenansicht(achse):
+        if math.dist(a, e) > VOLLKREIS_MM:
+            return ((_gerundet(a), _gerundet(e)),)
+        d = _einheit((-achse[1], achse[0]))
+        if d is not None:
+            return ((_gerundet((m[0] - r * d[0], m[1] - r * d[1])), _gerundet((m[0] + r * d[0], m[1] + r * d[1]))),)
     w0 = math.atan2(a[1] - m[1], a[0] - m[0])
     if math.dist(a, e) <= VOLLKREIS_MM:
         spanne, n = 2 * math.pi, KREIS_ECKEN
@@ -731,11 +739,22 @@ def _mit_schraffur(mu, view, masse: list[IstMass], kanten: list[anf.Kante], name
             if m.hilfslinien and m.richtung in ("h", "v") else m for m in masse]
 
 
-def koerper(kanten: list[anf.Kante]) -> tuple[float, float, float, float] | None:
-    """Rechteck der sichtbaren Kanten einer Ansicht in Blatt-mm (Kreise mit ihrem Radius), Z-LES-1: Hilfslinie in einer
-    fremden Ansicht. Die Einzelheit bekommt keines: ihre Kanten sind die ganzen Modellkanten, nicht der Ausschnitt."""
-    punkte = [p for k in kanten for p in (k.a, k.e)]
-    for k in kanten:
+def koerper(kanten: list[anf.Kante],
+            achsen: list[tuple | None] | None = None) -> tuple[float, float, float, float] | None:
+    """Rechteck der sichtbaren Kanten einer Ansicht in Blatt-mm, Z-LES-2: Hilfslinie in einer fremden Ansicht. Kreise
+    zählen nur in Draufsicht mit ihrem Radius (±r in x und y); ein Kreis in Kantenansicht (Bohrung von der Seite
+    gesehen, Abschluss-Review I1) liegt als Strecke vor und bläht das Rechteck nicht quer zur Blickrichtung auf – es zählen
+    nur die Enden seiner Strecke (`kreis_strecken`). `achsen`: Kreisachse je Kante wie in `kanten_strecken`
+    (`_kreisachsen`); None oder Achse None (Lage unbekannt) heißt Draufsicht, wie dort. Die Einzelheit bekommt kein
+    Rechteck: ihre Kanten sind die ganzen Modellkanten, nicht der Ausschnitt."""
+    punkte = []
+    for i, k in enumerate(kanten):
+        achse = achsen[i] if achsen is not None and i < len(achsen) else None
+        if k.kreis and not k.punkt and _in_kantenansicht(achse):
+            m, r = k.kreis
+            punkte += [p for s in kreis_strecken(m, r, k.a, k.e, achse) for p in s]
+            continue
+        punkte += [k.a, k.e]
         if k.kreis:
             (cx, cy), r = k.kreis
             punkte += [(cx - r, cy - r), (cx + r, cy + r)]
@@ -949,7 +968,11 @@ def _kreisachsen(mu, view, kanten: list[anf.Kante], name: str, meldungen: list[s
     return aus
 
 
-def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meldungen: list[str], mu=None):
+_LESEN = object()   # `_kanten_der_ansicht`: Kreisachsen selbst lesen
+
+
+def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meldungen: list[str], mu=None,
+                        achsen=_LESEN):
     """Kanten als Strecken (`kanten_strecken`, Kreislage aus `_kreisachsen`); Einzelheit auf ihren Rahmen
     (`IView.GetOutline`) beschnitten. Rahmen oder Lage eines Kreises unlesbar: None mit Meldung."""
     rahmen = None
@@ -962,7 +985,8 @@ def _kanten_der_ansicht(view, name: str, typ: int, kanten: list[anf.Kante], meld
             _melde(meldungen, f"GEOMETRIE_UNGELESEN: {name} – Kanten: Rahmen der Einzelheit nicht lesbar "
                               f"({type(e).__name__})")
             return None
-    achsen = _kreisachsen(mu, view, kanten, name, meldungen)
+    if achsen is _LESEN:
+        achsen = _kreisachsen(mu, view, kanten, name, meldungen)
     return None if achsen is None else kanten_strecken(kanten, rahmen, achsen)
 
 
@@ -1082,11 +1106,12 @@ def _lies(app, drw, rollen: dict[str, str], pdf_texte=None, texte_grund: str | N
             art = {SCHNITT: "schnitt", EINZELHEIT: "einzelheit"}.get(typ, "ansicht")
             kanten = anf.sichtbare_kanten(mu, v)
             beschriftung = _beschriftung(v, typ)
+            achsen = _kreisachsen(mu, v, kanten, name, meldungen)   # einmal: Körperrechteck und Kanten
             if typ != SCHNITT:
                 schnitte.update(_schnittlinien(v, name, meldungen))
             ansichten.append(IstAnsicht(name, rolle_von.get(name), art, massstab_text(zaehler, nenner), beschriftung,
-                                        None if typ == EINZELHEIT else koerper(kanten),
-                                        kanten=_kanten_der_ansicht(v, name, typ, kanten, meldungen, mu),
+                                        None if typ == EINZELHEIT else koerper(kanten, achsen),
+                                        kanten=_kanten_der_ansicht(v, name, typ, kanten, meldungen, mu, achsen),
                                         beschriftung_lage=_beschriftung_lage(v, beschriftung, pdf_texte, name,
                                                                               meldungen)))
             neu = _masse(v, name, kanten, _mittellinien(v) + kreuz_linien(_kreuze(v)), meldungen, pdf_texte)

@@ -851,3 +851,42 @@ def test_hilfslinie_aus_der_nut_an_der_ecke_sw_rueckfall(scharf, name, hilfslini
     m = _mit_punkten(mass(name, 4, [((244.94, 176.5), (246.94, 176.5))], hilfslinien, ansicht=v), punkte)
     befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(v, kanten)]), REGELN, None)
     assert [b["text"] for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"] == []
+
+
+# --- Abschluss-Review I1 (06.12.2026): Bohrung in Kantenansicht bläht das Körperrechteck nicht auf --------------------
+
+def _fremde_ansicht_mit_seitlicher_bohrung():
+    """Seitenansicht 100…160 × 100…140 mit einer Bohrung Ø24 in Kantenansicht (Achse in der Blattebene) am rechten Rand;
+    als Kreis ±r gerechnet läge ihr Rechteck bis x = 170 (Spannplatte Zeichenansicht3: +11,5 mm)."""
+    from swki.zeichnung.anforderungen_setzen import Kante
+    from swki.zeichnung.rueckleser import koerper
+
+    rand = [Kante(None, a, e, (0.0,) * 3, (0.0,) * 3) for a, e in KOERPER]
+    bohrung = Kante(None, (158.0, 120.0), (158.0, 120.0), (0.0,) * 3, (0.0,) * 3, kreis=((158.0, 120.0), 12.0))
+    return koerper(rand + [bohrung], [None] * 4 + [(1.0, 0.0, 0.0)])
+
+
+def test_fremde_hilfslinie_5_mm_neben_koerper_mit_bohrung_in_kantenansicht_kein_befund(scharf, pdf):
+    kasten = _fremde_ansicht_mit_seitlicher_bohrung()
+    assert kasten == (100.0, 100.0, 160.0, 140.0)
+    haupt = IstAnsicht("Haupt", None, "ansicht", "1:1", None, koerper=(200, 100, 260, 140), kanten=())
+    seite = IstAnsicht(SEITE, None, "ansicht", "1:1", None, koerper=kasten, kanten=tuple(KOERPER))
+    # Hilfslinien der Hauptansicht links vom Körper, enden 5 mm neben der rechten Körperkante der Seitenansicht
+    m = mass("20,00", 20.0, [((190, 110), (190, 130))], [((200, 110), (165, 110)), ((200, 130), (165, 130))],
+             ansicht="Haupt")
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([m], ansichten=[haupt, seite]))
+    assert "hilfslinie_in_fremder_ansicht" not in [x["merkmal"] for x in p["maengel"]], p["maengel"]
+    # dieselbe Hilfslinie reicht wirklich hinein, wenn sie den Körper erreicht (der Test ist nicht blind)
+    m2 = mass("20,00", 20.0, [((190, 110), (190, 130))], [((200, 110), (158, 110)), ((200, 130), (158, 130))],
+              ansicht="Haupt")
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([m2], ansichten=[haupt, seite]))
+    assert "hilfslinie_in_fremder_ansicht" in [x["merkmal"] for x in p["maengel"]]
+
+
+def test_hinweislinie_kreuzt_braucht_kanten_ohne_kanten_nicht_voll_gelaufen():
+    """Abschluss-Review Minor 1: die Ausnahmen (eigene Bohrung, auf Kante) brauchen die Kanten; ohne sie läuft die
+    Teilprüfung nicht als „voll“ ohne Ausnahmen (Fehlalarm), sondern gilt als nicht geprüft."""
+    ohne_kanten = IstAnsicht(SEITE, None, "ansicht", "1:1", None, koerper=_box(KOERPER), kanten=None)
+    befunde, gruende = lesbarkeit_geometrie(ist([M38, M16], [BOHRUNG], [ohne_kanten]), REGELN, None)
+    assert "hinweislinie_kreuzt" in [g.split(" ", 1)[0] for g in gruende]
+    assert [g for g in gruende if g.startswith("hinweislinie_kreuzt")][0].count("Kanten") == 1

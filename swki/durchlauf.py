@@ -106,15 +106,16 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict, baugrup
 
 
 def lies_uebergabe(pdf: str | Path, spec_pfad: Path, aus_baugruppe: bool) -> dict | None:
-    """Die Übergabe `zeichnung.json` neben dem PDF; fehlt oder ist sie unlesbar: `None`."""
+    """Die Übergabe `zeichnung.json` neben dem PDF; fehlt sie, ist sie unlesbar oder kein JSON-Objekt: `None`."""
     import json
 
     from swki.zeichnung.zeichnen import uebergabe_datei
 
     try:
-        return json.loads(uebergabe_datei(Path(pdf).parent, spec_pfad, aus_baugruppe).read_text(encoding="utf-8"))
+        daten = json.loads(uebergabe_datei(Path(pdf).parent, spec_pfad, aus_baugruppe).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return daten if isinstance(daten, dict) else None
 
 
 def _pruefstand_saetze(bericht: dict, spec_pfad: Path, aus_baugruppe: bool, bilder: list[str]) -> list[str]:
