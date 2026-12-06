@@ -681,6 +681,39 @@ def test_hinweislinie_am_nabenkreis_kreuzt_hilfslinie_ausserhalb_der_bohrung(sch
     assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
 
 
+@pytest.mark.parametrize("fall", ["volle_scheibe_oe100", "nabe_oe20_oe100"])
+def test_hinweislinie_ueber_stirnflaeche_ohne_eigene_innenkontur_bleibt(scharf, fall):
+    """Re-Review Task 11 (N1, N2), Ruling Controller: Volle Scheibe r = 50 ohne Bohrung, Text „Ø100“: der innerste Kreis
+    ist der Umriss, keine Bohrung. Nabe mit Bohrung r = 10, Text „Ø20 H7 / Ø100“: die Grenze ist nur der innerste Kreis
+    (r = 10), nicht der größte Ø des Texts. q liegt 20,6 mm von der Mitte auf der Stirnfläche – beide Befunde bleiben."""
+    kanten, text = ((kreis((150, 150), 50, 48), "Ø100") if fall == "volle_scheibe_oe100"
+                    else (NABE_KANTEN, "Ø20 H7 / Ø100"))
+    e = (150 + 50 * math.cos(math.radians(330)), 150 + 50 * math.sin(math.radians(330)))
+    a = angabe(text, [((80, 140), (95, 135), e)], rechteck=(65, 138, 80, 143), ansicht=FL)
+    befunde, _ = lesbarkeit_geometrie(ist([FL_MASS], [a], [ansicht(FL, kanten)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@x: Hilfslinie"]
+
+
+def _halb(x):
+    """Geometrie (Punkte, Strecken, Rechtecke, Züge) auf halbe Größe – Ansicht im Maßstab 1:2 statt 1:1."""
+    if isinstance(x, (int, float)):
+        return x / 2
+    return None if x is None else tuple(_halb(y) for y in x)
+
+
+def test_hinweislinie_in_der_eigenen_bohrung_kamerahalter_massstab_1_2(scharf):
+    """Re-Review Task 11 (N3): Der Ø im Angabetext ist Modell-mm, die Kanten sind Blatt-mm. Kamerahalter im Maßstab
+    1:2 (Kanten, Maße und Hinweislinie halbiert, Text unverändert „3 × Ø3,4“): die Bohrung r = 0,85 auf dem Blatt ist
+    Ø3,4 im Modell; die Kreuzung mit der Hilfslinie der 10,5 in der Bohrung bleibt frei, die mit der 38,5 bleibt. (Die
+    16,35 fehlt hier: halbiert läge die Hinweislinie im festen Pfeilabstand `PFEIL_MM` ihrer Pfeilspitze.)"""
+    masse = [replace(m, punkte=_halb(m.punkte), hilfslinien=_halb(m.hilfslinien), zahl=_halb(m.zahl),
+                     masslinie=_halb(m.masslinie), pfeile=_halb(m.pfeile)) for m in (KH_10_5, KH_38_5)]
+    a = replace(KH_BOHRUNG, hinweislinien=_halb(KH_BOHRUNG.hinweislinien), rechteck=_halb(KH_BOHRUNG.rechteck))
+    v = replace(ansicht(KH, _halb(KH_KANTEN)), massstab="1:2")
+    befunde, _ = lesbarkeit_geometrie(ist(masse, [a], [v]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@f4_skizze: Hilfslinie"]
+
+
 def test_hinweislinie_in_der_eigenen_bohrung_mit_durchmesserzeichen_u2300(scharf):
     """Re-Review Task 11 (Minor): Der Ø darf auch als „⌀“ (U+2300) im Angabetext stehen – Kamerahalter wie oben."""
     a = replace(KH_BOHRUNG, text="3 × ⌀3,4 – durch")

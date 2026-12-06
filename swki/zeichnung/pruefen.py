@@ -1175,55 +1175,72 @@ def _kreis_um(p, r: float, kanten) -> bool:
 _OE_WERT = re.compile(r"(?:Ø|⌀|<MOD-DIAM>)\s*(\d+(?:[.,]\d+)?)")
 
 
-def _innerster_kreis(mitte, kanten) -> float | None:
-    """Radius des innersten ganzen Kreises um mitte in den Kanten (`_kreis_um`), sonst None."""
-    for r in sorted({round(math.dist(q, mitte), 3) for k in kanten for q in k}):
+def _massstab_faktor(massstab: str | None) -> float | None:
+    """Blatt-mm je Modell-mm aus dem Maßstab der Ansicht („1:2“ → 0,5), sonst None."""
+    t = re.fullmatch(r"(\d+(?:[.,]\d+)?):(\d+(?:[.,]\d+)?)", re.sub(r"\s+", "", massstab or ""))
+    if not t:
+        return None
+    z, n = (float(x.replace(",", ".")) for x in t.groups())
+    return z / n if z > 0 and n > 0 else None
+
+
+def _innerster_kreis(mitte, kanten, r_max: float) -> float | None:
+    """Radius des innersten ganzen Kreises um mitte in den Kanten (`_kreis_um`), nur bis r_max + `TOL_MM` gesucht
+    (aufsteigend, Abbruch beim ersten Treffer); sonst None."""
+    for r in sorted({round(d, 3) for k in kanten for q in k if (d := math.dist(q, mitte)) <= r_max + TOL_MM}):
         if _kreis_um(mitte, r, kanten):
             return r
     return None
 
 
-def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten) -> bool:
+def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten, faktor: float | None) -> bool:
     """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m in der eigenen Bohrung der
     Angabe (Messlauf Task 11, Kamerahalter; Re-Review Task 11, Ruling Controller)?
 
     - Die Hilfslinie beginnt am Messpunkt (Mitte).
-    - Die Bohrung ist der innerste ganze Kreis um die Mitte (`_innerster_kreis`), und ein Ø des Angabetexts (`Ø`, `⌀`,
-      `<MOD-DIAM>`) nennt ihn. Weitere Ø des Texts, die als ganzer Kreis um die Mitte stehen, zählen mit (Senkung).
+    - Die Bohrung ist der innerste ganze Kreis um die Mitte (`_innerster_kreis`); ein Ø des Angabetexts (`Ø`, `⌀`,
+      `<MOD-DIAM>`, Modell-mm, mit dem Maßstab der Ansicht `faktor` auf Blatt-mm umgerechnet) nennt ihn.
+    - Er ist eine Innenkontur: ganz im Rechteck der Kanten, Abstand > `TOL_MM` zum Rand. Ein Umriss ist nie eine Bohrung.
     - Ein Ende der Hinweislinie liegt auf einem ganzen Kreis um die Mitte (sie setzt an dieser Bohrung an).
-    - q liegt nicht weiter von der Mitte als der größte dieser Ø (+ `TOL_MM`); der Endkreis begrenzt q nicht.
+    - q liegt nicht weiter von der Mitte als der innerste Kreis (+ `TOL_MM`); weitere Ø des Texts heben die Grenze nicht.
 
-    Bekannte Grenze: „Ø100“ an einem vollen Zapfen ohne Bohrung – der Zapfen ist dann der innerste Kreis und gilt als
-    Bohrung."""
-    radien = [float(w.replace(",", ".")) / 2 for w in _OE_WERT.findall(a.text or "")]
-    if not radien or not kanten:
+    Grenze: Eine Nabe ohne Bohrung auf einer Platte ist aus den Kanten allein nicht von einer Bohrung zu unterscheiden.
+    Ohne lesbaren Maßstab gilt die Ausnahme nicht."""
+    if faktor is None or not kanten:
         return False
+    radien = [float(w.replace(",", ".")) / 2 * faktor for w in _OE_WERT.findall(a.text or "")]
+    if not radien:
+        return False
+    box = (min(p[0] for k in kanten for p in k), min(p[1] for k in kanten for p in k),
+           max(p[0] for k in kanten for p in k), max(p[1] for k in kanten for p in k))
     enden = [p for zug in a.hinweislinien or () if zug for p in (zug[0], zug[-1])]
     for mitte in m.punkte or ():
         if min(math.dist(linie[0], mitte), math.dist(linie[1], mitte)) > HILFSLINIE_LUECKE_MM + TOL_MM:
             continue
-        innen = _innerster_kreis(mitte, kanten)
-        if innen is None or not any(abs(rb - innen) <= TOL_MM for rb in radien):
+        r = _innerster_kreis(mitte, kanten, max(radien))
+        if r is None or not any(abs(rb - r) <= TOL_MM for rb in radien):
             continue
-        bohrung = max(rb for rb in radien if _kreis_um(mitte, rb, kanten))
-        if math.dist(q, mitte) <= bohrung + TOL_MM and any(_kreis_um(mitte, math.dist(e, mitte), kanten)
-                                                          for e in enden):
+        if not (box[0] + TOL_MM < mitte[0] - r and mitte[0] + r < box[2] - TOL_MM
+                and box[1] + TOL_MM < mitte[1] - r and mitte[1] + r < box[3] - TOL_MM):
+            continue
+        if math.dist(q, mitte) <= r + TOL_MM and any(_kreis_um(mitte, math.dist(e, mitte), kanten) for e in enden):
             return True
     return False
 
 
-def _hinweis_kreuzt_hilfslinie(a: IstAngabe, hw: list[Strecke], m: IstMass, hl: list[Strecke], kanten) -> bool:
+def _hinweis_kreuzt_hilfslinie(a: IstAngabe, hw: list[Strecke], m: IstMass, hl: list[Strecke], kanten,
+                               faktor: float | None) -> bool:
     """Kreuzt die Hinweislinie von a eine Hilfslinie von m? Schnittpunkte in der eigenen Bohrung (`_in_eigener_bohrung`)
     zählen nicht, ebenso Schnittpunkte auf einem Stück der Hilfslinie, das kollinear auf einer sichtbaren Kante liegt
     (`_auf_kante`; Ruling Controller 06.12.: dort quert die Hinweislinie im Bild nur die Körperkante, und eine
     Hinweislinie in den Körper darf das). Ein Durchgang durch einen Knick ohne Schnittpunkt zählt (wie
-    `zuege_kreuzen`)."""
+    `zuege_kreuzen`). faktor: Maßstab der Ansicht (Blatt-mm je Modell-mm, `_massstab_faktor`)."""
     for linie in hl:
         if not zuege_kreuzen(hw, [linie]):
             continue
         punkte = [q for s in hw if (q := schnittpunkt(s, linie)) is not None]
-        if not punkte or not all(_in_eigener_bohrung(q, linie, a, m, kanten) or _auf_kante(q, linie, kanten)
-                                 for q in punkte):
+        if not punkte or not all(_in_eigener_bohrung(q, linie, a, m, kanten, faktor)
+                                 or _auf_kante(q, linie, kanten) for q in punkte):
             return True
     return False
 
@@ -1335,11 +1352,13 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
         if not hw[j]:
             continue
         for i, m in enumerate(masse):
-            kanten = (ansichten[m.ansicht].kanten or ()) if m.ansicht in ansichten else ()
+            v = ansichten.get(m.ansicht)
+            kanten = (v.kanten or ()) if v is not None else ()
+            faktor = _massstab_faktor(v.massstab) if v is not None else None
             teile = [t for t, ja in (("Pfeilspitze", _durch_pfeil(a, m)),
                                      ("Maßlinie", bool(ml[i]) and zuege_kreuzen(hw[j], ml[i])),
                                      ("Hilfslinie", bool(hl[i]) and _hinweis_kreuzt_hilfslinie(a, hw[j], m, hl[i],
-                                                                                                kanten))) if ja]
+                                                                                                kanten, faktor))) if ja]
             if teile:
                 befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt {_bez_mass(m)}: "
                                               f"{', '.join(teile)}")
