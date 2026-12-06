@@ -172,7 +172,9 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         uebergabe = set(z["meldungen"])
         luecke = set() if felder else Z1_5_SCHRIFTFELD
         bekannt = BEKANNT_LOCHBILD_MAENGEL if spec == "lochbild_z.yaml" else set()
-        aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe
+        # Z-LES-1 ist Hinweisregel und macht `ok` nie False; seit Z-LES-2 scharf ist `lesbarkeit` False und zieht die
+        # Z-LES-1-Hinweise derselben Prüfung mit (Lauf B, LochbildZ): sie zählen hier nicht als hart.
+        aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe and m["regel"] != "Z-LES-1"
                          and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False
                          and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke | bekannt]
         assert aus_dem_lesen == [], aus_dem_lesen
@@ -196,7 +198,8 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
             assert schnitte and all(v["schnittlinie"] for v in schnitte), schnitte
         assert b["bestanden"] is bestanden, b["maengel"]
         hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
-                if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
+                if m["regel"] != "Z-LES-1"   # Hinweisregel, s. oben
+                and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
         if spec in ("buchse_z.yaml", "lochbild_z.yaml"):   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
             # (Lochbild bis 04.12.2026 fälschlich unter der Erwartung der Spannplatte Z, Plan 2026-12-04 Punkt 9)
             assert hart == luecke | bekannt, b["maengel"]
