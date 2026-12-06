@@ -1411,8 +1411,8 @@ Offline aus Lauf A (13 Prüfberichte mit `ist`, davon 2 Kamerateile): Lesbarkeit
 bewertet (`pruefe_lesbarkeit` wie in `bewerte`, Meldungen über `soll_luecken`, Z-LES-2 zum Zählen scharf). Jeder
 künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES_2_SCHARF` bleibt False (Task 12).
 
-**Zählung Z-LES-2** (Summe über 13 Blätter): vorher 401, nach den Fixes offline 396, nach erneutem Lesen der Zeichnungen
-32 (simuliert: Zonenbeschriftung aus dem Ist entfernt, weil die Prüfberichte keinen `OwnerType` tragen). Z-LES-1
+**Zählung Z-LES-2** (Summe über 13 Blätter): vorher 401, nach den Fixes offline 383, nach erneutem Lesen der Zeichnungen
+19 (simuliert: Zonenbeschriftung aus dem Ist entfernt, weil die Prüfberichte keinen `OwnerType` tragen). Z-LES-1
 (`hilfslinie_kreuzt`, `kreuzt_schnittlinie`) ist auf allen Blättern unverändert.
 
 | Blatt | Befundart | Anzahl (vorher → nachher) | echt/Fehlalarm | Begründung |
@@ -1424,10 +1424,10 @@ künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES
 | Spannplatte, SpannplatteZ (Ausschnitt, Stufe 4), SW-Rückfall ×3 | `hilfslinie_durch_koerper` D3@k1_skizze (24) | 6 → 0 | Fehlalarm | untere Hilfslinie 1 mm auf der Absatzkante, Austritt an der Ecke; die obere quert den Körper auf beiden Seiten (1 zu 1) |
 | SW-Rückfall ×3 (Z1-Z14NEG-*) | `hilfslinie_durch_koerper` D1@k1_skizze (6) | 0 → 3 | echt (neu) | Hilfslinien laufen nach links durch die ganze Platte; rechts lägen sie nur auf den Absatzkanten. Vorher verdeckt: die Gegenseite zählte den Eckaustritt mit (2 zu 2) |
 | LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinien 90, 12, 21 | 4 je Blatt | echt | im PNG sichtbar, außerhalb des Körpers bzw. der Bohrung (21: 4,55 mm von der Mitte, Radius 3,75) |
-| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinie 70 | 2 je Blatt | echt laut Vorbefund, Nutzer entscheidet | Die Hilfslinie der 70 liegt an der Kreuzung auf der Unterkante; sichtbar gequert wird die Körperkante |
-| Spannplatte | `hinweislinie_kreuzt` „2 × Ø8 – 15 tief“ × Hilfslinie 120 | 1 | echt laut Vorbefund, Nutzer entscheidet | Kreuzung 1,3 mm neben der Ecke, Hilfslinie liegt dort auf der Unterkante |
-| SpannplatteZ (Ausschnitt, Stufe 4, SW-Rückfall ×3) | `hinweislinie_kreuzt` „Ra 1,6“ × Hilfslinie 12 | 5 | echt laut Vorbefund, Nutzer entscheidet | Hilfslinie liegt an der Kreuzung auf der Unterkante |
-| SW-Rückfall ×3 | `hinweislinie_kreuzt` „5 × M6 – 10 tief“ × Hilfslinie 120 | 3 | wie Spannplatte × 120, Nutzer entscheidet | Hilfslinie liegt an der Kreuzung auf der Oberkante (im Krampe-Blatt kreuzt die Hinweislinie nicht) |
+| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinie 70 | 2 je Blatt → 0 | Fehlalarm (Ruling Controller 06.12.) | Die Hilfslinie der 70 liegt an der Kreuzung auf der Unterkante; sichtbar gequert wird nur die Körperkante |
+| Spannplatte | `hinweislinie_kreuzt` „2 × Ø8 – 15 tief“ × Hilfslinie 120 | 1 → 0 | Fehlalarm (Ruling Controller 06.12.) | Kreuzung 1,3 mm neben der Ecke, Hilfslinie liegt dort auf der Unterkante |
+| SpannplatteZ (Ausschnitt, Stufe 4, SW-Rückfall ×3) | `hinweislinie_kreuzt` „Ra 1,6“ × Hilfslinie 12 | 5 → 0 | Fehlalarm (Ruling Controller 06.12.) | Hilfslinie liegt an der Kreuzung auf der Unterkante |
+| SW-Rückfall ×3 | `hinweislinie_kreuzt` „5 × M6 – 10 tief“ × Hilfslinie 120 | 3 → 0 | Fehlalarm (Ruling Controller 06.12.) | Hilfslinie liegt an der Kreuzung auf der Oberkante |
 | SW-Rückfall ×3 | `text_ueber_text` „20,00 mit C“ | 3 | echt | Maßzahl über dem Schnittbuchstaben |
 | SW-Rückfall ×3 | `ausserhalb` Maßzahl D1@g1_positionen (40) | 3 | echt | Zahlkasten bis y = 287,37, Zeichenfeld bis 287 |
 
@@ -1439,11 +1439,14 @@ künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES
   eines anderen Kreises zählen nicht.
 - `pruefen._ohne_deckung`: Stücke einer Hilfslinie auf einer Körperkante zählen bei `hilfslinie_durch_koerper` nicht
   mit, hier und auf der Gegenseite.
+- `pruefen._auf_kante` (Ruling Controller 06.12.): Eine Hinweislinie kreuzt eine Hilfslinie nicht, wenn der
+  Schnittpunkt auf dem Stück liegt, das kollinear auf einer sichtbaren Kante derselben Ansicht liegt. Dort quert sie
+  im Bild nur die Körperkante, und eine Hinweislinie in den Körper darf das. Kreuzungen mit dem Stück außerhalb des
+  Körpers und mit Maßlinien bleiben.
 
-**Offen für den Nutzer:** 13 der 32 verbleibenden Befunde (LochbildZ × 70, Spannplatte × 120, „Ra 1,6“ × 12, „5 × M6“ ×
-120) kreuzen eine Hilfslinie, die an der Kreuzung auf einer Körperkante liegt. Sichtbar ist dort nur die Kante, die die
-Hinweislinie auf dem Weg zur Bohrung bzw. Fläche ohnehin quert. Mit Z-LES-2 scharf fallen LochbildZ, Spannplatte,
-SpannplatteZ und der Kamerahalter durch.
+**Stand nach dem Neulesen:** 19 Z-LES-2-Befunde, alle echt: LochbildZ 4 je Blatt, Kamerahalter 2, SW-Rückfall
+(Negativtests) je 3. Mit Z-LES-2 scharf fallen LochbildZ und der Kamerahalter durch; Spannplatte, SpannplatteZ, Buchse,
+BuchseZ und Kamerasäule bestehen. Voraussetzung: Lauf B belegt die Rahmenbeschriftung (`OwnerType`).
 
 ## Offen für Z1.3/Z1.4
 

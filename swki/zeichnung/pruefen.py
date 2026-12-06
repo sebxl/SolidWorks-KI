@@ -1189,14 +1189,24 @@ def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten) -> 
 
 def _hinweis_kreuzt_hilfslinie(a: IstAngabe, hw: list[Strecke], m: IstMass, hl: list[Strecke], kanten) -> bool:
     """Kreuzt die Hinweislinie von a eine Hilfslinie von m? Schnittpunkte in der eigenen Bohrung (`_in_eigener_bohrung`)
-    zählen nicht; ein Durchgang durch einen Knick ohne Schnittpunkt zählt (wie `zuege_kreuzen`)."""
+    zählen nicht, ebenso Schnittpunkte auf einem Stück der Hilfslinie, das kollinear auf einer sichtbaren Kante liegt
+    (`_auf_kante`; Ruling Controller 06.12.: dort quert die Hinweislinie im Bild nur die Körperkante, und eine
+    Hinweislinie in den Körper darf das). Ein Durchgang durch einen Knick ohne Schnittpunkt zählt (wie
+    `zuege_kreuzen`)."""
     for linie in hl:
         if not zuege_kreuzen(hw, [linie]):
             continue
         punkte = [q for s in hw if (q := schnittpunkt(s, linie)) is not None]
-        if not punkte or not all(_in_eigener_bohrung(q, linie, a, m, kanten) for q in punkte):
+        if not punkte or not all(_in_eigener_bohrung(q, linie, a, m, kanten) or _auf_kante(q, linie, kanten)
+                                 for q in punkte):
             return True
     return False
+
+
+def _auf_kante(q, linie: Strecke, kanten) -> bool:
+    """Liegt der Punkt q der Hilfslinie in ihrer Deckung mit einer Kante, also auf keinem freien Stück
+    (`_ohne_deckung`)?"""
+    return not any(abstand(q, t) <= TOL_MM for t in _ohne_deckung(linie, kanten))
 
 
 def _ohne_deckung(s: Strecke, kanten) -> list[Strecke]:

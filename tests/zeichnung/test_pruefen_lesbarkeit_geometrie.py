@@ -579,23 +579,28 @@ LB_ANGABEN = (angabe("2 × Ø4 H7 <MOD-EP>", [((63.061, 130.915), (90.751, 157.2
 
 
 def test_hinweislinie_kreuzt_hilfslinie_knapp_neben_der_bohrung_bleibt_lochbild(scharf):
-    """Messlauf Task 11, LochbildZ (echt, Vorbefund Controller): beide Hinweislinien queren Hilfslinien der 90, 70, 12
-    und 21. Die Kreuzung mit der Hilfslinie der 21 liegt 4,55 mm von der Mitte der eigenen Bohrung (Radius 3,75), also
-    außerhalb des Kreises: sie bleibt. Die Kreuzungen mit der 70 liegen auf der Unterkante, auf der die Hilfslinie
-    läuft; auch sie bleiben (Urteil beim Nutzer, Bericht Task 11)."""
+    """Messlauf Task 11, LochbildZ: beide Hinweislinien queren Hilfslinien der 90, 12 und 21 außerhalb des Körpers
+    (echt, im PNG sichtbar). Die Kreuzung mit der Hilfslinie der 21 liegt 4,55 mm von der Mitte der eigenen Bohrung
+    (Radius 3,75), also außerhalb des Kreises: sie bleibt. Die Kreuzungen mit der 70 liegen auf der Unterkante, auf der
+    die Hilfslinie läuft: kein Befund (Ruling Controller 06.12.)."""
     befunde, _ = lesbarkeit_geometrie(ist(LB_MASSE, LB_ANGABEN, [ansicht(LB, LB_KANTEN)]), REGELN, None)
     assert _hinweis_mit(befunde) == ["D1@f1_skizze: Hilfslinie"] * 2 + ["D1@f2_positionen: Hilfslinie",
-                                                                       "D1@f3_positionen: Hilfslinie"] + \
-        ["D2@f1_skizze: Hilfslinie"] * 2
+                                                                       "D1@f3_positionen: Hilfslinie"]
     assert all(b["regel"] == "Z-LES-2" for b in befunde if b["merkmal"] == "hinweislinie_kreuzt")
 
 
-@pytest.mark.parametrize("fall", ["spannplatte_2xd8_120", "spannplatte_z_ra16_12", "spannplatte_z_sw_m6_120"])
-def test_hinweislinie_ueber_hilfslinie_auf_koerperkante_bleibt(scharf, fall):
-    """Messlauf Task 11 (echt laut Vorbefund, Urteil beim Nutzer): Spannplatte „2 × Ø8 – 15 tief“ × Hilfslinie der 120,
-    SpannplatteZ „Ra 1,6“ × Hilfslinie der 12, SpannplatteZ (SW-Rückfall) „5 × M6“ × Hilfslinie der 120. Die Hilfslinie
-    liegt an der Kreuzung auf einer Körperkante; die Prüfung meldet sie trotzdem."""
+@pytest.mark.parametrize("fall", ["spannplatte_2xd8_120", "spannplatte_z_ra16_12", "spannplatte_z_sw_m6_120",
+                                  "lochbild_z_70"])
+def test_hinweislinie_ueber_hilfslinie_auf_koerperkante_kein_befund(scharf, fall):
+    """Messlauf Task 11, Ruling Controller 06.12.: Spannplatte „2 × Ø8 – 15 tief“ × Hilfslinie der 120, SpannplatteZ
+    „Ra 1,6“ × Hilfslinie der 12, SpannplatteZ (SW-Rückfall) „5 × M6“ × Hilfslinie der 120, LochbildZ (beide Angaben)
+    × Hilfslinie der 70. Die Hilfslinie liegt an der Kreuzung kollinear auf einer sichtbaren Körperkante; im Bild quert
+    die Hinweislinie dort nur die Kante, und eine Hinweislinie in den Körper darf eine Körperkante queren."""
     v = "Zeichenansicht1"
+    if fall == "lochbild_z_70":
+        befunde, _ = lesbarkeit_geometrie(ist([LB_MASSE[1]], LB_ANGABEN, [ansicht(LB, LB_KANTEN)]), REGELN, None)
+        assert _hinweis_mit(befunde) == []
+        return
     if fall == "spannplatte_2xd8_120":
         m = _mit_punkten(mass("D2@f1_skizze", 120, [((34.53, 194), (34.53, 254))],
                               [((184.5, 194), (33.53, 194)), ((184.5, 254), (33.53, 254))],
@@ -627,8 +632,24 @@ def test_hinweislinie_ueber_hilfslinie_auf_koerperkante_bleibt(scharf, fall):
         kanten = (((75.06, 194.44), (175.06, 194.44)), ((175.06, 194.44), (175.06, 254.44)),
                   ((175.06, 254.44), (75.06, 254.44)), ((75.06, 254.44), (75.06, 194.44)))
     befunde, _ = lesbarkeit_geometrie(ist([m], [a], [ansicht(v, kanten)]), REGELN, None)
-    assert _hinweis_mit(befunde) == [f"{m.name}: Hilfslinie"]
-    assert [b["regel"] for b in befunde if b["merkmal"] == "hinweislinie_kreuzt"] == ["Z-LES-2"]
+    assert _hinweis_mit(befunde) == []
+
+
+def test_hinweislinie_ueber_hilfslinie_ausserhalb_des_koerpers_bleibt(scharf):
+    """Gegenprobe zum Ruling 06.12.: Die Hilfslinie der 120 läuft auf der Unterkante (y = 194) und über die Platte hinaus
+    nach links (bis x = 33,53). Kreuzt die Hinweislinie das Stück außerhalb des Körpers (x = 60, links von x = 85,5),
+    bleibt der Befund; die Kreuzung mit der Maßlinie bleibt ohnehin."""
+    v = "Zeichenansicht1"
+    m = _mit_punkten(mass("D2@f1_skizze", 120, [((34.53, 194), (34.53, 254))],
+                          [((184.5, 194), (33.53, 194)), ((184.5, 254), (33.53, 254))],
+                          zahl=(28.57, 215.595, 34.949, 232.405), pfeile=((34.53, 194), (34.53, 254)), ansicht=v),
+                     ((185.5, 194), (185.5, 254)))
+    kanten = (((85.5, 194), (185.5, 194)), ((185.5, 194), (185.5, 254)), ((185.5, 254), (85.5, 254)),
+              ((85.5, 254), (85.5, 194)))
+    a = angabe("Hinweis", [((60, 180), (60, 200))], rechteck=(55, 170, 65, 179), ansicht=v)
+    b = angabe("Hinweis 2", [((20, 220), (40, 220))], rechteck=(5, 218, 19, 222), ansicht=v)
+    befunde, _ = lesbarkeit_geometrie(ist([m], [a, b], [ansicht(v, kanten)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D2@f1_skizze: Hilfslinie", "D2@f1_skizze: Maßlinie"]
 
 
 def test_hilfslinie_auf_koerperkante_bis_zum_umriss_kamerahalter_38_5(scharf):
