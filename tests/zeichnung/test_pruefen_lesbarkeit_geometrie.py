@@ -492,3 +492,216 @@ def test_geometrie_ungelesen_nur_bericht():
     mit Grund (`_datenluecken`)."""
     assert "GEOMETRIE_UNGELESEN" in pruefen.NUR_BERICHT and "GEOMETRIE_UNGELESEN" not in pruefen.MELDUNG_REGEL
     assert "Teilprüfung entfällt" in pruefen.NUR_BERICHT["GEOMETRIE_UNGELESEN"]
+
+
+# --- Messlauf Z-LES-2 (Task 11, Lauf A 05.12.2026): Fehlalarme und echte Befunde, Zahlen aus den Prüfberichten ---------
+
+def kreis(mitte, r, n=24):
+    """Kreiskante als Polygon wie vom Rückleser (`rueckleser.kreis_strecken`): Ecken auf dem Kreis, Start links."""
+    import math
+    p = [(mitte[0] - r * math.cos(2 * math.pi * i / n), mitte[1] + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    return tuple((p[i], p[(i + 1) % n]) for i in range(n))
+
+
+def _mit_punkten(m, punkte):
+    return replace(m, punkte=punkte)
+
+
+def _hinweis_mit(befunde):
+    """Namen der Maße, die eine Hinweislinie kreuzt (Befundart `hinweislinie_kreuzt`), mit dem getroffenen Teil."""
+    return sorted(b["text"].split(" kreuzt ")[1].split(" (")[0] + ": " + b["text"].rsplit(": ", 1)[1]
+                  for b in befunde if b["merkmal"] == "hinweislinie_kreuzt")
+
+
+# Kamerahalter AP68-KH-R2 lauf-6, Zeichenansicht3 (Winkel von der Seite, Bohrungen mit Senkung)
+KH = "Zeichenansicht3"
+KH_KANTEN = ((((66.5, 229.125), (56.5, 229.125)), ((66.5, 229.125), (66.5, 169.125)), ((66.5, 169.125), (56.5, 169.125)),
+              ((56.5, 229.125), (56.5, 169.125)), ((105, 229.125), (105, 169.125)), ((66.5, 229.125), (105, 229.125)),
+              ((105, 169.125), (66.5, 169.125)), ((55, 229.125), (55, 169.125)), ((55, 229.125), (56.5, 229.125)),
+              ((55, 169.125), (56.5, 169.125)))
+             + kreis((88.65, 222.085), 3.75) + kreis((88.65, 222.085), 1.7)
+             + kreis((99.15, 177.945), 3.75) + kreis((78.15, 177.945), 3.75))
+KH_10_5 = _mit_punkten(mass("D3@f3_positionen", 10.5, [((127.78, 158.185), (99.15, 158.185)),
+                                                       ((99.15, 158.185), (88.65, 158.185))],
+                            [((99.15, 176.945), (99.15, 157.185)), ((88.65, 221.085), (88.65, 157.185))],
+                            zahl=(100.65, 157.766, 127.78, 164.145), pfeile=((99.15, 158.185), (88.65, 158.185)),
+                            ansicht=KH), ((99.15, 177.945), (88.65, 222.085)))
+KH_16_35 = _mit_punkten(mass("D4@f3_positionen", 16.35, [((72.926, 240.065), (88.65, 240.065)),
+                                                         ((88.65, 240.065), (105, 240.065))],
+                             [((88.65, 223.085), (88.65, 241.065)), ((105, 230.125), (105, 241.065))],
+                             zahl=(72.926, 239.646, 87.15, 246.025), pfeile=((88.65, 240.065), (105, 240.065)),
+                             ansicht=KH), ((88.65, 222.085), (105, 229.125)))
+KH_38_5 = _mit_punkten(mass("D1@f4_skizze", 38.5, [((105, 248.065), (66.5, 248.065))],
+                            [((105, 170.125), (105, 249.065)), ((66.5, 170.125), (66.5, 249.065))],
+                            zahl=(78.638, 247.646, 92.862, 254.025), pfeile=((105, 248.065), (66.5, 248.065)),
+                            ansicht=KH), ((105, 169.125), (66.5, 169.125)))
+KH_BOHRUNG = angabe("3 × Ø3,4 – durch", [((112.775, 251.565), (87.26, 218.602))],
+                    rechteck=(113.399, 239.119, 164.757, 254.549), ansicht=KH)
+
+
+def test_hinweislinie_in_der_eigenen_bohrung_kreuzt_nicht_kamerahalter(scharf):
+    """Messlauf Task 11, Kamerahalter: Die Hinweislinie von „3 × Ø3,4“ endet am Rand der Bohrung und schneidet dabei
+    im Kreis die Hilfslinie der 10,5, die an derselben Bohrung (Mitte = Messpunkt) beginnt (1,7 mm von der Mitte,
+    Radius 3,75). Das ist keine Kreuzung. Die Kreuzungen mit der Hilfslinie der 38,5 und der Maßlinie der 16,35 liegen
+    außerhalb und bleiben (im PNG sichtbar)."""
+    befunde, _ = lesbarkeit_geometrie(ist([KH_10_5, KH_16_35, KH_38_5], [KH_BOHRUNG], [ansicht(KH, KH_KANTEN)]),
+                                      REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@f4_skizze: Hilfslinie", "D4@f3_positionen: Maßlinie"]
+
+
+# LochbildZ Z1-LB, Zeichenansicht1 (Platte 90 × 70, Ansicht 1:1)
+LB = "Zeichenansicht1"
+LB_KANTEN = ((((80, 149.44), (170, 149.44)), ((170, 149.44), (170, 219.44)), ((170, 219.44), (80, 219.44)),
+              ((80, 219.44), (80, 149.44)))
+             + kreis((92, 159.44), 2.5) + kreis((145.5, 158.26), 3.75) + kreis((145.5, 158.26), 1.7)
+             + kreis((124.5, 158.26), 3.75))
+LB_MASSE = (
+    _mit_punkten(mass("D1@f1_skizze", 90, [((80, 122.5), (170, 122.5))],
+                      [((80, 148.44), (80, 121.5)), ((170, 148.44), (170, 121.5))],
+                      zahl=(117.888, 122.081, 132.112, 128.46), pfeile=((80, 122.5), (170, 122.5)), ansicht=LB),
+                 ((80, 149.44), (170, 149.44))),
+    _mit_punkten(mass("D2@f1_skizze", 70, [((53.06, 149.44), (53.06, 219.44))],
+                      [((169, 149.44), (52.06, 149.44)), ((169, 219.44), (52.06, 219.44))],
+                      zahl=(47.1, 177.328, 53.479, 191.552), pfeile=((53.06, 149.44), (53.06, 219.44)), ansicht=LB),
+                 ((170, 149.44), (170, 219.44))),
+    _mit_punkten(mass("D1@f2_positionen", 12, [((107.724, 138.5), (92, 138.5)), ((92, 138.5), (80, 138.5))],
+                      [((92, 158.44), (92, 137.5)), ((80, 148.44), (80, 137.5))],
+                      zahl=(93.5, 138.081, 107.724, 144.46), pfeile=((92, 138.5), (80, 138.5)), ansicht=LB),
+                 ((92, 159.44), (80, 149.44))),
+    _mit_punkten(mass("D1@f3_positionen", 21, [((145.5, 130.5), (124.5, 130.5)), ((124.5, 130.5), (95.87, 130.5))],
+                      [((145.5, 157.26), (145.5, 129.5)), ((124.5, 157.26), (124.5, 129.5))],
+                      zahl=(95.87, 130.081, 123.0, 136.46), pfeile=((145.5, 130.5), (124.5, 130.5)), ansicht=LB),
+                 ((145.5, 158.26), (124.5, 158.26))))
+LB_ANGABEN = (angabe("2 × Ø4 H7 <MOD-EP>", [((63.061, 130.915), (90.751, 157.275))],
+                     rechteck=(32.251, 127.545, 62.759, 143.086), ansicht=LB),
+              angabe("3 × Ø3,4 – durch", [((176.693, 131.739), (142.962, 155.499))],
+                     rechteck=(177.32, 119.294, 228.678, 134.724), ansicht=LB))
+
+
+def test_hinweislinie_kreuzt_hilfslinie_knapp_neben_der_bohrung_bleibt_lochbild(scharf):
+    """Messlauf Task 11, LochbildZ (echt, Vorbefund Controller): beide Hinweislinien queren Hilfslinien der 90, 70, 12
+    und 21. Die Kreuzung mit der Hilfslinie der 21 liegt 4,55 mm von der Mitte der eigenen Bohrung (Radius 3,75), also
+    außerhalb des Kreises: sie bleibt. Die Kreuzungen mit der 70 liegen auf der Unterkante, auf der die Hilfslinie
+    läuft; auch sie bleiben (Urteil beim Nutzer, Bericht Task 11)."""
+    befunde, _ = lesbarkeit_geometrie(ist(LB_MASSE, LB_ANGABEN, [ansicht(LB, LB_KANTEN)]), REGELN, None)
+    assert _hinweis_mit(befunde) == ["D1@f1_skizze: Hilfslinie"] * 2 + ["D1@f2_positionen: Hilfslinie",
+                                                                       "D1@f3_positionen: Hilfslinie"] + \
+        ["D2@f1_skizze: Hilfslinie"] * 2
+    assert all(b["regel"] == "Z-LES-2" for b in befunde if b["merkmal"] == "hinweislinie_kreuzt")
+
+
+@pytest.mark.parametrize("fall", ["spannplatte_2xd8_120", "spannplatte_z_ra16_12", "spannplatte_z_sw_m6_120"])
+def test_hinweislinie_ueber_hilfslinie_auf_koerperkante_bleibt(scharf, fall):
+    """Messlauf Task 11 (echt laut Vorbefund, Urteil beim Nutzer): Spannplatte „2 × Ø8 – 15 tief“ × Hilfslinie der 120,
+    SpannplatteZ „Ra 1,6“ × Hilfslinie der 12, SpannplatteZ (SW-Rückfall) „5 × M6“ × Hilfslinie der 120. Die Hilfslinie
+    liegt an der Kreuzung auf einer Körperkante; die Prüfung meldet sie trotzdem."""
+    v = "Zeichenansicht1"
+    if fall == "spannplatte_2xd8_120":
+        m = _mit_punkten(mass("D2@f1_skizze", 120, [((34.53, 194), (34.53, 254))],
+                              [((184.5, 194), (33.53, 194)), ((184.5, 254), (33.53, 254))],
+                              zahl=(28.57, 215.595, 34.949, 232.405), pfeile=((34.53, 194), (34.53, 254)), ansicht=v),
+                         ((185.5, 194), (185.5, 254)))
+        a = angabe("2 × Ø8 – 15 tief", [((189.984, 188.698), (174.764, 202.603))],
+                   rechteck=(190.677, 180.869, 223.709, 191.775), ansicht=v)
+        kanten = (((85.5, 194), (185.5, 194)), ((185.5, 194), (185.5, 254)), ((185.5, 254), (85.5, 254)),
+                  ((85.5, 254), (85.5, 194)))
+    elif fall == "spannplatte_z_ra16_12":
+        v = "Schnittansicht C-C"
+        m = _mit_punkten(mass("D1@t1", 12, [((98.5, 134.47), (98.5, 128.12)), ((98.5, 128.12), (98.5, 122.12)),
+                                            ((98.5, 122.12), (98.5, 106.396))],
+                              [((119.5, 122.12), (97.5, 122.12)), ((119.5, 128.12), (97.5, 128.12))],
+                              zahl=(92.54, 106.396, 98.919, 120.62), pfeile=((98.5, 122.12), (98.5, 128.12)),
+                              ansicht=v), ((120.5, 122.12), (120.5, 128.12)))
+        a = angabe("Ra 1,6", [((126.455, 107.064), (107.998, 128.12))], rechteck=(123.506, 107.064, 147.236, 118.024),
+                   art="rauheit", ansicht=v)
+        kanten = (((85.5, 122.12), (97.5, 122.12)), ((97.5, 122.12), (118.5, 122.12)), ((118.5, 122.12), (185.5, 122.12)),
+                  ((97.5, 122.12), (97.5, 128.12)), ((97.5, 128.12), (118.5, 128.12)), ((118.5, 128.12), (118.5, 122.12)),
+                  ((185.5, 122.12), (185.5, 132.12)), ((185.5, 132.12), (85.5, 132.12)), ((85.5, 132.12), (85.5, 122.12)))
+    else:
+        m = _mit_punkten(mass("D2@f1_skizze", 120, [((40.09, 194.44), (40.09, 254.44))],
+                              [((174.06, 194.44), (39.09, 194.44)), ((174.06, 254.44), (39.09, 254.44))],
+                              zahl=(34.13, 202.328, 40.509, 216.552), pfeile=((40.09, 194.44), (40.09, 254.44)),
+                              ansicht=v), ((175.06, 194.44), (175.06, 254.44)))
+        a = angabe("5 × M6 – 10 tief", [((179.226, 273.927), (155.873, 245.7))],
+                   rechteck=(179.808, 261.474, 219.558, 276.904), ansicht=v)
+        kanten = (((75.06, 194.44), (175.06, 194.44)), ((175.06, 194.44), (175.06, 254.44)),
+                  ((175.06, 254.44), (75.06, 254.44)), ((75.06, 254.44), (75.06, 194.44)))
+    befunde, _ = lesbarkeit_geometrie(ist([m], [a], [ansicht(v, kanten)]), REGELN, None)
+    assert _hinweis_mit(befunde) == [f"{m.name}: Hilfslinie"]
+    assert [b["regel"] for b in befunde if b["merkmal"] == "hinweislinie_kreuzt"] == ["Z-LES-2"]
+
+
+def test_hilfslinie_auf_koerperkante_bis_zum_umriss_kamerahalter_38_5(scharf):
+    """Messlauf Task 11, Kamerahalter: Die Hilfslinien der 38,5 beginnen an der Unterkante und laufen auf den Körperkanten
+    x = 105 (Umriss) und x = 66,5 (Kante des Winkels) bis zur Oberkante; erst dort verlassen sie den Körper. Der Austritt
+    an der Ecke (66,5/229,1), an der die Oberkante nach beiden Seiten weiterläuft, ist kein Queren: im PNG liegt die
+    Hilfslinie auf der Kante. Vorher: 1 Körperkante, Gegenseite 0."""
+    befunde, _ = lesbarkeit_geometrie(ist([KH_38_5], ansichten=[ansicht(KH, KH_KANTEN)]), REGELN, None)
+    assert [b for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"] == []
+
+
+def test_hilfslinie_auf_absatzkante_bis_zum_umriss_spannplatte_24(scharf):
+    """Messlauf Task 11, Spannplatte und SpannplatteZ D3@k1_skizze (24, Zeichenansicht3): Die untere Hilfslinie läuft
+    2 mm auf der Kante des Absatzes (y = 212) bis zum Umriss x = 257,38 und tritt an der Ecke aus, an der der Umriss
+    nach oben und unten weiterläuft – kein Queren. Die obere quert den Körper ganz (Messpunkt an der linken Kante); das
+    täte sie auch auf der Gegenseite (1 zu 1): unvermeidbar, kein Befund. Vorher: 2 Körperkanten, Gegenseite 1."""
+    v = "Zeichenansicht3"
+    kanten = (((247.38, 254), (247.38, 194)), ((247.38, 194), (257.38, 194)), ((257.38, 254), (247.38, 254)),
+              ((257.38, 254), (257.38, 212)), ((255.38, 212), (257.38, 212)), ((257.38, 212), (257.38, 200.5)),
+              ((255.38, 212), (255.38, 200.5)), ((255.38, 200.5), (257.38, 200.5)), ((257.38, 200.5), (257.38, 194)))
+    m = _mit_punkten(mass("D3@k1_skizze", 24, [((276.35, 212), (276.35, 224))],
+                          [((256.38, 212), (277.35, 212)), ((248.38, 224), (277.35, 224))],
+                          zahl=(276.0, 214.0, 282.0, 222.0), pfeile=((276.35, 212), (276.35, 224)), ansicht=v),
+                     ((255.38, 212), (247.38, 224)))
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(v, kanten)]), REGELN, None)
+    assert [b for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"] == []
+
+
+def test_hilfslinie_nach_der_kante_durch_den_koerper_bleibt(scharf):
+    """Gegenprobe zu den beiden Fehlalarmen: läuft die Hilfslinie erst auf einer Kante (x = 120, Absatz bis y = 130) und
+    danach frei durch den Körper bis zur Oberkante, zählt der Austritt an der Oberkante; auf der Gegenseite kreuzte sie
+    nichts – Befund."""
+    kanten = KOERPER + (((100, 130), (160, 130)), ((120, 100), (120, 130)))
+    m = mass("30,00", 30.0, [((120, 150), (150, 150))], [((120, 101), (120, 152)), ((150, 101), (150, 152))])
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(kanten=kanten)]), REGELN, None)
+    assert _arten(befunde) == ["hilfslinie_durch_koerper"] and "auf der Gegenseite 0" in befunde[0]["text"]
+
+
+def test_echte_befunde_im_sw_rueckfall_bleiben(scharf, monkeypatch, tmp_path):
+    """Messlauf Task 11, SpannplatteZ im SW-Rückfall (Z1-Z14NEG-*): die Maßzahl der 40 (D1@g1_positionen) ragt oben ins
+    Rahmenband (y bis 287,37, Zeichenfeld bis 287), und die Maßzahl 20,00 steht über dem Schnittbuchstaben C
+    (`text_ueber_text` aus dem PDF). Beide bleiben Z-LES-2."""
+    from swki.zeichnung.lesbarkeit import Befund
+
+    monkeypatch.setattr(pruefen, "pruefe_pdf", lambda pdf, ausschluss=None, **kw:
+                        [Befund("text_ueber_text", "20,00", (58.0, 229.0, 66.0, 232.0), "C")])
+    pdf = tmp_path / "z.pdf"
+    pdf.write_bytes(b"%PDF")
+    m40 = mass("D1@g1_positionen", 40, [((110.784, 281.41), (95.06, 281.41)), ((95.06, 281.41), (75.06, 281.41))],
+               [((95.06, 245.44), (95.06, 282.41)), ((75.06, 255.44), (75.06, 282.41))],
+               zahl=(96.56, 280.991, 110.784, 287.37), pfeile=((95.06, 281.41), (75.06, 281.41)))
+    p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, ist=ist([m40]))
+    assert sorted((x["regel"], x["merkmal"]) for x in p["maengel"]) == [("Z-LES-2", "ausserhalb"),
+                                                                       ("Z-LES-2", "text_ueber_text")]
+
+
+def test_hilfslinie_durch_koerper_gegenseite_auf_absatzkante_sw_rueckfall_6(scharf):
+    """Messlauf Task 11, SpannplatteZ im SW-Rückfall (Z1-Z14NEG-*), D1@k1_skizze (6, Zeichenansicht3): Die Hilfslinien
+    laufen vom Absatz (x = 244,94) nach links durch die ganze Platte und kreuzen den Umriss x = 236,94. Rechts lägen sie
+    2 mm auf den Absatzkanten und träten am Umriss x = 246,94 aus (kein Queren, `_ohne_deckung`). Vorher zählte die
+    Gegenseite diesen Austritt mit (2 zu 2, kein Befund); jetzt 2 zu 0 – ein echter Befund (im PNG sichtbar)."""
+    v = "Zeichenansicht3"
+    kanten = (((246.94, 194.44), (236.94, 194.44)), ((236.94, 254.44), (236.94, 194.44)),
+              ((246.94, 254.44), (236.94, 254.44)), ((246.94, 254.44), (246.94, 212.44)),
+              ((244.94, 212.44), (246.94, 212.44)), ((244.94, 209.44), (244.94, 212.44)),
+              ((246.94, 209.44), (244.94, 209.44)), ((246.94, 209.44), (246.94, 194.44)),
+              ((246.94, 212.44), (246.94, 200.94)))
+    m = _mit_punkten(mass("D1@k1_skizze", 6, [((224.47, 218.79), (224.47, 212.44)), ((224.47, 212.44), (224.47, 209.44)),
+                                              ((224.47, 209.44), (224.47, 196.302))],
+                          [((243.94, 209.44), (223.47, 209.44)), ((243.94, 212.44), (223.47, 212.44))],
+                          zahl=(218.51, 196.303, 224.889, 207.94), pfeile=((224.47, 209.44), (224.47, 212.44)),
+                          ansicht=v), ((244.94, 209.44), (244.94, 212.44)))
+    befunde, _ = lesbarkeit_geometrie(ist([m], ansichten=[ansicht(v, kanten)]), REGELN, None)
+    koerper = [b["text"] for b in befunde if b["merkmal"] == "hilfslinie_durch_koerper"]
+    assert koerper == ["hilfslinie_durch_koerper: Hilfslinien von D1@k1_skizze (6, Zeichenansicht3) kreuzen 2 "
+                       "Körperkanten, auf der Gegenseite 0"]

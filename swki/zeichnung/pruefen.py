@@ -1157,6 +1157,77 @@ def _im_gemeinsamen_mittelpunkt(m: IstMass, n: IstMass) -> bool:
                                 and any(math.dist(q, c) <= TOL_MM for c in _mittelpunkte(n)) for q in punkte)
 
 
+def _kreis_um(p, r: float, kanten) -> bool:
+    """Steht unter den Kanten ein ganzer Kreis um p mit Radius r (Polygon des Rücklesers, `kreis_strecken`: Ecken auf
+    dem Kreis)? Die Ecken auf dem Kreis müssen ihn rundum belegen (keine Lücke über 90°): Einzelne Sehnen eines anderen
+    Kreises, deren Enden zufällig gleich weit von p liegen, sind kein Kreis um p."""
+    if r <= TOL_MM:
+        return False
+    winkel = sorted({round(math.atan2(q[1] - p[1], q[0] - p[0]), 6) for k in kanten
+                     if math.dist(k[0], k[1]) > TOL_MM and all(abs(math.dist(q, p) - r) <= TOL_MM for q in k)
+                     for q in k})
+    if len(winkel) < 4:
+        return False
+    luecken = [b - a for a, b in zip(winkel, winkel[1:])] + [winkel[0] + 2 * math.pi - winkel[-1]]
+    return max(luecken) < math.pi / 2
+
+
+def _in_eigener_bohrung(q, linie: Strecke, a: IstAngabe, m: IstMass, kanten) -> bool:
+    """Liegt der Schnittpunkt q einer Hinweislinie von a mit der Hilfslinie `linie` von m im Kreis der Bohrung, an der
+    beide ansetzen (Messlauf Task 11, Kamerahalter)? Die Hilfslinie beginnt am Messpunkt (Mitte), ein Ende der
+    Hinweislinie liegt auf einem Kreis der Ansicht um diesen Messpunkt, und q liegt nicht weiter von der Mitte als dieses
+    Ende. Dann berühren sich beide nur in der eigenen Bohrung."""
+    enden = [p for zug in a.hinweislinien or () if zug for p in (zug[0], zug[-1])]
+    for mitte in m.punkte or ():
+        if min(math.dist(linie[0], mitte), math.dist(linie[1], mitte)) > HILFSLINIE_LUECKE_MM + TOL_MM:
+            continue
+        if any(math.dist(q, mitte) <= (r := math.dist(e, mitte)) + TOL_MM and _kreis_um(mitte, r, kanten)
+               for e in enden):
+            return True
+    return False
+
+
+def _hinweis_kreuzt_hilfslinie(a: IstAngabe, hw: list[Strecke], m: IstMass, hl: list[Strecke], kanten) -> bool:
+    """Kreuzt die Hinweislinie von a eine Hilfslinie von m? Schnittpunkte in der eigenen Bohrung (`_in_eigener_bohrung`)
+    zählen nicht; ein Durchgang durch einen Knick ohne Schnittpunkt zählt (wie `zuege_kreuzen`)."""
+    for linie in hl:
+        if not zuege_kreuzen(hw, [linie]):
+            continue
+        punkte = [q for s in hw if (q := schnittpunkt(s, linie)) is not None]
+        if not punkte or not all(_in_eigener_bohrung(q, linie, a, m, kanten) for q in punkte):
+            return True
+    return False
+
+
+def _ohne_deckung(s: Strecke, kanten) -> list[Strecke]:
+    """Die Stücke von s, die nicht auf einer Kante liegen (kollinear, `deckungsgleich`; Messlauf Task 11): Eine
+    Hilfslinie, die auf einer Körperkante läuft und dort, wo die Kante endet, den Körper verlässt, quert ihn nicht – im
+    Bild liegt sie auf der Kante. Die Stücke beginnen bzw. enden am Ende der Deckung; eine Ecke dort ist ein Stoß
+    (`kreuzungen_mit`)."""
+    laenge = math.dist(*s)
+    if laenge < 1e-9:
+        return []
+    d = ((s[1][0] - s[0][0]) / laenge, (s[1][1] - s[0][1]) / laenge)
+    bereiche = []
+    for k in kanten:
+        if deckungsgleich(s, k) > 0:
+            t = sorted((p[0] - s[0][0]) * d[0] + (p[1] - s[0][1]) * d[1] for p in k)
+            bereiche.append((max(0.0, t[0]), min(laenge, t[1])))
+    stuecke, frei = [], 0.0
+    for t0, t1 in sorted(bereiche):
+        if t0 > frei + TOL_MM:
+            stuecke.append((frei, t0))
+        frei = max(frei, t1)
+    if laenge > frei + TOL_MM:
+        stuecke.append((frei, laenge))
+    return [((s[0][0] + u * d[0], s[0][1] + u * d[1]), (s[0][0] + w * d[0], s[0][1] + w * d[1])) for u, w in stuecke]
+
+
+def _koerperkreuzungen(linie: Strecke, kanten) -> int:
+    """Kreuzungen der Hilfslinie mit den Kanten ohne die Stücke auf einer Kante (`_ohne_deckung`)."""
+    return sum(kreuzungen_mit(t, kanten) for t in _ohne_deckung(linie, kanten))
+
+
 def _durch_pfeil(a: IstAngabe, m: IstMass) -> bool:
     """Läuft eine Hinweislinie von a durch eine Pfeilspitze von m (nicht an ihren eigenen Enden)?"""
     strecken = _hinweis_strecken(a)
@@ -1191,14 +1262,18 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
             if k > i and hl[i] and hl[k] and zuege_kreuzen(hl[i], hl[k]):
                 befund("hilfslinie_kreuzt", f"Hilfslinie von {_bez_mass(m)} kreuzt Hilfslinie von {_bez_mass(n)}")
 
-    # Hinweislinie kreuzt Maß-, Hilfs- oder andere Hinweislinie, läuft durch eine Pfeilspitze (Z-LES-2)
+    # Hinweislinie kreuzt Maß-, Hilfs- oder andere Hinweislinie, läuft durch eine Pfeilspitze (Z-LES-2); in der eigenen
+    # Bohrung berührt sie die Hilfslinie nur (`_in_eigener_bohrung`)
+    ansichten = {v.name: v for v in ist.ansichten}
     for j, a in enumerate(angaben):
         if not hw[j]:
             continue
         for i, m in enumerate(masse):
+            kanten = (ansichten[m.ansicht].kanten or ()) if m.ansicht in ansichten else ()
             teile = [t for t, ja in (("Pfeilspitze", _durch_pfeil(a, m)),
                                      ("Maßlinie", bool(ml[i]) and zuege_kreuzen(hw[j], ml[i])),
-                                     ("Hilfslinie", bool(hl[i]) and zuege_kreuzen(hw[j], hl[i]))) if ja]
+                                     ("Hilfslinie", bool(hl[i]) and _hinweis_kreuzt_hilfslinie(a, hw[j], m, hl[i],
+                                                                                                kanten))) if ja]
             if teile:
                 befund("hinweislinie_kreuzt", f"Hinweislinie von {_bez_angabe(a)} kreuzt {_bez_mass(m)}: "
                                               f"{', '.join(teile)}")
@@ -1221,16 +1296,16 @@ def _geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[str, Rechtec
             elif strecken and zuege_kreuzen(strecken, schnitt):
                 befund("kreuzt_schnittlinie", f"{bez} quert die Schnittlinie {_bez_ansicht(v)}")
 
-    # Hilfslinie durch den Körper, obwohl die Gegenseite weniger Kanten kreuzte (Z-LES-2)
-    ansichten = {v.name: v for v in ist.ansichten}
+    # Hilfslinie durch den Körper, obwohl die Gegenseite weniger Kanten kreuzte (Z-LES-2); Stücke auf einer Kante
+    # zählen nicht (`_ohne_deckung`)
     for i, m in enumerate(masse):
         v = ansichten.get(m.ansicht)
         if not hl[i] or v is None or not v.kanten:
             continue
         box = (min(p[0] for k in v.kanten for p in k), min(p[1] for k in v.kanten for p in k),
                max(p[0] for k in v.kanten for p in k), max(p[1] for k in v.kanten for p in k))
-        hier = sum(kreuzungen_mit(s, v.kanten) for s in hl[i])
-        gegen = sum(kreuzungen_mit(_gegenseite(s, box), v.kanten) for s in hl[i])
+        hier = sum(_koerperkreuzungen(s, v.kanten) for s in hl[i])
+        gegen = sum(_koerperkreuzungen(_gegenseite(s, box), v.kanten) for s in hl[i])
         if hier > gegen:
             befund("hilfslinie_durch_koerper", f"Hilfslinien von {_bez_mass(m)} kreuzen {hier} Körperkanten, auf der "
                                                f"Gegenseite {gegen}")
@@ -1313,7 +1388,9 @@ def lesbarkeit_geometrie(ist: Ist, regeln: list[Regel], pdf_texte: list[tuple[st
     (Sperrfläche für `ausserhalb` wie in `zeichnen`); `pdf_text_ueber_text`: Rechtecke der PDF-Befunde
     `text_ueber_text` – dasselbe Paar Beschriftung/Text meldet die Geometrie nicht noch einmal. Je Paar
     Beschriftung/Objekt höchstens ein Befund (die getroffenen Teile im Text). Ø-/R-Maße, deren Maßlinien sich nur im
-    gemeinsamen Kreismittelpunkt kreuzen (konzentrische Kreise), kreuzen nicht."""
+    gemeinsamen Kreismittelpunkt kreuzen (konzentrische Kreise), kreuzen nicht. Messlauf Task 11: Eine Hinweislinie
+    berührt die Hilfslinie, die an derselben Bohrung beginnt, im Kreis nur (`_in_eigener_bohrung`); Stücke einer
+    Hilfslinie auf einer Körperkante queren den Körper nicht (`_ohne_deckung`)."""
     befunde, gruende = _geometrie(ist, regeln, pdf_texte, satz, band, pdf_text_ueber_text)
     return befunde, list(gruende.values())
 

@@ -1405,6 +1405,46 @@ durch den eigenen Text 1,9; `_stummel_fremd` wieder nur auf der Seite der Reihe)
 **Nebenbefund:** `sammle` lief vor `_png`, die PNG fehlte in jedem Sammelordner. Behoben in e9e4d74; die PNGs aus Lauf A
 sind aus den PDFs nachgerendert (110 dpi).
 
+## Messlauf Z-LES-2 (Task 11, 05.12.2026)
+
+Offline aus Lauf A (13 Prüfberichte mit `ist`, davon 2 Kamerateile): Lesbarkeit je Blatt mit dem aktuellen Code neu
+bewertet (`pruefe_lesbarkeit` wie in `bewerte`, Meldungen über `soll_luecken`, Z-LES-2 zum Zählen scharf). Jeder
+künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES_2_SCHARF` bleibt False (Task 12).
+
+**Zählung Z-LES-2** (Summe über 13 Blätter): vorher 401, nach den Fixes offline 396, nach erneutem Lesen der Zeichnungen
+32 (simuliert: Zonenbeschriftung aus dem Ist entfernt, weil die Prüfberichte keinen `OwnerType` tragen). Z-LES-1
+(`hilfslinie_kreuzt`, `kreuzt_schnittlinie`) ist auf allen Blättern unverändert.
+
+| Blatt | Befundart | Anzahl (vorher → nachher) | echt/Fehlalarm | Begründung |
+|---|---|---|---|---|
+| alle 13 (krampe und sw) | `ausserhalb` Angabe „A“…„F“, „1“…„8“ (Blatt1) | 28 je Blatt, 364 → 0 nach Neulesen | Fehlalarm | Zonenbeschriftung des Blattrahmens ist Blattformat. Der Rückleser lässt Notizen der Vorlage (`IAnnotation.OwnerType` = 2) im Rahmenband aus; Schriftfeld-Notizen und „Innenkanten R ≤ 1“ bleiben. Live ungeprüft (Lauf B) |
+| Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie D3@f3_positionen (10,5) | 1 → 0 | Fehlalarm | Schnittpunkt im Kreis der eigenen Bohrung (1,69 mm von der Mitte, Radius 3,75), an der auch die Hilfslinie beginnt |
+| Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie 38,5, × Maßlinie 16,35 | 2 → 2 | echt | im PNG sichtbar |
+| Kamerahalter | `hilfslinie_durch_koerper` D1@f4_skizze (38,5) | 1 → 0 | Fehlalarm | Hilfslinien liegen 59 mm auf den Körperkanten x = 105 und x = 66,5 und treten an der Oberkante aus |
+| Spannplatte, SpannplatteZ (Ausschnitt, Stufe 4), SW-Rückfall ×3 | `hilfslinie_durch_koerper` D3@k1_skizze (24) | 6 → 0 | Fehlalarm | untere Hilfslinie 1 mm auf der Absatzkante, Austritt an der Ecke; die obere quert den Körper auf beiden Seiten (1 zu 1) |
+| SW-Rückfall ×3 (Z1-Z14NEG-*) | `hilfslinie_durch_koerper` D1@k1_skizze (6) | 0 → 3 | echt (neu) | Hilfslinien laufen nach links durch die ganze Platte; rechts lägen sie nur auf den Absatzkanten. Vorher verdeckt: die Gegenseite zählte den Eckaustritt mit (2 zu 2) |
+| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinien 90, 12, 21 | 4 je Blatt | echt | im PNG sichtbar, außerhalb des Körpers bzw. der Bohrung (21: 4,55 mm von der Mitte, Radius 3,75) |
+| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinie 70 | 2 je Blatt | echt laut Vorbefund, Nutzer entscheidet | Die Hilfslinie der 70 liegt an der Kreuzung auf der Unterkante; sichtbar gequert wird die Körperkante |
+| Spannplatte | `hinweislinie_kreuzt` „2 × Ø8 – 15 tief“ × Hilfslinie 120 | 1 | echt laut Vorbefund, Nutzer entscheidet | Kreuzung 1,3 mm neben der Ecke, Hilfslinie liegt dort auf der Unterkante |
+| SpannplatteZ (Ausschnitt, Stufe 4, SW-Rückfall ×3) | `hinweislinie_kreuzt` „Ra 1,6“ × Hilfslinie 12 | 5 | echt laut Vorbefund, Nutzer entscheidet | Hilfslinie liegt an der Kreuzung auf der Unterkante |
+| SW-Rückfall ×3 | `hinweislinie_kreuzt` „5 × M6 – 10 tief“ × Hilfslinie 120 | 3 | wie Spannplatte × 120, Nutzer entscheidet | Hilfslinie liegt an der Kreuzung auf der Oberkante (im Krampe-Blatt kreuzt die Hinweislinie nicht) |
+| SW-Rückfall ×3 | `text_ueber_text` „20,00 mit C“ | 3 | echt | Maßzahl über dem Schnittbuchstaben |
+| SW-Rückfall ×3 | `ausserhalb` Maßzahl D1@g1_positionen (40) | 3 | echt | Zahlkasten bis y = 287,37, Zeichenfeld bis 287 |
+
+**Fixes** (Tests in `test_pruefen_lesbarkeit_geometrie.py`, `test_rueckleser_geometrie.py`):
+- `rueckleser.rahmenbeschriftung`: Notiz der Vorlage, Lage im Rahmenband (Blatt ohne `blatt.zeichenfeld`) → keine
+  Angabe. Ist `OwnerType` nicht lesbar, bleibt die Notiz.
+- `pruefen._in_eigener_bohrung`: Eine Hinweislinie kreuzt die Hilfslinie nicht, wenn der Schnittpunkt im Kreis der
+  Bohrung liegt, an der beide ansetzen. Der Kreis muss in den Kanten der Ansicht rundum belegt sein; einzelne Sehnen
+  eines anderen Kreises zählen nicht.
+- `pruefen._ohne_deckung`: Stücke einer Hilfslinie auf einer Körperkante zählen bei `hilfslinie_durch_koerper` nicht
+  mit, hier und auf der Gegenseite.
+
+**Offen für den Nutzer:** 13 der 32 verbleibenden Befunde (LochbildZ × 70, Spannplatte × 120, „Ra 1,6“ × 12, „5 × M6“ ×
+120) kreuzen eine Hilfslinie, die an der Kreuzung auf einer Körperkante liegt. Sichtbar ist dort nur die Kante, die die
+Hinweislinie auf dem Weg zur Bohrung bzw. Fläche ohnehin quert. Mit Z-LES-2 scharf fallen LochbildZ, Spannplatte,
+SpannplatteZ und der Kamerahalter durch.
+
 ## Offen für Z1.3/Z1.4
 
 - **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec

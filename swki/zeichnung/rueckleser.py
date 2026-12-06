@@ -38,6 +38,9 @@ Kreislage (Kreise in Kantenansicht als Strecke): IEdge.GetCurve (0) → ICurve.C
 Radius]) → IMathUtility.CreateVector (1, 2001) → IMathVector.MultiplyTransform (1, 2001; IView.ModelToViewTransform
 (0, 2001)) → IMathVector.ArrayData (0, 2001).
 Breite der Texte gibt es nicht (`GetTextBoxAtIndex` nicht im Index): Rechtecke aus dem PDF (`lesbarkeit.texte`).
+Blattformat (Messlauf Z-LES-2, Task 11): IAnnotation.OwnerType (0, 2005; swAnnotationOwner_e.
+swAnnotationOwner_DrawingTemplate = 2) – Notizen der Vorlage im Rahmenband (Zonenbeschriftung) sind keine Angaben;
+live ungeprüft (Lauf B).
 """
 
 import math
@@ -53,7 +56,7 @@ from swki.konfig import lade_rechner
 from swki.verbindung import byref_long, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
 from swki.zeichnung.bemassen import _anzeige, _ruf, kurzname
-from swki.zeichnung.blatt import FORMATE
+from swki.zeichnung.blatt import FORMATE, zeichenfeld
 from swki.zeichnung.geometrie_pruefen import TOL_MM, abstand
 from swki.zeichnung.ist import Ist, IstAngabe, IstAnsicht, IstMass, IstToleranz
 from swki.zeichnung.lesbarkeit import texte
@@ -768,12 +771,42 @@ def _lage(ann) -> tuple[float, float] | None:
     return (round(p[0] * 1000, 3), round(p[1] * 1000, 3)) if len(p) >= 2 else None
 
 
-def _notiz(n, name: str) -> IstAngabe | None:
+VORLAGE = 2   # swAnnotationOwner_e.swAnnotationOwner_DrawingTemplate (Blattformat)
+
+
+def rahmenbeschriftung(besitzer: int | None, lage: tuple[float, float] | None, format_: str) -> bool:
+    """Ist die Notiz Beschriftung des Blattrahmens (Zonen A–F, 1–8 im Rand; Messlauf Z-LES-2, Task 11)? Sie gehört zum
+    Blattformat (`IAnnotation.OwnerType` = `VORLAGE`) und steht im Rahmenband, dem Blatt ohne Zeichenfeld
+    (`blatt.zeichenfeld`). Notizen der Vorlage im Zeichenfeld (Schriftfeld) und Notizen des Blatts im Rand bleiben
+    Angaben, ebenso alles mit unlesbarem Besitzer oder unlesbarer Lage und bei unbekanntem Format."""
+    if besitzer != VORLAGE or lage is None or format_ not in FORMATE:
+        return False
+    b, h = FORMATE[format_]
+    x0, y0, x1, y1 = zeichenfeld(format_)
+    x, y = lage
+    return 0 <= x <= b and 0 <= y <= h and not (x0 <= x <= x1 and y0 <= y <= y1)
+
+
+def _besitzer(ann) -> int | None:
+    """`IAnnotation.OwnerType` (swAnnotationOwner_e); None, wenn nicht lesbar – die Notiz bleibt dann eine Angabe."""
+    try:
+        return int(_ruf(ann, "OwnerType"))
+    except Exception:  # noqa: BLE001 – COM
+        return None
+
+
+def _notiz(n, name: str, format_: str | None = None) -> IstAngabe | None:
+    """Notiz als Angabe `hinweis`; leer oder (mit `format_`, nur auf dem Blatt) Beschriftung des Blattrahmens
+    (`rahmenbeschriftung`): None. Die Rahmenbeschriftung ist Blattformat wie Rand und Schriftfeld, keine Angabe der
+    Zeichnung – live ungeprüft (Lauf B)."""
     text = str(_ruf(n, "GetText") or "")
     if not text.strip():
         return None
     ann = _ruf(n, "GetAnnotation")
-    return IstAngabe("hinweis", name, text, None, None, (), None, None, _features(ann), _lage(ann))
+    lage = _lage(ann)
+    if format_ is not None and rahmenbeschriftung(_besitzer(ann), lage, format_):
+        return None
+    return IstAngabe("hinweis", name, text, None, None, (), None, None, _features(ann), lage)
 
 
 def _rahmen(g, name: str) -> IstAngabe:
@@ -834,8 +867,10 @@ _KETTEN = (("Toleranzrahmen", "GetFirstGTOL", "GetNextGTOL", _rahmen),
 _ANFORDERUNG = ("rauheit", "form_lage", "bezug")   # Anforderungen hängen an einer Kante (Merkmal über ihre Flächen)
 
 
-def _angaben(view, name: str, meldungen: list[str], blatt: bool = False, pdf_texte=None) -> list[IstAngabe]:
-    """Notizen, Toleranzrahmen, Bezugsdreiecke, Rauheitssymbole der Ansicht (auch des Blatts: Sammelangaben).
+def _angaben(view, name: str, meldungen: list[str], blatt: bool = False, pdf_texte=None,
+             format_: str | None = None) -> list[IstAngabe]:
+    """Notizen, Toleranzrahmen, Bezugsdreiecke, Rauheitssymbole der Ansicht (auch des Blatts: Sammelangaben). Auf dem
+    Blatt (`blatt`) mit bekanntem `format_` bleibt die Beschriftung des Blattrahmens weg (`rahmenbeschriftung`).
     Nie still (Review 4b): eine Anforderung ohne angehängte Kante – Ausnahme beim Lesen, Fläche, Ecke oder Silhouette
     statt Kante – meldet RUECKLESEN_UNVOLLSTAENDIG (ohne Kante kein Merkmal, I2); ein Hinweis ohne Anhängung
     (Sammelangabe) bleibt still, ebenso ein Rauheitssymbol ohne Anhängung auf dem Blatt (`blatt`; Rauheitsfeld, Nutzer
@@ -868,8 +903,9 @@ def _angaben(view, name: str, meldungen: list[str], blatt: bool = False, pdf_tex
     except Exception as e:  # noqa: BLE001 – COM
         _melde(meldungen, f"RUECKLESEN_UNVOLLSTAENDIG: {name} – Notizen nicht lesbar ({type(e).__name__})")
         notizen = []
+    rahmen_format = format_ if blatt else None
     for n in notizen:
-        eins(_notiz, n, "Notiz")
+        eins(lambda x, nm: _notiz(x, nm, rahmen_format), n, "Notiz")
     for wort, erstes, naechstes, lies in _KETTEN:
         try:
             x = _ruf(view, erstes)
@@ -1040,7 +1076,7 @@ def _lies(app, drw, rollen: dict[str, str], pdf_texte=None, texte_grund: str | N
     v = _ruf(drw, "GetFirstView")
     while v is not None:
         name, typ = str(_ruf(v, "GetName2")), int(_ruf(v, "Type"))
-        angaben += _angaben(v, name, meldungen, blatt=typ == BLATT, pdf_texte=pdf_texte)
+        angaben += _angaben(v, name, meldungen, blatt=typ == BLATT, pdf_texte=pdf_texte, format_=format_)
         if typ != BLATT:
             zaehler, nenner = list(_ruf(v, "ScaleRatio"))[:2]
             art = {SCHNITT: "schnitt", EINZELHEIT: "einzelheit"}.get(typ, "ansicht")

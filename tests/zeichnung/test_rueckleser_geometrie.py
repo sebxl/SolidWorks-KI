@@ -686,3 +686,80 @@ def test_lies_ohne_pdf_meldet_einmal_am_blatt(monkeypatch):
     ist = rl.lies_zeichnung(Path("C:/arbeit/z.SLDDRW"), {}, app=_App())
     assert gesehen == [(None, "kein PDF")]
     assert ist.meldungen == ("GEOMETRIE_UNGELESEN: Blatt – Texte: kein PDF",)
+
+
+# --- Messlauf Z-LES-2 (Task 11): Zonenbeschriftung des Blattrahmens ist Blattformat, keine Angabe ----------------------
+
+class _AnnBesitzer:
+    """Annotation einer Notiz mit `IAnnotation.OwnerType` (None: Eigenschaft fehlt, wie bei älteren Fakes) und Lage."""
+
+    def __init__(self, besitzer, lage_mm):
+        if besitzer is not None:
+            self.OwnerType = besitzer
+        self._lage = lage_mm
+
+    def GetPosition(self):
+        return (self._lage[0] / 1000, self._lage[1] / 1000, 0.0)
+
+    def GetLeaderCount(self):
+        return 0
+
+
+class _NotizB:
+    def __init__(self, text, besitzer, lage_mm):
+        self._text, self._ann = text, _AnnBesitzer(besitzer, lage_mm)
+
+    def GetText(self):
+        return self._text
+
+    def GetAnnotation(self):
+        return self._ann
+
+
+class _BlattAnsicht:
+    def __init__(self, notizen):
+        self._notizen = notizen
+
+    def GetNotes(self):
+        return self._notizen
+
+    def GetFirstGTOL(self):
+        return None
+
+    def GetFirstDatumTag(self):
+        return None
+
+    def GetFirstSFSymbol(self):
+        return None
+
+
+VORLAGE, BLATT_NOTIZ = 2, 1   # swAnnotationOwner_e: DrawingTemplate, DrawingSheet
+
+
+def test_rahmenbeschriftung_nur_vorlage_im_rahmenband():
+    """Lauf A (Task 11): die Zonen A–F und 1–8 des Blattrahmens (Krampe und SW-Vorlage, Lage aus den Prüfberichten) sind
+    Notizen des Blattformats im Rand außerhalb des Zeichenfelds (A3 quer: 20…410 × 10…287)."""
+    assert rl.rahmenbeschriftung(VORLAGE, (17.5, 29.25), "A3quer")          # „A“ links
+    assert rl.rahmenbeschriftung(VORLAGE, (412.5, 267.75), "A3quer")        # „F“ rechts
+    assert rl.rahmenbeschriftung(VORLAGE, (42.5, 7.5), "A3quer")            # „8“ unten
+    assert rl.rahmenbeschriftung(VORLAGE, (387.5, 289.5), "A3quer")         # „1“ oben
+    assert not rl.rahmenbeschriftung(VORLAGE, (231.0, 54.2), "A3quer")      # Feldbeschriftung „Werkstoff“ im Schriftfeld
+    assert not rl.rahmenbeschriftung(BLATT_NOTIZ, (17.5, 29.25), "A3quer")  # Notiz des Blatts im Rand: bleibt Angabe
+    assert not rl.rahmenbeschriftung(None, (17.5, 29.25), "A3quer")         # Besitzer nicht lesbar: bleibt
+    assert not rl.rahmenbeschriftung(VORLAGE, None, "A3quer")               # Lage nicht lesbar: bleibt
+    assert not rl.rahmenbeschriftung(VORLAGE, (17.5, 29.25), "300x200")     # Format unbekannt: bleibt
+
+
+def test_angaben_des_blatts_ohne_rahmenbeschriftung():
+    """Die Zonenbeschriftung liest der Rückleser nicht als Angaben der Ansicht `Blatt1` (sonst 28 × `ausserhalb` je
+    Blatt); echte Blatt-Angaben wie „Innenkanten R ≤ 1“, Schriftfeld-Notizen der Vorlage und Notizen ohne lesbaren
+    Besitzer bleiben, ohne Meldung."""
+    notizen = [_NotizB("A", VORLAGE, (17.5, 29.25)), _NotizB("8", VORLAGE, (42.5, 289.5)),
+               _NotizB("Werkstoff", VORLAGE, (231.0, 54.2)), _NotizB("Innenkanten R ≤ 1", BLATT_NOTIZ, (231.0, 78.6)),
+               _NotizB("B", None, (17.5, 73.5))]
+    meldungen = []
+    aus = rl._angaben(_BlattAnsicht(notizen), "Blatt1", meldungen, blatt=True, format_="A3quer")
+    assert [a.text for a in aus] == ["Werkstoff", "Innenkanten R ≤ 1", "B"] and meldungen == []
+    # ohne Format (ältere Aufrufer) bzw. in einer Zeichenansicht: nichts ausgelassen
+    assert len(rl._angaben(_BlattAnsicht(notizen), "Blatt1", [], blatt=True)) == 5
+    assert len(rl._angaben(_BlattAnsicht(notizen), "Zeichenansicht1", [], format_="A3quer")) == 5
