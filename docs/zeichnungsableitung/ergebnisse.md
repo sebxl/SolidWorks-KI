@@ -1398,11 +1398,11 @@ durch den eigenen Text 1,9; `_stummel_fremd` wieder nur auf der Seite der Reihe)
 - Erster Versuch: UrsprungZ war schlechter (316,2 → 320,2), LochbildZ aber besser (105 → 102).
   - Ursache: Der Score zählte jede Strecke. Die aufgezeichneten Linienlisten enthalten doppelte und kollineare Stücke;
     LochbildZ Aufruf 1 zählte 5 statt 3 Kreuzungen.
-- Nach der Umstellung auf Kreuzungen je Kreuzungspunkt (8d4fea7): LochbildZ 101 → 102 und UrsprungZ 313,2 → 317,2,
+- Nach der Umstellung auf Kreuzungen je Kreuzungspunkt (5882325): LochbildZ 101 → 102 und UrsprungZ 313,2 → 317,2,
   beide abweichend und schlechter, Exit 1.
   - Die Lücke bei LochbildZ ist knapp (1,0) und hängt an den Gewichten.
 
-**Nebenbefund:** `sammle` lief vor `_png`, die PNG fehlte in jedem Sammelordner. Behoben in e9e4d74; die PNGs aus Lauf A
+**Nebenbefund:** `sammle` lief vor `_png`, die PNG fehlte in jedem Sammelordner. Behoben in 4801994; die PNGs aus Lauf A
 sind aus den PDFs nachgerendert (110 dpi).
 
 ## Messlauf Z-LES-2 (Task 11, 05.12.2026)
@@ -1464,7 +1464,7 @@ nachgeprüft (Abschnitt unten).
   --grenze-mb 4000`): 16 von 19 beim ersten Durchgang.
   - UrsprungZ scheitert wie in Lauf A an „(42,00)“ (fb66ab1). Die Zahl steht ohne Klammern im PDF-Text.
   - Beide LochbildZ-Fälle scheiterten an einem Fehler im Live-Test. Er las die Härte eines Mangels am `ok` seiner
-    Prüfung ab, sodass die 6 Z-LES-1-Hinweise (`hilfslinie_kreuzt`) mitzählten. Behoben in 485af7b: Z-LES-1 zählt dort
+    Prüfung ab, sodass die 6 Z-LES-1-Hinweise (`hilfslinie_kreuzt`) mitzählten. Behoben in f916cee: Z-LES-1 zählt dort
     nicht als hart. Danach bestanden beide LochbildZ-Fälle live (2 von 2).
   - Z-LES-2-Befunde je Blatt, live wie simuliert:
     - LochbildZ 4× `hinweislinie_kreuzt` (krampe und sw);
