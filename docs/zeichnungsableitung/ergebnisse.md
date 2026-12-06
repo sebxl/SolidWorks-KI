@@ -1417,7 +1417,7 @@ künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES
 
 | Blatt | Befundart | Anzahl (vorher → nachher) | echt/Fehlalarm | Begründung |
 |---|---|---|---|---|
-| alle 13 (krampe und sw) | `ausserhalb` Angabe „A“…„F“, „1“…„8“ (Blatt1) | 28 je Blatt, 364 → 0 nach Neulesen | Fehlalarm | Zonenbeschriftung des Blattrahmens ist Blattformat. Der Rückleser lässt Notizen der Vorlage (`IAnnotation.OwnerType` = 2) im Rahmenband aus; Schriftfeld-Notizen und „Innenkanten R ≤ 1“ bleiben. Live ungeprüft (Lauf B) |
+| alle 13 (krampe und sw) | `ausserhalb` Angabe „A“…„F“, „1“…„8“ (Blatt1) | 28 je Blatt, 364 → 0 nach Neulesen | Fehlalarm | Zonenbeschriftung des Blattrahmens ist Blattformat. Der Rückleser lässt Notizen der Vorlage (`IAnnotation.OwnerType` = 2) im Rahmenband aus; Schriftfeld-Notizen und „Innenkanten R ≤ 1“ bleiben. Live bestätigt (06.12., Kamerahalter und Lauf B) |
 | Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie D3@f3_positionen (10,5) | 1 → 0 | Fehlalarm | Schnittpunkt im Kreis der eigenen Bohrung (1,69 mm von der Mitte, Radius 3,75), an der auch die Hilfslinie beginnt |
 | Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie 38,5, × Maßlinie 16,35 | 2 → 2 | echt | im PNG sichtbar |
 | Kamerahalter | `hilfslinie_durch_koerper` D1@f4_skizze (38,5) | 1 → 0 | Fehlalarm | Hilfslinien liegen 59 mm auf den Körperkanten x = 105 und x = 66,5 und treten an der Oberkante aus |
@@ -1446,7 +1446,8 @@ künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES
 
 **Stand nach dem Neulesen:** 19 Z-LES-2-Befunde, alle echt: LochbildZ 4 je Blatt, Kamerahalter 2, SW-Rückfall
 (Negativtests) je 3. Mit Z-LES-2 scharf fallen LochbildZ und der Kamerahalter durch; Spannplatte, SpannplatteZ, Buchse,
-BuchseZ und Kamerasäule bestehen. Voraussetzung: Lauf B belegt die Rahmenbeschriftung (`OwnerType`).
+BuchseZ und Kamerasäule bestehen. Lauf B hat das für die Blätter der Live-Suite bestätigt, der Kamerahalter ist live
+nachgeprüft (Abschnitt unten).
 
 ## Z-LES-2 scharf (Task 12, 06.12.2026)
 
@@ -1459,7 +1460,19 @@ BuchseZ und Kamerasäule bestehen. Voraussetzung: Lauf B belegt die Rahmenbeschr
   gleich, fallen beim Vergleich mit `_neue_maengel` heraus). UrsprungZ: die Schnittlinie kreuzt „A“ jetzt als
   Z-LES-2 `linie_durch_text` (`BEKANNT_URSPRUNG_MAENGEL`). Der Fehler „(42,00)“ in UrsprungZ stammt aus fb66ab1, nicht aus
   diesem Paket.
-- Lauf B: folgt (Controller).
+- **Lauf B** (06.12., `-m werkzeuge.live_frisch tests/live/test_live_zeichnen.py tests/live/test_live_zeichnung_pruefen.py
+  --grenze-mb 4000`): 16 von 19 beim ersten Durchgang.
+  - UrsprungZ scheitert wie in Lauf A an „(42,00)“ (fb66ab1). Die Zahl steht ohne Klammern im PDF-Text.
+  - Beide LochbildZ-Fälle scheiterten an einem Fehler im Live-Test. Er las die Härte eines Mangels am `ok` seiner
+    Prüfung ab, sodass die 6 Z-LES-1-Hinweise (`hilfslinie_kreuzt`) mitzählten. Behoben in 485af7b: Z-LES-1 zählt dort
+    nicht als hart. Danach bestanden beide LochbildZ-Fälle live (2 von 2).
+  - Z-LES-2-Befunde je Blatt, live wie simuliert:
+    - LochbildZ 4× `hinweislinie_kreuzt` (krampe und sw);
+    - die drei Negativblätter je 1× `hilfslinie_durch_koerper`, `text_ueber_text` und `ausserhalb`;
+    - Spannplatte, SpannplatteZ, Buchse und BuchseZ keine.
+  - Keine Zonenbeschriftung als `ausserhalb`.
+  - Die Negativtests und das Stufe-3-Teil (Krampe, `bestanden` True) bestehen.
+  - Spitze 6047 MB (`--grenze-mb` prüft nur vor jedem Test).
 
 ## Offen für Z1.3/Z1.4
 
