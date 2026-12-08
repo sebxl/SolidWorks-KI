@@ -14,7 +14,7 @@ FeatureManager.CreateDefinition(swFmHoleWzd) → InitializeHole → Vorselektion
 import time
 from dataclasses import replace
 
-from swki.bemassung import MITTE, URSPRUNG, bezug_von
+from swki.bemassung import MITTE, URSPRUNG, bezug_der_position, bezug_von, ist_punktbezug
 from swki.compiler import sw
 from swki.compiler.anker import AnkerFehler, zylinder_zu_punkten
 from swki.compiler.fehler import FEATURE_NICHT_ERZEUGT, REFERENZ_NICHT_GEFUNDEN, BauFehler
@@ -109,7 +109,9 @@ def skizzenebene_in_positionsskizze(ctx, f: dict, se):
     Baufehler. Bleibt als Absicherung: Wird keine Fläche gefunden oder liegt sie in einer anderen Ebene, ist das mit Rand- oder
     Flächenbezug ein Baufehler, mit nur `mitte` gilt die alte Ebene ohne Fläche (die Mittellinie bekommt dann ihr Längenmaß,
     Ruling 4a)."""
-    bezuege = bezug_von(f).values()
+    bezuege = [b for k in range(max(len(f.get("positionen") or ()), 1))
+               for b in bezug_von({"bezug": bezug_der_position(f.get("bezug"), k)}).values()
+               if not ist_punktbezug(b)]  # ein Bohrungsbezug braucht keine Fläche
     if all(b == URSPRUNG for b in bezuege):
         return se
     try:

@@ -165,3 +165,87 @@ def test_blickachsen_der_ansichten():
         {"id": "b1", "typ": "bohrung", "flaeche": {"feature": "f1", "flaeche": "+y"}, "positionen": [[3, 0]],
          "durchmesser": 2, "durch": True}]})
     assert blickachsen(welle, []) == {"haupt": 2, "seite": 1}  # *Vorderseite um 90° gedreht: Seite schaut entlang y
+
+
+# --- Eintrittsseite der Bohrungen (Plan 2026-12-04, Aufgabe A, Punkt 4) ------------------------------------------------
+
+DATEN = Path(__file__).parent / "daten"
+
+
+def _rev2(name: str) -> dict:
+    return yaml.safe_load((DATEN / f"{name}.yaml").read_text(encoding="utf-8"))
+
+
+def test_blickrichtungen_methode_1():
+    """Betrachterseite je Rolle (Projektionsmethode 1): Seitenansicht rechts der Hauptansicht = Blick von links, links
+    daneben = von rechts; Draufsicht darunter = von oben, darüber = von unten."""
+    from swki.zeichnung.ansichten import blickrichtungen
+
+    rollen = ["seite", "seite_rechts", "drauf", "unter"]
+    vorn = [Ansicht("haupt", "*Vorderseite")]
+    assert blickrichtungen(vorn, rollen) == {"haupt": "+z", "seite": "-x", "seite_rechts": "+x", "drauf": "+y",
+                                              "unter": "-y"}
+    assert blickrichtungen([Ansicht("haupt", "*Oben")], rollen) == {
+        "haupt": "+y", "seite": "-x", "seite_rechts": "+x", "drauf": "-z", "unter": "+z"}
+    assert blickrichtungen([Ansicht("haupt", "*Rückseite")], ["seite"]) == {"haupt": "-z", "seite": "+x"}
+    assert blickrichtungen([Ansicht("haupt", "*Links")], ["seite", "seite_rechts"]) == {
+        "haupt": "-x", "seite": "-z", "seite_rechts": "+z"}
+    assert blickrichtungen([Ansicht("haupt", "*Oben", winkel_grad=90)], rollen) == {}   # gedreht: unbekannt
+
+
+def test_saeule_seitenansicht_von_der_eintrittsseite_der_m5():
+    """Zeichnungsprüfer lauf-6 (Prüfstation, Säule): die M5 auf der Vorderseite (+z) hatte keine Ansicht
+    (ANGABE_OHNE_ANSICHT), die Seitenansicht rechts blickte von −z. Jetzt die Ansicht links der Hauptansicht (Blick von
+    +z). Synthetische Säule `daten/saeule_z.yaml`."""
+    from swki.zeichnung.ansichten import weitere_rollen
+
+    spec = _rev2("saeule_z")
+    a = waehle_ansichten(spec)
+    assert a[0] == Ansicht("haupt", "*Links") and [x.rolle for x in a] == ["haupt", "drauf", "seite_rechts"]
+    assert weitere_rollen(spec) == ["seite", "unter"]
+
+
+def test_winkel_seitenansicht_von_der_senkung():
+    """Zeichnungsprüfer lauf-6 (Prüfstation, Winkel): M3 mit Senkung auf −x, angegeben in der Ansicht von +x (Senkung
+    verdeckt). Referenz `zeichnung/ursprung_z.yaml` (2 × M3 auf f3 −x)."""
+    a = waehle_ansichten(yaml.safe_load((Path(__file__).parents[1] / "referenz" / "zeichnung" / "ursprung_z.yaml")
+                                        .read_text(encoding="utf-8")))
+    assert a[0].modellansicht == "*Rückseite" and "seite_rechts" in [x.rolle for x in a] and "seite" not in [
+        x.rolle for x in a]
+
+
+def test_eintritt_beidseitig_bleibt_seite():
+    a = waehle_ansichten(_platte(_bohrung("b1", "+y"), _bohrung("b2", "+x"), _bohrung("b3", "-x")))
+    assert [x.rolle for x in a] == ["haupt", "drauf", "seite"]
+
+
+def test_bohrung_von_unten_draufsicht_wird_unteransicht():
+    a = waehle_ansichten(_platte(_bohrung("b1", "+z"), _bohrung("b2", "+z"), _bohrung("b3", "+y", durch=False)))
+    # Hauptansicht *Vorderseite, Bild oben = +y: Draufsicht (darunter) blickt von +y – bleibt
+    assert a[0].modellansicht == "*Vorderseite" and "drauf" in [x.rolle for x in a]
+    a = waehle_ansichten(_platte(_bohrung("b1", "+z"), _bohrung("b2", "+z"), _bohrung("b3", "-y", durch=False)))
+    assert "unter" in [x.rolle for x in a] and "drauf" not in [x.rolle for x in a]
+
+
+def test_weitere_rollen_spannplatte_unveraendert():
+    from swki.zeichnung.ansichten import weitere_rollen
+
+    assert weitere_rollen(_lade("zeichnung/spannplatte_z.yaml")) == ["seite_rechts", "unter"]
+    assert [x.rolle for x in waehle_ansichten(_lade("zeichnung/spannplatte_z.yaml"))] == ["haupt", "drauf", "seite"]
+
+
+def test_ansichten_fuer_angabe_eintrittsseite_zuerst():
+    from swki.zeichnung.ansichten import ansichten_fuer_angabe
+
+    achsen = {"haupt": 2, "seite": 0, "seite_rechts": 0, "drauf": 1}
+    richt = {"haupt": "-z", "seite": "+x", "seite_rechts": "-x", "drauf": "+y"}
+    rollen = ["haupt", "drauf", "seite", "seite_rechts"]
+    assert ansichten_fuer_angabe(rollen, achsen, richt, 0, "-x") == [("seite_rechts", False), ("seite", True)]
+    assert ansichten_fuer_angabe(["haupt", "seite"], achsen, richt, 0, "-x") == [("seite", True)]
+    assert ansichten_fuer_angabe(rollen, achsen, {}, 0, "-x") == [("seite", False), ("seite_rechts", False)]
+    assert ansichten_fuer_angabe(rollen, achsen, richt, 0, None) == [("seite", False), ("seite_rechts", False)]
+    assert ansichten_fuer_angabe(rollen, achsen, richt, None, "-x") == []
+
+
+def test_ursprung_z_seitenansicht_von_minus_x():
+    assert [x.rolle for x in waehle_ansichten(_lade("zeichnung/ursprung_z.yaml"))] == ["haupt", "drauf", "seite_rechts"]

@@ -10,7 +10,8 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
-from swki.bemassung import GLEICH_MM, MITTE, URSPRUNG, Auftrag, Kennpunkt, bezug_von, massplan, rechteck_kennkoordinate
+from swki.bemassung import (BOHRUNG, GLEICH_MM, MITTE, URSPRUNG, Auftrag, Kennpunkt, bezug_der_position, bezug_von,
+                            ist_punktbezug, ist_rand_oder_flaeche, massplan, rechteck_kennkoordinate)
 from swki.compiler import sw
 from swki.compiler.anker import AnkerFehler, Flaeche, Kante, Vektor, differenz, randkante, skalar
 from swki.compiler.fehler import (
@@ -157,8 +158,17 @@ def _paar_roh(roh):
     return f"=2 * {_teil(roh)}" if ist_ausdruck(roh) else 2 * roh
 
 
+def _differenz_roh(roh, partner):
+    """Abstand zum Partner eines Bohrungsbezugs: Koordinate − Koordinate des Partners (Zahl oder Ausdruck); so treibt
+    die Toleranz eines Parameters im Ausdruck genau dieses Maß (Nutzer 29.11.2026)."""
+    if not ist_ausdruck(roh) and not ist_ausdruck(partner):
+        return roh - partner
+    rechts = _teil(partner) if ist_ausdruck(partner) or partner >= 0 else f"({partner!r})"
+    return f"={_teil(roh)} - {rechts}"
+
+
 def _zur_kante(bezug) -> bool:
-    return isinstance(bezug, dict) or bezug in ("-rand", "+rand")
+    return ist_rand_oder_flaeche(bezug)
 
 
 def _text_zwischen(achse: int, von: float, bis: float, quer: float) -> tuple[float, float]:
@@ -174,7 +184,7 @@ class _Mass:
     vorzeichen: int = 1  # Maße sind Beträge: -1, wenn der Maßwert dem negierten Ausdruck entspricht
     pfad: str = ""  # Spec-Pfad des Werts (Maßprotokoll)
     art: str = ART_SKRIPT  # lage | paarabstand | groesse | radius | winkel | konstruktion | skript
-    bezug: object = None  # Lage: Spec-Wert des Bezugs ("ursprung", "mitte", "-rand", {"flaeche": …})
+    bezug: object = None  # Lage: Spec-Wert des Bezugs ("ursprung", "mitte", "-rand", {"flaeche": …}, {"bohrung": n})
     wert: float | None = None  # Betrag in mm, wenn er nicht |roh| ist (Kontext.mass)
     einheit: str = "mm"  # "grad" | "mm" aus der ursprünglichen art (bleibt, wenn art zu "skript" wird)
 
@@ -282,7 +292,7 @@ class Skizzierer:
         """Alle vorgemerkten Kennpunkte festlegen (bemassung.massplan: Symmetrie, Abstand im Paar, Maß zu Rand bzw.
         Fläche oder Ursprung, Ausrichtung, Deckung), danach die vorgemerkten Verrundungen – wie bisher erst die Lagen,
         dann die Ecken (ihre Maße bleiben am virtuellen Schnittpunkt)."""
-        punkte = self._kennpunkte
+        punkte = self._partner_aufloesen(self._kennpunkte)
         if not self.hilfslinien:
             punkte = [replace(p, bezug={a: URSPRUNG if b == MITTE else b for a, b in p.bezug.items()}) for p in punkte]
         kanten: dict[tuple[int, int], tuple[Kante, float]] = {}
@@ -298,6 +308,26 @@ class Skizzierer:
             self.verrunde(*verrundung)
         self._kennpunkte, self._ziele, self._verrundungen = [], [], []
 
+    @staticmethod
+    def _partner_aufloesen(punkte: list[Kennpunkt]) -> list[Kennpunkt]:
+        """Bohrungsbezug `{bohrung: n}`: Index des Kennpunkts mit dem Pfad der n-ten Position desselben Felds
+        ("features[1].positionen[k]" → "…positionen[n−1]") je Achse in `Kennpunkt.partner`. Fehlt er: Baufehler (die
+        Validierung prüft Nummer und Zyklen vorher)."""
+        index = {p.pfad: i for i, p in enumerate(punkte) if p.pfad}
+        aus = []
+        for i, p in enumerate(punkte):
+            partner = {}
+            for achse, b in p.bezug.items():
+                if not ist_punktbezug(b):
+                    continue
+                ziel = f"{(p.pfad or '').rpartition('[')[0]}[{b[BOHRUNG] - 1}]"
+                if ziel not in index or index[ziel] == i:
+                    raise BauFehler(SKIZZE_UNGUELTIG, f"{p.pfad}: Bezug auf Bohrung {b[BOHRUNG]} – keine solche Position "
+                                                      "in dieser Skizze", schritt="skizze")
+                partner[achse] = index[ziel]
+            aus.append(replace(p, partner=partner) if partner else p)
+        return aus
+
     def _ausfuehren(self, a: Auftrag, punkte: list[Kennpunkt], kanten: dict) -> None:
         p, ziel, achse = punkte[a.punkt], self._ziele[a.punkt], a.achse
         if a.art == "symmetrie":  # Spike S17 Zeilen 4 und 5: (Punkt, Punkt, Mittellinie)
@@ -305,11 +335,17 @@ class Skizzierer:
             self._beziehung("sgSYMMETRIC", self._punkt_von(a.punkt), self._punkt_von(a.partner), mittellinie)
         elif a.art == "deckung":
             self._beziehung("sgCOINCIDENT", self._punkt_von(a.punkt), self.ursprung)
-        elif a.art == "ausrichtung":
+        elif a.art == "ausrichtung":  # mit Partner (Bohrungsbezug, gleiche Lage): zu dessen Punkt statt zum Ursprung
             self._beziehung("sgVERTICALPOINTS2D" if self.x_von[0] == achse else "sgHORIZONTALPOINTS2D",
-                            self._punkt_von(a.punkt), self.ursprung)
+                            self._punkt_von(a.punkt), self.ursprung if a.partner is None else self._punkt_von(a.partner))
         elif a.art == "ursprung":
             self._ursprungsmass(a, p)
+        elif a.art == "punktabstand":  # Bohrungsbezug: achsparalleles Maß zwischen den beiden Punkten (wie Zeile 1)
+            q = punkte[a.partner]
+            text = _text_zwischen(achse, q.uv[achse], p.uv[achse], p.uv[1 - achse])
+            anzeige = self._mass_achse(achse, (self._punkt_von(a.punkt), self._punkt_von(a.partner)), text)
+            self._merke(anzeige, _differenz_roh(p.roh[achse], q.roh[achse]), _vorzeichen(p.uv[achse] - q.uv[achse]),
+                        _index(p.pfad, achse), "lage", p.bezug[achse])
         elif a.art == "paarabstand":
             q = punkte[a.partner]
             text = _text_zwischen(achse, p.uv[achse], q.uv[achse], p.uv[1 - achse])
@@ -826,12 +862,12 @@ def positionsskizze(feature):
 def positionen_festlegen(ctx, feature, ebene: Callable[[], Skizzenebene], positionen: list, name: str, bezug: dict | None,
                          pfad: str) -> None:
     """Die erste Position steht schon (SelectByRay); weitere als Skizzenpunkte in die Positionsskizze einfügen, alle
-    Punkte nach `bezug` (Spec-Feld der Normbohrung, je Achse) bemaßen, die Skizze benennen und die Maße ins Maßprotokoll
-    tragen (S10 Frage 2, Rand und Symmetrie in der Positionsskizze: Spike S17 Zeile 4).
+    Punkte nach `bezug` (Spec-Feld der Normbohrung, je Achse, als Liste je Position – Bohrungsbezug) bemaßen, die Skizze
+    benennen und die Maße ins Maßprotokoll tragen (S10 Frage 2, Rand und Symmetrie in der Positionsskizze: Spike S17
+    Zeile 4).
     ebene: liefert die Skizzenebene. Aufgerufen wird sie erst in der offenen Skizze: Eine vorher geholte IFace2 kann schon
     das Öffnen trennen (RPC_E_DISCONNECTED, spikes/s18_trennung.py).
     pfad: Spec-Pfad der Positionsliste (z. B. "features[1].positionen"); die Lage von Punkt k trägt "<pfad>[k][a]"."""
-    bezug_je_achse = bezug_von({"bezug": bezug})
     skizze = positionsskizze(feature)
     model, sm = ctx.model, ctx.model.SketchManager
     sw.auswahl_leeren(model)
@@ -846,7 +882,8 @@ def positionen_festlegen(ctx, feature, ebene: Callable[[], Skizzenebene], positi
                 if sm.CreatePoint(x, y, 0.0) is None:
                     raise BauFehler(SKIZZE_UNGUELTIG, f"Positionspunkt ({u}, {v}) nicht angelegt", schritt="skizze")
             for k, p in enumerate(positionen):
-                skizzierer.kennpunkt((ctx.wert(p[0]), ctx.wert(p[1])), p, bezug_je_achse, _index(pfad, k), "position")
+                skizzierer.kennpunkt((ctx.wert(p[0]), ctx.wert(p[1])), p, bezug_von({"bezug": bezug_der_position(bezug, k)}),
+                                     _index(pfad, k), "position")
             skizzierer.lagen_festlegen()
         status, masse = sm.ActiveSketch.GetConstrainedStatus, skizzierer.masse
     finally:

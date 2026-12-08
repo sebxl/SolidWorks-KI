@@ -1,0 +1,15 @@
+{
+ "_hinweis": "Synthetisches Maßprotokoll zu saeule_z.yaml (Aufbau wie ein Bauprotokoll, nur die Einträge, die die Tests brauchen)",
+ "knoten": [
+  {"id": "f1", "typ": "extrusion", "masse": [
+   {"name": "D1@Ebene1", "pfad": "features[0].skizze.ebene.versatz.abstand", "art": "versatz", "bezug": null, "roh": "=Z0", "vorzeichen": -1, "wert": 90.0, "einheit": "mm"},
+   {"name": "D1@f1_skizze", "pfad": "features[0].skizze.elemente[0].rechteck.breite", "art": "groesse", "bezug": null, "roh": "=BX", "vorzeichen": 1, "wert": 30.0, "einheit": "mm"},
+   {"name": "D2@f1_skizze", "pfad": "features[0].skizze.elemente[0].rechteck.hoehe", "art": "groesse", "bezug": null, "roh": "=BY", "vorzeichen": 1, "wert": 25.0, "einheit": "mm"},
+   {"name": "D3@f1_skizze", "pfad": "features[0].skizze.elemente[0].rechteck.mitte[0]", "art": "lage", "bezug": "ursprung", "roh": "=X0+BX/2", "vorzeichen": -1, "wert": 305.0, "einheit": "mm"},
+   {"name": "D4@f1_skizze", "pfad": "features[0].skizze.elemente[0].rechteck.mitte[1]", "art": "lage", "bezug": "ursprung", "roh": "=Y0+BY/2", "vorzeichen": 1, "wert": 152.5, "einheit": "mm"},
+   {"name": "D1@f1", "pfad": "features[0].ende.tiefe", "art": "tiefe", "bezug": null, "roh": "=Z1-Z0", "vorzeichen": 1, "wert": 170.0, "einheit": "mm"}]},
+  {"id": "f4", "typ": "normbohrung", "masse": [
+   {"name": "D1@f4_positionen", "pfad": "features[3].positionen[0][0]", "art": "lage", "bezug": {"flaeche": {"feature": "f1", "flaeche": "+x"}}, "roh": "=X0+BX-KA", "vorzeichen": -1, "wert": 20.0, "einheit": "mm"},
+   {"name": "D2@f4_positionen", "pfad": "features[3].positionen[0][1]", "art": "lage", "bezug": "-rand", "roh": "=KZ", "vorzeichen": 1, "wert": 120.0, "einheit": "mm"}]}
+ ]
+}

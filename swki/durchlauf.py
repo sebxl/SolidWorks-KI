@@ -72,14 +72,17 @@ def pruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict) -> str:
     return " ".join(teile)
 
 
-def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict) -> str:
+def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict, baugruppe: str | None = None) -> str:
     """Fertiger Prompt für den Agenten `zeichnungspruefer` (Eingabe, freigegebene Spec, Zeichnungs-Prüfbericht, PDF/PNG,
-    Regelkatalog – keine Bauprotokolle, kein Maßplan). Das Urteil trägt den SHA-256 der Zeichnung zurück."""
+    Regelkatalog – keine Bauprotokolle, kein Maßplan). Das Urteil trägt den SHA-256 der Zeichnung zurück. `baugruppe`:
+    Teil aus dem Lauf dieser Baugruppe/Änderung – dann nur die Freigabe-Kopie des Teils, nicht die der anderen Specs."""
     from swki.auftrag import lauf_datei
     from swki.konfig import PROJEKT
+    from swki.spec.freigabe import kopie_pfad
 
     ordner = spec_pfad.parent
-    kopien = ", ".join(str(p) for p in sorted(ordner.glob("*.freigegeben.yaml")))
+    kopien = (str(kopie_pfad(spec_pfad)) if baugruppe else
+              ", ".join(str(p) for p in sorted(ordner.glob("*.freigegeben.yaml"))))
     eingabe = [p for p in sorted((ordner / "eingabe").rglob("*")) if p.is_file()] if (ordner / "eingabe").is_dir() else []
     if (ordner / "aufgabe.md").exists():
         eingabe.append(ordner / "aufgabe.md")
@@ -87,7 +90,8 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict) -> str:
     if not sha:
         raise SwkiFehler("Zeichnungs-Prüfbericht ohne ist.sha256_slddrw – das Urteil ließe sich nicht an die Zeichnung "
                          "binden; swki zeichnung pruefen neu ausführen")
-    teile = [f"Prüfe die Zeichnung von Lauf {lauf} von {spec_pfad.name}.",
+    teile = [f"Prüfe die Zeichnung von Lauf {lauf} von {spec_pfad.name}"
+             + (f" (Teil aus dem Lauf von {baugruppe})." if baugruppe else "."),
              f"Eingabe des Nutzers: {', '.join(map(str, eingabe)) or ordner / 'eingabe'}.",
              f"Freigegebene Spezifikation(en): {kopien}.",
              f"Zeichnungs-Prüfbericht: {lauf_datei(spec_pfad, lauf, 'zeichnung.pruefbericht')}."]
@@ -96,11 +100,79 @@ def zeichnungspruefer_auftrag(spec_pfad: Path, lauf: int, bericht: dict) -> str:
         teile.append(f"Zeichnung (PDF, PNG): {', '.join(bilder)}.")
     teile.append(f"Regelkatalog: {PROJEKT / 'swki' / 'wissen' / 'zeichnungsregeln.yaml'}.")
     teile.append(f"Gib im Urteil das Feld sha256_slddrw mit genau diesem Wert zurück: {sha}.")
+    teile.extend(_pruefstand_saetze(bericht, spec_pfad, baugruppe is not None, bilder))
     teile.append("Lies alle genannten Dateien in deiner ersten Antwort parallel. Antworte nur mit dem JSON-Urteil.")
     return " ".join(teile)
 
 
-def _zeichnung_schritte(spec_pfad: Path, lauf: int, erg: dict, neustart: bool) -> dict:
+def lies_uebergabe(pdf: str | Path, spec_pfad: Path, aus_baugruppe: bool) -> dict | None:
+    """Die Übergabe `zeichnung.json` neben dem PDF; fehlt sie, ist sie unlesbar oder kein JSON-Objekt: `None`."""
+    import json
+
+    from swki.zeichnung.zeichnen import uebergabe_datei
+
+    try:
+        daten = json.loads(uebergabe_datei(Path(pdf).parent, spec_pfad, aus_baugruppe).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return daten if isinstance(daten, dict) else None
+
+
+def _pruefstand_saetze(bericht: dict, spec_pfad: Path, aus_baugruppe: bool, bilder: list[str]) -> list[str]:
+    """Drei Sätze für den Zeichnungsprüfer (Design 2026-12-05 §5.3): was die Maschine entschieden hat, was offen bleibt,
+    welche Ausnahmen gelten. Die Übergabe `zeichnung.json` liegt neben dem PDF; fehlt sie, gilt `uebergabe=None`."""
+    from swki.zeichnung.ausnahmen import geltende, lade_ausnahmen
+    from swki.zeichnung.pruefen import maschinell_entschieden
+    from swki.zeichnung.regeln import lade_regeln
+
+    uebergabe = lies_uebergabe(bilder[0], spec_pfad, aus_baugruppe) if bilder else None
+    entschieden, offen = maschinell_entschieden(bericht, lade_regeln())
+    ausnahmen = geltende(lade_ausnahmen(), uebergabe)
+    return [f"Maschinell entschieden (nicht systematisch nachprüfen): {', '.join(entschieden) or 'nichts'}.",
+            f"Nicht oder nur teilweise maschinell geprüft – bitte prüfen: {'; '.join(offen) or 'nichts'}.",
+            "Bekannte Ausnahmen (nie melden): " + ("; ".join(f"{a.id}: {a.text}" for a in ausnahmen) or "keine") + "."]
+
+
+def _zeichnung_entfaellt(spec_pfad: Path) -> dict | None:
+    """`--zeichnung` für ein Teil ohne Zeichnungspflicht (`swki.zeichnung.pflicht`, Nutzer 29.11.2026: nur gefräste,
+    gedrehte, geschliffene oder erodierte Teile): nichts bauen, nichts zeichnen, klar melden. None: zeichnen."""
+    from swki.spec.laden import SpecFehler, lade_yaml
+    from swki.zeichnung.pflicht import zeichnungspflicht
+
+    try:
+        entfaellt = zeichnungspflicht(lade_yaml(spec_pfad), spec_pfad.name)[0]
+    except SpecFehler:
+        return None   # unlesbar: der normale Weg meldet es
+    if entfaellt is None:
+        return None
+    return {"spec": spec_pfad.name, "schritt": "fertig", "zeichnung": {"entfaellt": True, "meldungen": [entfaellt]},
+            "naechstes": f"Keine Zeichnung für {spec_pfad.name}; bauen und prüfen: swki durchlauf {spec_pfad.name}"}
+
+
+def _zeichnung_aus_baugruppe(spec_pfad: Path, neustart: bool) -> dict | None:
+    """`--zeichnung` für eine Teil-Spec ohne eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag: Ist der letzte Lauf
+    mit dem Teil bestanden (`swki.pruefung.teillauf`), wird gezeichnet; sonst nie bauen (das Teil entsteht im Lauf der
+    Baugruppe), sondern melden. None: Einzelteil-Weg."""
+    from swki.pruefung.teillauf import TeilLaufFehler, baugruppen_specs, teil_laeufe
+
+    erg: dict = {"spec": spec_pfad.name}
+    try:
+        laeufe = teil_laeufe(spec_pfad)
+    except TeilLaufFehler as e:
+        return {**erg, "schritt": "zeichnen", "fehler": str(e), **e.daten}
+    if laeufe is None:
+        return None
+    bg = laeufe[-1].baugruppe.name if laeufe else ", ".join(p.name for p, _ in baugruppen_specs(spec_pfad))
+    if laeufe and laeufe[-1].bestanden:
+        return _zeichnung_schritte(spec_pfad, laeufe[-1].lauf, {**erg, "baugruppe": bg}, neustart, baugruppe=bg)
+    grund = f"Lauf {laeufe[-1].lauf}: {laeufe[-1].grund}" if laeufe else "noch kein Lauf"
+    return {**erg, "baugruppe": bg, "schritt": "zeichnen", "code": "ZEICHNUNG_LAUF_NICHT_BESTANDEN",
+            "fehler": f"kein bestandener Lauf mit {spec_pfad.name} ({grund})",
+            "naechstes": f"Das Teil wird in {bg} gebaut und geprüft: swki durchlauf {bg} (Prüfer), danach "
+                         f"swki durchlauf {spec_pfad.name} --zeichnung"}
+
+
+def _zeichnung_schritte(spec_pfad: Path, lauf: int, erg: dict, neustart: bool, baugruppe: str | None = None) -> dict:
     """Zeichnen und Zeichnung prüfen für einen bestandenen Lauf (kein Bauen)."""
     from swki.zeichnung.zeichnen import zeichnen
     from swki.zeichnung.zeichnung_pruefen import zeichnung_pruefen
@@ -123,7 +195,7 @@ def _zeichnung_schritte(spec_pfad: Path, lauf: int, erg: dict, neustart: bool) -
                         "maengel": p.get("maengel", []), "nicht_geprueft": p.get("nicht_geprueft", []),
                         "kopf": p.get("kopf"), "meldungen": list(z.get("meldungen") or []) + list(p.get("meldungen") or [])}
     try:
-        erg["zeichnungspruefer_auftrag"] = zeichnungspruefer_auftrag(spec_pfad, lauf, p)
+        erg["zeichnungspruefer_auftrag"] = zeichnungspruefer_auftrag(spec_pfad, lauf, p, baugruppe)
     except SwkiFehler as e:
         return {**erg, "schritt": "zeichnung_pruefen", "fehler": str(e)}
     return {**erg, "schritt": "fertig",
@@ -140,7 +212,11 @@ def durchlauf(spec_pfad: Path, freigeben: bool = False, maximal: int | None = No
         from swki.pruefung.schleife import lies_laeufe
 
         spec_pfad = spec_pfad.resolve()
+        if entfaellt := _zeichnung_entfaellt(spec_pfad):
+            return entfaellt
         alle = lies_laeufe(spec_pfad)
+        if not alle and (aus_bg := _zeichnung_aus_baugruppe(spec_pfad, neustart)) is not None:
+            return aus_bg
         if alle and alle[-1]["bestanden"]:
             return _zeichnung_schritte(spec_pfad, alle[-1]["lauf"], {"spec": spec_pfad.name}, neustart)
         erg = durchlauf(spec_pfad, freigeben, maximal, neustart, alles_neu)

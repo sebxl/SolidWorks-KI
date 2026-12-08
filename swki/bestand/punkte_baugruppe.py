@@ -69,7 +69,7 @@ from swki.normteile import befehle as normteil_befehle
 from swki.normteile.fehler import NormteilFehler
 from swki.pruefung.messen import SW_DOC_PART, kontext_aus_datei
 from swki.spec.ausdruck import auswerten
-from swki.spec.freigabe import freigegebene_spec
+from swki.spec.freigabe import baustand, freigegebene_spec
 from swki.verbindung import callout_leer, grad, mm
 from swki.verbindung import wert as primitiv
 
@@ -230,6 +230,7 @@ def _teil(b: BauKontext, quelle: dict) -> NeueDatei:
     zur Diagnose gespeichert: Nach einem Fehler speichert hier nichts mehr."""
     datei, pfad = quelle["teil"], b.spec_pfad.parent / quelle["teil"]
     teil = freigegebene_spec(pfad)
+    stand = baustand(pfad, teil)  # vor dem Bau (`swki.pruefung.teillauf`)
     ziel = _ziel(b, f"{teil['name']}.sldprt")
     tp = Protokoll(b.protokoll.auftrag, datei, b.protokoll.lauf, b.protokoll.sw_jahr)
     model, ctx, fehler = baue_teil_dokument(b.app, lade_rechner(), b.standard, teil, pfad, b.protokoll.auftrag, tp)
@@ -241,7 +242,7 @@ def _teil(b: BauKontext, quelle: dict) -> NeueDatei:
             fehler = e
     tp.status = "fehler" if fehler else "ok"
     tp.fehler = fehler_dict(fehler) if fehler else None
-    b.protokoll.teile[datei] = tp.als_dict()
+    b.protokoll.teile[datei] = {**tp.als_dict(), "baustand": stand}
     if fehler is not None:
         f = fehler_dict(fehler)
         raise BauFehler(TEIL_BAU, f"{datei}: {f['code']} – {f['meldung']}", schritt="teil")

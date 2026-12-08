@@ -8,7 +8,7 @@ Maßstab: der erste Kandidat aus `blatt.kandidaten`, bei dem der Block in eine F
 
 from dataclasses import dataclass
 
-from swki.zeichnung.blatt import MASSSTAEBE, ersatz, freiflaechen, kandidaten
+from swki.zeichnung.blatt import FORMATE, MASSSTAEBE, ersatz, freiflaechen, kandidaten
 from swki.zeichnung.formatsatz import SW_STANDARD, Formatsatz
 
 MASSRAND_MM = 25
@@ -71,8 +71,25 @@ def anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float = 0
                          [(z, m) for f, m in kandidaten() if (z := ersatz(f, satz.formate))])
 
 
+def anordnen_mit_umriss(kanten_1zu1: dict[str, tuple[float, float]], umriss_1zu1: dict[str, tuple[float, float]],
+                        sammel_mm: float = 0.0, satz: Formatsatz = SW_STANDARD
+                        ) -> tuple[str, tuple[int, int], list[Platz]]:
+    """Plan 2026-12-04 Punkt 5: der Maßstab nach der Teilgröße (sichtbare Kanten je Ansicht); Format und Plätze nach
+    dem Umriss mit den eingefügten Maßen (wie bis 03.12.), wenn er bei diesem Maßstab auf ein Format des Satzes passt
+    (kleinstes zuerst, erste passende Freifläche) – sonst Format und Plätze nach den Kanten (Freifläche mit dem meisten
+    Spielraum). Live 04.12.: der Umriss allein kam beim Kamerahalter bis zum Maschinenursprung (1:2) und bei kleinen
+    Teilen nie auf 1:1; die Kanten allein rückten die Ansichten der Spannplatte zu eng (Stiftangabe auf Maßlinien) und
+    legten die LochbildZ im SW-Rückfall auf A4 statt A3 (Bohrungsangabe gekreuzt)."""
+    format_, massstab, plaetze = anordnen(kanten_1zu1, sammel_mm, satz)
+    formate = list(dict.fromkeys(z for f in FORMATE if (z := ersatz(f, satz.formate))))
+    try:
+        return _anordnen(umriss_1zu1, sammel_mm, satz, [(f, massstab) for f in formate], geraeumig=False)
+    except ValueError:
+        return format_, massstab, plaetze
+
+
 def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, satz: Formatsatz,
-              kandidaten_) -> tuple[str, tuple[int, int], list[Platz]]:
+              kandidaten_, geraeumig: bool = True) -> tuple[str, tuple[int, int], list[Platz]]:
     """groessen_1zu1: Umriss je Rolle (haupt, seite, drauf, seite_rechts, unter, einzelheit) in mm bei 1:1. Liefert
     Format, Maßstab und Plätze. Die Einzelheit (Nutzer 18.11.2026) bekommt einen eigenen, vergrößerten Maßstab und
     liegt in der Ecke unter der Seitenansicht oder rechts neben ihr; sie verbreitert dort Spalte und Reihe, ohne die
@@ -91,9 +108,13 @@ def _anordnen(groessen_1zu1: dict[str, tuple[float, float]], sammel_mm: float, s
             rechts, unten = max(z["seite"][0], ecke[0]), max(z["drauf"][1], ecke[1])
             breite = z["seite_rechts"][0] + spalte + rechts + daneben[0]
             hoehe = z["unter"][1] + reihe + unten
-            for x0, y0, x1, y1 in freiflaechen(format_, sammel_mm, satz):
-                if breite > x1 - x0 or hoehe > y1 - y0:
-                    continue
+            # Plan 2026-12-04 Punkt 5: unter den passenden Freiflächen die mit dem meisten Spielraum (kleinerer der
+            # beiden Überstände); Live 04.12. (UrsprungZ 1:1): in der ersten passenden Fläche blieben 11 mm, die
+            # oberste Maßreihe über der Hauptansicht lag außerhalb des Rahmens
+            passend = [(min(x1 - x0 - breite, y1 - y0 - hoehe), -i, (x0, y0, x1, y1))
+                       for i, (x0, y0, x1, y1) in enumerate(freiflaechen(format_, sammel_mm, satz))
+                       if breite <= x1 - x0 and hoehe <= y1 - y0]
+            for _, _, (x0, y0, x1, y1) in (sorted(passend, reverse=True) if geraeumig else passend)[:1]:
                 links = x0 + (x1 - x0 - breite) / 2
                 oben = y1 - (y1 - y0 - hoehe) / 2
                 mx = links + z["seite_rechts"][0] + spalte / 2

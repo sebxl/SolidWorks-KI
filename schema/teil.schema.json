@@ -20,7 +20,7 @@
     "pruefung": {"$ref": "#/$defs/pruefung"},
     "max_nachbesserungen": {"type": "integer", "minimum": 1},
     "optimierung": {"type": "object", "description": "Optimierungsauftrag (Stufe C2), geprüft nach schema/optimierung.schema.json"},
-    "verfahren": {"enum": ["fraesen", "drehen"], "description": "Grundverfahren des Teils (Zeichnungsableitung §4.1)"},
+    "verfahren": {"enum": ["fraesen", "drehen", "druck"], "description": "Grundverfahren des Teils (Zeichnungsableitung §4.1; Schleifen/Erodieren als bearbeitung am Feature). druck = additiv gefertigt: keine Zeichnung (Nutzer 29.11.2026)"},
     "bezuege": {
       "type": "object", "description": "Bezugsflächen A, B, C … als Flächenanker (Zeichnungsableitung §4.1)",
       "propertyNames": {"pattern": "^[A-Z]$"}, "additionalProperties": {"$ref": "#/$defs/flaechenanker"}
@@ -36,7 +36,19 @@
     },
     "behandlung": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/behandlung"},
                    "description": "Wärme- und Oberflächenbehandlung (§4.1, Notiz docs/zeichnungsableitung/haerteangabe.md)"},
-    "halbzeug": {"$ref": "#/$defs/halbzeug"}
+    "halbzeug": {"$ref": "#/$defs/halbzeug"},
+    "zeichnungshinweise": {
+      "type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^[^\\n]*\\S[^\\n]*$", "maxLength": 120},
+      "description": "Fertigungsanforderungen als Hinweistext auf der Zeichnung, je Eintrag eine Zeile, z. B. „Innenkanten R ≤ 1“ (Nutzer 29.11.2026). Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden). Firmen-Schriftfeld: im Feld Bemerkung, wenn alles ohne Verkleinerung hineinpasst, sonst als Notiz über dem Schriftfeld; SW-Standardformat: Zeile im Band der Sammelangaben."
+    },
+    "zeichnungsnummer": {
+      "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "maxLength": 40,
+      "description": "Zeichnungsnummer im Schriftfeld und Dateiname der Zeichnung, z. B. „AP68-KH-R2“ (Plan 2026-12-04 Punkt 6). Ohne das Feld: Eigenschaft Zeichnungsnummer, sonst der Name ohne Auftragspräfix. Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden); ändert das gebaute Teil nicht (die Zeichnung setzt sie selbst)."
+    },
+    "werkstoff": {
+      "type": "string", "pattern": "^[^\\n]*\\S[^\\n]*$", "maxLength": 60,
+      "description": "Werkstoffbezeichnung im Schriftfeld, z. B. „EN AW-6061-T6“, statt des Namens der SolidWorks-Materialdatenbank in `material` (Plan 2026-12-04 Punkt 7). Ohne das Feld: `material`. Anforderung: unter der Freigabe-Prüfsumme (nur wenn vorhanden); ändert das gebaute Teil nicht."
+    }
   },
   "$defs": {
     "wert": {"oneOf": [{"type": "number"}, {"type": "string", "pattern": "^=.+"}]},
@@ -139,6 +151,22 @@
     "bezug": {
       "type": "object", "minProperties": 1, "additionalProperties": false,
       "properties": {"u": {"$ref": "#/$defs/bezugswert"}, "v": {"$ref": "#/$defs/bezugswert"}}
+    },
+    "bohrungsbezug": {
+      "description": "Bezug auf eine andere Position desselben Features (Nummer ab 1 wie instanz in pruefung): das Maß der Achse ist der Abstand zwischen den Bohrungsachsen, bei gleicher Lage eine Ausrichtung (Lochbild-Maße, Nutzer 29.11.2026). Bauweg wie jeder bezug.",
+      "type": "object", "required": ["bohrung"], "additionalProperties": false,
+      "properties": {"bohrung": {"type": "integer", "minimum": 1}}
+    },
+    "bezugswert_bohrung": {
+      "description": "Bezug einer Achse für alle Positionen oder als Liste je Position (gleich lang wie positionen); nur in der Liste auch {bohrung: n}.",
+      "oneOf": [
+        {"$ref": "#/$defs/bezugswert"},
+        {"type": "array", "minItems": 1, "items": {"oneOf": [{"$ref": "#/$defs/bezugswert"}, {"$ref": "#/$defs/bohrungsbezug"}]}}
+      ]
+    },
+    "bezug_bohrung": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {"u": {"$ref": "#/$defs/bezugswert_bohrung"}, "v": {"$ref": "#/$defs/bezugswert_bohrung"}}
     },
     "ebene": {
       "oneOf": [
@@ -343,7 +371,7 @@
         "id": true, "typ": true, "funktion": {"$ref": "#/$defs/funktion"}, "passung": {"$ref": "#/$defs/passung"}, "toleranz": {"$ref": "#/$defs/toleranz"}, "rauheit": {"$ref": "#/$defs/rauheit"}, "form_lage": {"$ref": "#/$defs/form_lage"}, "huelle": {"type": "boolean"}, "bearbeitung": {"$ref": "#/$defs/bearbeitung"}, "behandlung": {"$ref": "#/$defs/behandlung_verweis"},
         "flaeche": {"$ref": "#/$defs/flaechenanker"},
         "positionen": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/punkt2"}},
-        "bezug": {"$ref": "#/$defs/bezug"},
+        "bezug": {"$ref": "#/$defs/bezug_bohrung"},
         "durchmesser": {"$ref": "#/$defs/wert"},
         "tiefe": {"$ref": "#/$defs/wert"},
         "durch": {"const": true},
@@ -367,7 +395,7 @@
         "norm": {"enum": ["ISO"]},
         "flaeche": {"$ref": "#/$defs/flaechenanker"},
         "positionen": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/punkt2"}},
-        "bezug": {"$ref": "#/$defs/bezug"},
+        "bezug": {"$ref": "#/$defs/bezug_bohrung"},
         "durch": {"const": true},
         "tiefe": {"$ref": "#/$defs/wert"},
         "gewindetiefe": {"$ref": "#/$defs/wert"},

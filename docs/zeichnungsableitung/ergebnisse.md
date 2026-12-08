@@ -11,9 +11,9 @@ Design: `docs/superpowers/specs/2026-11-16-zeichnungsableitung-design.md`. Plan 
 | Z1.0 Spike (API live) | erledigt 17.11. (`spike-z1.md`): alles ohne Dialog außer Bohrungsangaben; Modellmaße nur gefiltert brauchbar |
 | Z1.1 Spec-Erweiterung | umgesetzt (Branch `claude/zeichnungsableitung-recherche`) |
 | Z1.2 Freistich, Zentrierbohrung | offen (Skill `compiler-erweitern`) |
-| Z1.3 Zeichnen | umgesetzt: Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
+| Z1.3 Zeichnen | umgesetzt (04.12.: Teile mit Ursprung außerhalb, Abschnitt „Ursprung außerhalb“): Stufe 1 (Blatt, Ansichten) und 2 (Maße) 17.11., Stufe 3 (Bohrungsangaben) 19.11., Stufe 4 (Toleranzen, Rauheit, Form/Lage, Sammelangaben) und 5 (Übergabe an Z1.4, `zeichnung/zeichnung.json`) 28.11.; Nutzerentscheidungen 28.11. umgesetzt (Stiftbohrung ohne Rauheit, Rauheitsfeld, R-Maß frei) |
 | Z1.4 Prüfen | umgesetzt 28.11. (Abschnitt Z1.4), Fix-Welle nach dem Gesamtreview 28.11. (Abschnitt „Gesamtreview“) |
-| Z1.5 Firmenvorlage | vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
+| Z1.5 Firmenvorlage | 04.12.: Zeichnungsnummer, Werkstoff, Ausgabedatum aus der Zeichnung, Vorlagenreste entfernt (Abschnitt „Schriftfeld aus der Zeichnung“); vorgezogen 28.11.: Krampe-Format A3 quer, Sammelangaben in den Feldern (Abschnitt „Z1.5 vorgezogen“), Kurzschreibweise der Feldwerte, „DETAIL Z“/„AUSSCHNITT Z“ (Abschnitt „Kurzschreibweise, Detail und Ausschnitt“); A4/A4 quer liefert der Nutzer nach; Fertigungszeichnungen nur auf dem Firmenrechner |
 
 ## Z1.1 – was jetzt gilt
 
@@ -385,7 +385,7 @@ Meldungscode → Regel (`MELDUNG_REGEL` in `pruefen.py`):
 | `SAMMELANGABE_FEHLT`, `SAMMELANGABEN_NICHT_GESETZT` | Z-SAM-1 (Zeile der Sammelrauheit: Z-SAM-7) |
 | `EINZELHEIT_BUCHSTABE`, `SCHNITT_BUCHSTABE` | Z-ANS-2 |
 | `BEZUG_OHNE_KANTE`, `MITTELLINIE_NICHT_GEZEICHNET` | Z-ANS-1 |
-| `ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`, `ANGABE_ZU_NAH`, `ANSATZ_NICHT_FREI`, `LESBARKEIT`, `LESBARKEIT_UNGEPRUEFT`, `SCHRAFFUR_UNGELESEN`, `ANMERKUNG_NICHT_UMGEHAENGT`, `MASSE_NICHT_ANGEORDNET`, `HILFSLINIE_NICHT_MITTELLINIE`, `SAMMELANGABE_UEBERLAUF` | Z-LES-1 (Hinweis); Überlauf der Sammelrauheit: Z-SAM-7 |
+| `ANMERKUNG_KREUZT`, `ANMERKUNG_ZU_NAH`, `ANGABE_ZU_NAH`, `ANSATZ_NICHT_FREI`, `LESBARKEIT`, `LESBARKEIT_UNGEPRUEFT`, `SCHRAFFUR_UNGELESEN`, `ANMERKUNG_NICHT_UMGEHAENGT`, `MASSE_NICHT_ANGEORDNET`, `HILFSLINIE_NICHT_MITTELLINIE`, `SAMMELANGABE_UEBERLAUF`, `ANSICHTEN_ENG` (seit 04.12.2026) | Z-LES-1 (Hinweis); Überlauf der Sammelrauheit: Z-SAM-7 |
 | `FUNKTION_UNBESTAETIGT`, `LAUF_NICHT_BESTANDEN`, `ANSICHT_DICHT`/`_VOLL`, `EINZELHEIT*` (Ansichtswahl), `ANSICHT_GERATEN`, `ANSICHT_NICHT_GELOESCHT`, `SCHNITT_NICHT_*`, `RUECKLESEN_NICHT_GESCHLOSSEN`, `ZEICHNUNG_GEAENDERT`, `ZEICHNUNG_PLAN_VERALTET`, `PDF_VERWORFEN` | nur Bericht, mit Begründung (`NUR_BERICHT`); Kopfmeldungen setzen bestanden False |
 
 Live 28.11.2026 (frisches SolidWorks 2025): `swki zeichnung pruefen <spec> --lauf 1` auf den Läufen der Stufe 4
@@ -579,10 +579,10 @@ Schriftfeld links vom Logo, links vom Schriftfeld). Die Reserve für das Band (`
 | Feld (Eigenschaft) | Wert | Regel | BuchseZ | SpannplatteZ |
 |---|---|---|---|---|
 | Titel/ Benennung (`Benennung`) | `eigenschaften.Benennung`, sonst `name` | Z-SCH-1 | Führungsbuchse | Spannplatte |
-| Zeichnungsnummer | `eigenschaften.Zeichnungsnummer`, sonst `name` | Z-SCH-1 | BuchseZ | SpannplatteZ |
+| Zeichnungsnummer | seit 04.12.: `zeichnungsnummer`, sonst `eigenschaften.Zeichnungsnummer`, sonst `name` ohne Auftragspräfix; Eigenschaft der Zeichnung | Z-SCH-1 | BuchseZ | SpannplatteZ |
 | Erstellt durch (`Konstrukteur`) | „swki“ | Z-SCH-1 | swki | swki |
-| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
-| Werkstoff (`Material`) | `material` (wie bisher) | – | 1.7131 | 1.0503 |
+| Ausgabedatum (`DateCompleted`) | Baudatum (s. u.); seit 04.12. Zeichnungsdatum (Eigenschaft der Zeichnung) | Z-SCH-1 | 28.11.2026 | 28.11.2026 |
+| Werkstoff (`Material`) | `material` (wie bisher); seit 04.12. `werkstoff`, sonst `material`, Eigenschaft der Zeichnung | – (seit 04.12. Z-SAM-5) | 1.7131 | 1.0503 |
 | Allgemeintoleranz | „ISO 2768-m:1989“ (bis 28.11. „ISO 2768-1:1989 – m“) | Z-SAM-1 | ✓ | ✓ |
 | Oberfläche (allg.) (`Oberflächengüte`) | „Ra 3,2“ | Z-SAM-7 | ✓ | ✓ |
 | Werkstückkanten ISO 13715 | „−0,1 … −0,3“ | Z-SAM-6 | ✓ | ✓ |
@@ -616,7 +616,8 @@ gebaut wurden, tragen die alten Feldwerte im Teil: `zeichnen` und Prüfung melde
 neu bauen.
 `swki bestand abgleich` zählt die Feldwerte weder als neu noch als fehlend, eine Handänderung bleibt eine Änderung.
 
-**Ausgabedatum = Baudatum (Abweichung).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
+**Ausgabedatum = Baudatum (Abweichung; seit 04.12.2026 erledigt: Zeichnungsdatum, siehe „Schriftfeld aus der Zeichnung“
+unten).** Das Feld zeigt `DateCompleted` **des Teils**. `swki zeichnen` darf das Teil
 nicht ändern und speichern; das Zeichnungsdatum kann deshalb nicht dort stehen. Weglassen hätte Z-SCH-1 gebrochen
 (Ausgabedatum ist Pflichtfeld). Es steht das Datum des Baus.
 
@@ -808,14 +809,728 @@ Offen: Ein Blatt, auf dem die Einzelheit im Blattmaßstab bleibt, kommt bei den 
 - Offen beim Nutzer: Härtestil als Hausregel (ISO 15787:2016 empfohlen oder DIN 6773); Angabe „darf nicht behandelt
   werden“ (z. B. weich bleibendes Gewinde) hat noch kein Feld; PDF-Kandidaten (iTeh-Auszug ISO 15787:2016) brauchen OK.
 
+## Teile aus Baugruppen-Aufträgen zeichnen (29.11.2026)
+
+Eine Teil-Spec in einem Baugruppen- oder Änderungs-Auftrag hat keine eigenen Läufe; gebaut und geprüft wird sie im Lauf
+der Baugruppe (Design §5). `swki.pruefung.teillauf` löst das auf: Hat die Teil-Spec keine `<teil>.lauf-N.protokoll.json`,
+sucht es im selben Ordner die Specs mit `art: baugruppe` oder `aenderung` (ohne Freigabe-Kopien), deren Lauf-Protokolle
+`teile["<teil>.yaml"]` tragen. Mehrere solche Specs: `TEIL_LAUF_MEHRDEUTIG`; Läufe vorhanden, aber keiner baut das Teil:
+`TEIL_NICHT_IM_LAUF`. Je Lauf liefert es das Teilprotokoll (Maßplan), die Teildatei im Lauf-Ordner (Baugruppe:
+`<auftrag>_<name>.sldprt`; Änderung: `<name>.SLDPRT` aus `neue_dateien`) und „bestanden“: Lauf der Baugruppe bestanden
+(Bau, `swki pruefen`, Prüfer), Teil gebaut und Teilprüfung im Prüfbericht bestanden (Baugruppe unter der Komponenten-ID,
+Änderung unter dem Dateinamen; fehlt sie: nicht bestanden). Eigene Läufe haben Vorrang, dann bleibt alles wie bisher.
+
+- `swki zeichnen`, `swki zeichnung pruefen`, `durchlauf --zeichnung` nehmen den letzten bestandenen Lauf der Baugruppe;
+  `--lauf N` zeichnet auch einen ungeprüften Lauf (Meldung `LAUF_NICHT_BESTANDEN` mit Grund). `durchlauf --zeichnung` baut
+  für ein solches Teil nie (das Teil entsteht im Lauf der Baugruppe) und nennt die Baugruppe. Der Zeichnungsprüfer
+  bekommt nur die Freigabe-Kopie des Teils.
+- Dateien: Prüfbericht und Urteil heißen nach der Teil-Spec mit der Laufnummer der Baugruppe
+  (`<teil>.lauf-N.zeichnung.pruefbericht.json`, `<teil>.lauf-N.zeichnungspruefer.json`); die Übergabe heißt
+  `lauf-N/zeichnung/<teil>.zeichnung.json`, damit sich zwei Teile eines Laufs nicht überschreiben (Einzelteil-Läufe
+  behalten `zeichnung.json`). Gleicher Zeichnungsname zweier Teile eines Laufs: `ZEICHNUNG_NAME_BELEGT`.
+- Freigabe: Jede Teil-Spec hat im Baugruppen- und Änderungs-Auftrag einen eigenen Eintrag in `freigabe.json` samt Kopie
+  und `anforderungen`; `pruefe_freigabe` und `funktionen_veraltet` gelten für sie unverändert (wie beim Einzelteil).
+  Gilt die Freigabe der Baugruppe bzw. Änderung nicht mehr, weil ein **anderes** Teil geändert wurde, steht das als
+  Meldung `FREIGABE_AUFTRAG_VERALTET` (nur Bericht) im Ergebnis, ohne zu sperren. Bei einer Änderung zeichnet
+  `swki zeichnen` aus der Freigabe-Kopie, aus der auch gebaut wurde.
+- Bindung an das Teil (Review-Fix 29.11.2026): Das Teilprotokoll im Lauf der Baugruppe bzw. Änderung trägt `baustand`
+  (SHA-256 der Freigabe-Kopie laut `freigabe.json` und der gebauten Spec, geschrieben von `swki bauen`, auch bei
+  übernommenen Teilen, und vom Bestands-Bau, vor dem Bau). Ist das Teil selbst nach dem Lauf neu freigegeben (andere
+  Kopie), gilt seine Freigabe nicht mehr (Anforderung geändert, nicht neu freigegeben), ist seine
+  Spec geändert (Baugruppe: Arbeitsdatei samt Bauweg; Änderung: Freigabe-Kopie) oder nennt die Baugruppe es nicht mehr,
+  ist der Lauf für das Teil `veraltet`: nie bestanden (`swki status` Empfehlung `baugruppe` mit Grund), `swki zeichnen`
+  und `zeichnung pruefen` brechen auch mit `--lauf N` ab (`TEIL_LAUF_VERALTET`) – nie Zeichnung mit neuem Soll auf dem
+  alten Teil. Läufe ohne `baustand` (vor dem 29.11.2026): Freigabezeitpunkt des Teils nach Laufbeginn gilt als
+  Neufreigabe; eine Neufreigabe der Baugruppe stempelt alle Teile neu, alte Läufe gelten dann für alle Teile als
+  veraltet (neu bauen, Unverändertes wird übernommen). Den Bauweg eines solchen alten Laufs prüft nichts (offen).
+- Fehler werden nicht mehr verschluckt: `swki status` meldet `TEIL_LAUF_MEHRDEUTIG`, `TEIL_NICHT_IM_LAUF`,
+  `TEIL_LAUF_SPEC_UNLESBAR` (unlesbare YAML im Ordner, sie könnte die Baugruppe sein) und `TEIL_LAUF_PROTOKOLL_UNLESBAR`
+  (Protokoll oder Prüfbericht kein JSON) als Empfehlung `fehler` mit `code`; ohne Lauf der Baugruppe heißt die Empfehlung
+  `baugruppe` (nie Erstbau des Teils allein); `swki bericht` bricht in beiden Fällen klar ab.
+- `swki status` nennt für ein solches Teil die Läufe der Baugruppe (`baugruppe`, Empfehlung `bestanden` oder
+  `baugruppe`); `swki bericht` schreibt `<teil>.bericht.md` (bericht.md gehört der Baugruppe), der Bericht der Baugruppe
+  zeigt keine Zeichnungen ihrer Teile.
+- Im Auftrag AP68-Pruefstation-Rev2 (29.11., nur gelesen): Rutsche, Kamerahalter und Kamerasäule lösen auf Lauf 3 von
+  `pruefstation_rev2.yaml` auf (bestanden, Teildateien vorhanden). Kamerahalter und Kamerasäule haben eine veraltete
+  Teil-Freigabe (Arbeitsdatei am 29.11. geändert: `halbzeug`, `verfahren`, `funktion`, Eigenschaft Halbzeug entfernt;
+  `swki zeichnen` bricht mit FREIGABE_VERALTET ab), die Rutsche zeichnete mit FREIGABE_AUFTRAG_VERALTET (seit der Nutzerentscheidung vom 29.11. entfällt ihre Zeichnung: ABS, Druckteil). Lauf 3 ist vom
+  16.11., vor Z1.5: Den Teilen fehlen die Schriftfeld-Eigenschaften (SCHRIFTFELD_EIGENSCHAFT_FEHLT, Z-SCH-1) – für eine
+  prüfbare Zeichnung braucht es nach der neuen Freigabe der Änderung einen neuen Lauf.
+
+## Nutzerentscheidung 29.11.2026: Zeichnungsableitung nur für spanend gefertigte Teile
+
+Wörtlich (Präzisierung, ersetzt „Alle Teile, die am Ende 3D gedruckt werden, müssen nicht in die Zeichnungsableitung“):
+Zeichnungsableitung nur für Teile, die gefräst, gedreht, geschliffen oder erodiert werden. Additiv gefertigte Teile und
+Kaufteile (dazu zählen Normteile und Profile wie profil_40x80) werden nicht abgeleitet.
+
+- Form nach Design §4.1: `verfahren` bleibt das Grundverfahren, neu `druck` (additiv) neben `fraesen` und `drehen`;
+  Schleifen und Erodieren stehen weiter als `bearbeitung` am Feature (ein geschliffenes Drehteil hat `verfahren: drehen`),
+  deshalb kein `schleifen`/`erodieren` in `verfahren`. Prüfsumme wie bisher nur, wenn `verfahren` vorhanden ist.
+- `swki.zeichnung.pflicht`: `verfahren` fraesen/drehen → zeichnen; `druck` oder `art: kaufteil` → `swki zeichnen`,
+  `swki zeichnung pruefen` und `durchlauf --zeichnung` zeichnen nicht und melden `ZEICHNUNG_ENTFAELLT: <teil> – <Grund>
+  (Nutzer 29.11.2026)` (Ergebnis `entfaellt: true`, kein Fehler, `durchlauf --zeichnung` baut dann auch nicht). Ohne
+  `verfahren` wird rückwärtskompatibel gezeichnet, mit Meldung `VERFAHREN_FEHLT`; ohne `verfahren` mit typischem
+  Druckwerkstoff (ABS, PLA, PETG, ASA, PA12, exakt verglichen) entfällt die Zeichnung mit dem Hinweis „verfahren setzen“.
+  `swki validieren` meldet einen Druckwerkstoff ohne `verfahren` als Hinweis (`art: zeichnung`, Pfad `verfahren`).
+- Beide Codes stehen in `NUR_BERICHT` (kein Mangel der Zeichnung). Die Referenzen `buchse/buchse.yaml` und
+  `stil/spannplatte.yaml` haben kein `verfahren` und bleiben so (Prüfsumme, Wiederverwendung); der Live-Test
+  `test_live_zeichnen.test_zeichnen` erwartet dort `VERFAHREN_FEHLT`. Die Z-Referenzen tragen `verfahren`.
+- Offen: Eine Teil-Spec, die nur ein Profil oder Kaufteil nachbildet (in AP68-Pruefstation-Rev2 `profil_40x80`,
+  `nutenstein`, je `art: teil` ohne `verfahren`: gezeichnet mit `VERFAHREN_FEHLT`), erkennt swki
+  nicht sicher; dort setzt der Nutzer künftig `verfahren` bzw. zeichnet sie nicht. Die Rutsche-Spec des Nutzers bleibt
+  unverändert (ABS ohne `verfahren`: Zeichnung entfällt mit Hinweis; ebenso `kabelbindersockel`).
+
+## Lochbild-Maße und Zeichnungshinweise (Nutzer 29.11.2026, Prüfstation AP 6.8)
+
+**Bohrungsbezug.** An `bohrung`/`normbohrung` darf eine Achse von `bezug` eine Liste je Position sein, mit
+`{bohrung: n}` (Nummer ab 1 wie `instanz`) für „Abstand zur Bohrung n“. Der Skizzierer bemaßt zwischen den beiden Punkten
+(gleiche Lage: Ausrichtung, kein Maß 0); roh im Maßprotokoll ist der Unterschied der Koordinaten (`=(SZ1+SA) - (SZ1)`),
+also trägt das Zeichnungsmaß die Toleranz des Parameters im Ausdruck (`toleranzen`). Bauweg wie jeder `bezug`;
+`validieren` prüft Listenlänge, Nummer, Selbstbezug und Zyklen. Kamerasäule: `v: ["-rand", {bohrung: 1}]` mit
+`"=SZ1+SA"`, `SA` ±0,02. Kamerahalter: u 1 → 2 (21), 2 → 3 (10,5), 3 zum Rand; v 1 zum Rand, 2 fluchtet, 3 → 1 (44,14);
+`T3`, `A2` ±0,1 – so hängt kein toleriertes Maß am Rand (eine Randlage mit `=KY-T3/2` trüge ±0,1 mit). Das Maß 10,5
+trägt T3 ±0,1 (Nutzerentscheidung offen). Ein anderes Feature als Ziel gibt es noch nicht.
+Zeichnung: zwischen versetzten Bohrungen misst `AddDimension2` schräg (live 45,37 statt 10,5); `_ersetze` setzt das
+Zeichnungsmaß dann achsgebunden (`AddHorizontalDimension2`/`AddVerticalDimension2`).
+
+**Zeichnungshinweise.** Top-Level `zeichnungshinweise: ["Innenkanten R ≤ 1"]`, Anforderung (Prüfsumme nur wenn
+vorhanden, alte Freigaben bleiben gültig). Krampe: in die Bemerkung nur, wenn die ganze Bemerkung ohne Verkleinerung
+passt (Breite ohne SolidWorks aus den Vorschüben der Century Gothic, kalibriert an 62,1 mm); die Bemerkung belegt
+62,1 von 67,5 mm, praktisch kommt jeder Hinweis als Notiz in ein Band über dem Schriftfeld links vom Logo (Platz im
+Layout reserviert). SW-Rückfall: Zeile im Band. Regel Z-SAM-8 (Projekt, Nutzer 29.11.2026), Prüfung am PDF, ohne PDF
+nicht geprüft; Meldungen `ZEICHNUNGSHINWEIS_FEHLT`/`_NICHT_GESETZT` (Z-SAM-8), `_UEBERLAUF` (Z-LES-1).
+`stiftbohrung` H7 ist bestätigt (Nutzer 29.11.2026), `FUNKTION_UNBESTAETIGT` entfällt dort.
+
+**Live 29.11.2026.** `test_live_bemassungsbezug.py` 12/12 (neu: Lochbild voll bestimmt, Gleichung treibt den Abstand).
+`test_zeichnen_lochbild[krampe]` (Referenz `tests/referenz/zeichnung/lochbild_z.yaml`), noch nicht bestanden:
+
+- Lauf 1: 15,00 ±0,02 und 21,00 ±0,10 als Zeichnungsmaß im PDF, „Innenkanten R ≤ 1“ über dem Schriftfeld. 10,5 und
+  44,14 ohne Toleranz: `AddDimension2` maß schräg (45,37). Die Notiz lag auf der Schriftfeldlinie.
+- Korrekturen: achsgebundener Rückfall in `_ersetze` (nur per Attrappe belegt), Band 6 + 1 mm.
+- Lauf 2 (SolidWorks dabei nicht frei: fremde, ungespeicherte STEP-Baugruppe DB_3000_Brecheinheit und eine Zeichnung
+  offen, kein Neustart möglich): die Notiz steht frei über dem Schriftfeld; das neue Maß misst jetzt den richtigen
+  Wert und sitzt auf den Bohrungsmitten, aber der Vergleich mit den Bezugspunkten des Modellmaßes scheitert (Hilfslinien
+  der Modellmaße 5,8 mm entlang der eigenen Hilfslinie neben der Mitte), dazu BEZUG_OHNE_KANTE an allen Lagemaßen der
+  Bohrungen. In Lauf 1 kam beides nicht. Ursache offen (fremde Sitzung oder Geometrie der Senkung/Mittelpunktsmarke).
+- `ANGABE_ZU_NAH` (f3 neben „10,50“, Z-LES-1) in beiden Läufen; im Test erlaubt, Lage der Angabe offen.
+- Offen: Wiederholen auf freiem, frisch gestartetem SolidWorks, danach `test_live_normbohrung.py`, die
+  Regressions-Suite (`tests/referenz`, mindestens `stil`), `test_live_zeichnen.py` und `test_live_zeichnung_pruefen.py`.
+
+## Ursprung außerhalb (Plan 2026-12-04, Aufgabe A, Punkte 1–5)
+
+Anlass: Urteile des Zeichnungsprüfers zu Kamerahalter und Kamerasäule Rev2 (lauf-6, Maschinenkoordinaten). Plan
+`docs/superpowers/plans/2026-12-04-zeichnung-ursprung-aussen.md`. Referenz `tests/referenz/zeichnung/ursprung_z.yaml`
+(Winkel nach dem Kamerahalter), Live-Test `test_live_zeichnen.test_zeichnen_ursprung_aussen`.
+
+Was jetzt gilt:
+- **Quadermodell** (`swki/zeichnung/quader.py`): Flächenlagen aus der Spec ohne SolidWorks und ohne Schnellbau
+  (Standard-, Versatz-, Flächenebenen; rechteck, polygon, kontur, kreis, langloch; blind, mittig, durch_alles).
+  Was es nicht kennt, steht in `fehlt`; dann bleibt der Maßplan wie bisher.
+- **1 – Lagen nie zum Ursprung** (`ursprung.py`): Liegt der Ursprung auf der Messachse außerhalb des Teils, entfällt
+  jedes Lagemaß zum Ursprung und jeder Ebenenversatz am Grundkörper (nur Größe) und an Elementen, die bündig an einem
+  früheren Aufsatz liegen; kann das Quadermodell es nicht entscheiden, bleibt es mit `MASSBEZUG_UNGEPRUEFT` (nur
+  Bericht; Drehteile ausgenommen); sonst wird es ein neues Maß (Quelle `neu`, `geometrie.modellachse/von/bis`) zur nächsten
+  Fläche aus `bezuege`, ohne solche zur nächsten Anlagefläche (Flächenanker eines `bezug`) oder Außenfläche. Die Toleranz
+  des treibenden Parameters geht mit. `zeichnen` setzt es zwischen zwei Kanten quer zur Achse in der ersten Ansicht,
+  die beide zeigt (`_kantenmasse_setzen`, Wert gegen den Plan geprüft). Liegt der Ursprung im Teil (Spannplatte), bleibt
+  alles wie bisher. Kamerahalter: 172, 17,9, 208,3 entfallen, neu 7,5 von der Anlagekante X −187 zu Schenkel B.
+- **2 – Doppelte Maße:** gleiche Strecke (Modellachse, von, bis) aus mehreren Features nur einmal, die Toleranz eines
+  entfallenden geht auf das bleibende über; die Tiefe eines Schnitts, der durch das Material geht, entfällt.
+- **3 – Gewinde mit Bohrtiefe:** bei `tiefe` ≠ `gewindetiefe` die Zeile „Kernloch 16 tief“ unter dem Kopf („2 × M5 – 14
+  tief / Kernloch 16 tief / Senkung Ø5 × 90°“). Wortlaut nach dem Plan; recherche.md Kap. 5 hat dazu nur C („M6 × 12 /
+  Ø5 × 16“, unsicher) – **Nutzer entscheidet**. `pruefe_gewinde` prüft die Zeile gegen die Spec, nicht gegen den
+  Plantext (der Fehlschluss aus „Offen“ entfällt).
+- **4 – Angaben von der Eintrittsseite:** Seiten- bzw. Draufsicht entsteht auf der Seite, von der Bohrungen eintreten
+  (`seite_rechts`/`unter`, Projektionsmethode 1), die weiteren Rollen sind die Gegenseiten. Die Betrachterseite jeder
+  Ansicht liest `zeichnen` an der Ansicht (`ModelToViewTransform`, an der Hauptansicht geeicht; sonst Tabelle und
+  `ANSICHT_RICHTUNG`); eine Angabe nur von der Gegenseite meldet `ANGABE_GEGENSEITE` (Z-ANS-1). Live stimmten Tabelle
+  und Ansicht überein.
+- **5 – Maßstab nach Teilgröße:** der Maßstab aus den sichtbaren Kanten je Ansicht (`GetOutline` umfasst die
+  eingefügten Maße – beim Kamerahalter bis zum Maschinenursprung), Format und Plätze aus dem Umriss, wenn er bei diesem
+  Maßstab auf ein Format des Satzes passt (`layout.anordnen_mit_umriss`); sonst Format und Plätze aus den Kanten in
+  der Freifläche mit dem meisten Spielraum. `FORMAT_ERSATZ` nur, wenn das gewollte Format im Satz fehlt. Vorzugsreihe
+  unverändert (ISO 5455, Vergrößerung nur auf A4, das der Krampe-Satz nicht hat).
+
+Live 04.12.2026 (je Test frisches SolidWorks 2025, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`):
+vorher 14/18, nachher 15/19 (neu `test_zeichnen_ursprung_aussen`: A3 1:1, keine Maschinenkoordinaten, 5,00 im Schnitt,
+„Kernloch 10 tief“, Angabe der M3 in der Ansicht von −X); die vier Lochbild-Fälle sind mit denselben Befunden wie vorher
+rot (Aufgabe B). Drei Zwischenstände waren schlechter und sind behoben: nur Kanten für die Plätze →
+Stiftangabe der Spannplatten auf Maßlinien; Format nach den Kanten → LochbildZ im SW-Rückfall auf A4 mit gekreuzter
+Bohrungsangabe; erste statt geräumigster Freifläche → oberste Maßreihe der UrsprungZ außerhalb des Rahmens.
+
+Kopien der Prüfstation (lauf-6-Teile und freigegebene Specs, Scratch-Auftrag `<arbeitsordner>/Z1-URSPRUNG-PRUEFSTATION`,
+ohne Freigabe über einen Treiber gezeichnet, nur zur Ansicht):
+- Kamerahalter: A3 1:1 (vorher 1:2); keine Maschinenkoordinaten, keine Ursprungs-Mittellinien; Ansicht von −X mit der
+  Angabe „3 × Ø3,4 – durch / Senkung …“ an sichtbaren Senkungen; 60 einmal, keine Langlochtiefe; 7,5 im Schnitt A-A.
+  Maschinell nicht bestanden nur wegen der bekannten Lücken unten.
+- Kamerasäule: A3 1:2 (210 lang); 187 und 256,8 entfallen; Ansicht von +Z mit „M5 – 12 tief / Kernloch 14 tief“,
+  „17,00 ±0,10“ jetzt dauerhaft; Kernloch-Zeilen an allen Gewinden. Maschinell bestanden (Hinweis Z-LES-1: „200,00“
+  in der Lücke zwischen den Ansichten gekreuzt).
+
+Offen (Stand nach der Nachbesserung unten):
+- ~~Lagemaß zur Langlochmitte ohne Kante~~, ~~Tiefenmaße im Frässchnitt~~, ~~„SCHNITT A-A“ von Hilfslinien gekreuzt~~:
+  erledigt (Nachbesserung A). ~~Kamerasäule: „200,00“ in der Lücke zwischen Haupt- und Seitenansicht gekreuzt (Hinweis
+  Z-LES-1)~~: erledigt (Abschnitt „Maße außen an der eigenen Ansicht“, 04.12.2026).
+- Vergrößerung (2:1) gibt es nur auf A4; der Krampe-Satz hat kein A4, kleine Teile kommen deshalb höchstens auf 1:1.
+
+### Nachbesserung A (04.12.2026): Kamerahalter maschinell bestanden
+
+Befunde der Kopie (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`), jeweils allgemein gelöst:
+- **Lage zur Langlochmitte** (`BEZUG_OHNE_KANTE`, `MASS_NICHT_DAUERHAFT` an „17 ±0,1“): Ein Bezugspunkt ohne Kante in
+  der Mitte zweier gleicher Bögen eines Features (`mittellinien.langloch`) bekommt die Mittellinie des Langlochs quer
+  zur Messrichtung, über das Langloch + 3 mm (`langloch_linie`, nicht über den Körper); die Hilfslinie dort wird
+  Mittellinie. Ein toleriertes Maß wird dauerhaft an der Bogenmitte auf der Seite der Maßlinie (`bogen_des_langlochs`,
+  gleiche gemessene Koordinate; Bogenbedingung Mitte `IDimension.SetArcEndCondition`, falls der Wert abweicht) – live
+  „17,00 ±0,10“ nach dem Wiederöffnen; ein untoleriertes bleibt Modellmaß an der Mittellinie (Rückleser: Punkt auf
+  einer Konstruktionslinie der Ansicht). Gezeichnet wird nur die Linie, die ein Maß als Bezug braucht – keine Marke an
+  jedem Langloch. Seit dem **Nutzerentscheid 05.12.2026 („Ja, nur dann“)** ist das die Regel, keine Abweichung mehr:
+  Mittelpunktkreuze an den Bögen eines Langlochs und seine Mittellinie nur, wenn ein Maß an ihnen hängt; sonst gilt
+  weiter „keine automatischen Langloch-Marken“ (18.11.). Umsetzung im Abschnitt „Nachbesserung Prüfstation lauf-6“.
+- **Tiefenmaße im Frässchnitt** (D1@f1 10, D1@f5 1,5): der Bezugspunkt lag im Material (die Stufe sitzt dahinter, die
+  Kante derselben Lage beginnt erst 15 mm weiter). Bezugspunkte ohne Kante ohne Mittenbezug werden umgehängt
+  (`dauerhaft_machen(umhaengen=…)`): je Punkt die der Maßlinie nächste sichtbare gerade Kante quer zur Messrichtung auf
+  derselben Geraden (`kante_auf_gerade`), als Zeichnungsmaß mit Wertprüfung; entlang der Hilfslinie zählt die Lage
+  dann nicht (`bezuege_abweichung(nur_mess=…)`). Nur in Schnittansichten; gelingt es nicht, bleibt `BEZUG_OHNE_KANTE`.
+- **Lesbarkeit**: (a) gleich lange, um die halbe Spanne versetzte Maße (Langlochlage 30 und Bogenabstand 30): klemmt
+  die Zahl, kommen Lagen direkt neben den kreuzenden Hilfslinien bzw. außen neben der Spanne dazu
+  (`reihen._ausweichlagen`, nur im Klemmfall – vorher blieb die erste, gekreuzte Lage; beim Kamerahalter steht „30,00“
+  jetzt außen unter der Spanne). (b) Hilfslinien durch „SCHNITT A-A“: das Maß wechselt die Seite der Ansicht
+  (`_seitenwechsel`, nur an Beschriftungen mit mehr als zwei Zeichen, nicht an Maßzahlen und Kennbuchstaben; die
+  Zielseite bleibt fest – live pendelte das Maß sonst je Runde, und an Kennbuchstaben verschob der Wechsel bei der
+  UrsprungZ den Konflikt nur auf die andere Seite). (c) Bohrungsangabe zu nah an einer Maßlinie (Text 51 × 15 mm
+  zwischen Rahmen, Nachbaransicht und Maßen; offline gegen die Endlage geprüft: keine der 16 Lagen frei): weitere Lagen
+  (60°/120°/240°/300°, 45 mm, Text auch auf der anderen Seite des Hinweislinienendes), die erst nach allen freien der
+  ersten 16 und nach der dreizeiligen Form zählen.
+- Live (frisches SolidWorks 2025, Kopie über den Scratch-Treiber): Kamerahalter `zeichnung pruefen` bestanden, keine
+  Mängel (Meldungen nur LAUF_NICHT_BESTANDEN, SCHRIFTFELD_EINGEPASST, MASS_ENTFAELLT); Kamerasäule wie vorher
+  (bestanden, Hinweis „200,00“). Offen am Blatt (kein Prüfbefund): die Hinweislinie der M3-Angabe kreuzt die Maßlinie
+  von „16,35“; die Hilfslinie von „7,50“ im Schnitt läuft durch die Schraffur des Stegs (Kantenmaß aus Aufgabe A).
+
+### Review 04.12.2026 zu Aufgabe A (4c8952c..264ec6e)
+
+- **Grundkörper „nur Größe“** nur bei genau einem Rechteck oder Kreis (`ursprung._einfacher_grundkoerper`); ein Polygon
+  oder mehrere Elemente bekommen neue Lagen zu den Hüllflächen (L-Profil: 50/10 in x, 40/10 in y), neue Maße gleicher
+  Strecke einmal.
+- **Bündig** über die Größe nur bei Rechteck, Kreis, Langloch; bei Polygon/Kontur zählt nur der gemessene Punkt (eine
+  innere Ecke behält ihr Maß).
+- **Doppelmaße** nur, wenn sich die Quader quer zur Achse berühren oder überlappen; mit abweichender Toleranz bleiben
+  beide (die engere ging sonst verloren). Was entfällt, meldet `MASS_ENTFAELLT` (Bericht, `NUR_BERICHT`).
+- **Toleranz am neuen Lagemaß** nur, wenn es sich mit dem Treiber um ±1 ändert (`ursprung.steigung`, numerisch über das
+  Quadermodell); bei −1 mit getauschten Abmaßen, sonst `TOLERANZ_NICHT_UEBERTRAGEN` (Z-TOL-1).
+- **Neues Lagemaß zur Mitte**: beim Rechteck auf die nähere Rechteckkante; bei Bohrung, Kreis, Langloch über die
+  Kreiskante, die die Ansicht als Kreis zeigt (`zeichnen._kreis_quer`, Bogenbedingung Mitte); Ansichten mit solchen
+  Kantenmaßen bleiben, auch ohne Modellmaß (`_kantenmass_rollen`). Nur mit Attrappen belegt, live ohne Fall.
+- **Tiefe eines durchgehenden Schnitts / Doppelmaße bei Ursprung innen** (Entscheidung über den Organizer: darf
+  entfallen, nie still): Regression an echten Protokollen alt (4c8952c) gegen neu – Stehlager (SBREF lauf-4) Unterteil
+  `D1@f4` 50 und Deckel `D1@f3` 50 (Lagerbohrung geht durch), Motorhalter Motorbock `D1@f2_skizze` 60 (= Höhe des
+  Grundkörpers); jeweils mit `MASS_ENTFAELLT`. Stehlager MESSREF lauf-1, Motorhalter-Grundplatte, Spannplatte:
+  unverändert.
+- `MASSBEZUG_UNGEPRUEFT` entfällt, wenn der Ursprung in der Hülle der bekannten Aufsätze liegt; beim Ebenenversatz sagt
+  die Meldung „Ebenenversatz entfällt wie bisher“. `ANSICHT_RICHTUNG` auch bei gedrehter Hauptansicht ohne Tabelle,
+  wenn eine Angabe eine Eintrittsseite hat (BuchseZ hat keine – live gab die erste Fassung dort eine fremde Meldung).
+- Testdaten: Specs und Protokolle der Prüfstation aus `tests/zeichnung/daten` entfernt; die Tests laufen auf
+  `zeichnung/ursprung_z.yaml` (mit dem Maßprotokoll ihres Live-Baus, `daten/ursprung_z.protokoll.json`) und der
+  synthetischen `daten/saeule_z.yaml` (Protokoll von Hand, nur die nötigen Einträge).
+- Nachgezogen: ein Aufsatz, der über das Teil hinausragt, bildet selbst die Hüllfläche – seine eigenen Kanten sind kein
+  Bezug (sonst „bündig mit der Bezugsfläche“, die Lage entfiel still); Umhängen an Kanten gleicher Lage nur in
+  Schnittansichten (ungeschnitten bleibt `BEZUG_OHNE_KANTE`, dort liegt der Bezug meist verdeckt); lehnt SolidWorks ein
+  Kantenmaß ab, kommt wieder die nächste passende Ansicht; der ganze Plan von Spannplatte und Buchse ist gegen den Stand
+  vor Aufgabe A festgehalten (`daten/plan_vor_aufgabe_a.json`, einzige Änderung die Kernloch-Zeile der M6).
+- Grenzen: „geht durch“ stützt sich nur auf das Quadermodell (nicht auf das Blatt); `stil/vorher/spannplatte` war nicht
+  in der Regression (kein echtes Protokoll); `ANSICHT_RICHTUNG` ohne Tabelle nur, wenn eine Angabe eine Eintrittsseite
+  hat (enger als im Review verlangt); Kantenmaß zur Mitte und der Erhalt der Ansicht (5, 7) nur mit Attrappen belegt;
+  Grundkörper aus mehreren Elementen nicht eigens getestet (nur Polygon).
+- Offen (Review 11–13): Kontur mit Bogen am Rand, U-Lücke, Kantenmaße in der Obergrenze je Ansicht – nicht bearbeitet.
+
+Live 04.12.2026 (je Test frisches SolidWorks 2025, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`): 15/19
+wie vorher; rot nur die vier Lochbild-Fälle (Aufgabe B; `test_zeichnen_lochbild[krampe]` auf dem Stand 264ec6e mit
+demselben Befund „10,50 ±0,10“ gekreuzt nachgefahren). Zwei Zwischenstände waren schlechter und sind behoben: die
+erste Fassung von `ANSICHT_RICHTUNG` meldete bei BuchseZ (2 Fälle rot); der Seitenwechsel an „A“ schob bei der
+UrsprungZ „16,00“ auf den linken Kennbuchstaben (Stand 264ec6e dort grün, nachgefahren mit Diagnose-Plugin).
+`test_zeichnen_ursprung_aussen` ist verschärft: die bisher erlaubten Befunde (Langlochmitte, Frässchnitt, „SCHNITT A-A“,
+`MASS_NICHT_DAUERHAFT` an „12 ±0,1“) sind jetzt Fehler, „12 ±0,1“ muss das Wiederöffnen überstehen; erlaubt bleibt
+`MASS_ENTFAELLT` und die gekreuzte Kennung „A“ (offen). Nach der Nachfrage zum Review (Umhängen nur im Schnitt, eigene
+Kanten kein Bezug, Kantenmaß-Rückfall) live nachgefahren: Kamerahalter-Kopie bestanden ohne Mängel, Kamerasäule
+unverändert (Maße, Ansichten, Meldungen wie vorher), UrsprungZ, Spannplatte, SpannplatteZ (Zeichnen und Prüfen) grün.
+
+## Schriftfeld aus der Zeichnung, Lochbild (Plan 2026-12-04, Aufgabe B, Punkte 6–9)
+
+Entscheidungen des Organizers 04.12.2026: Felder in der Zeichnung setzen statt im Teil; Ausgabedatum gleich mit; Reste
+der Vorlage entfernen; Lauf gilt weiter, wenn sich nur Zeichnungsfelder ändern. `swki freigeben` blieb verboten.
+
+**Das Teil bleibt unverändert (Sonde 04.12.2026).** Die Felder des Krampe-Formats sind `$PRPSHEET`-Notizen, sie zeigen
+Eigenschaften des Teils. `INote.PropertyLinkedText` lässt sich setzen (get/set). Im Blattformat **dieser** Zeichnung
+(`EditTemplate`) zeigen die Feldnotizen Zeichnungsnummer, Werkstoff und Ausgabedatum danach `$PRP:"…"`, also die
+Eigenschaft der Zeichnung. Die `.slddrt` bleibt unberührt. Die Verknüpfung übersteht Speichern und Wiederöffnen; die
+SHA-256 der Teile blieb gleich (Sonde, Live-Tests, Kopien der Prüfstation: lauf-6-SHA vorher = nachher).
+`toleranzangaben.ZEICHNUNG_FELDER` = Zeichnungsnummer, Material, DateCompleted. Das Umhängen läuft nach dem letzten
+`SetupSheet5` (das Format wird dort neu geladen). Hält eine Verknüpfung nicht oder fehlt die Notiz:
+`SCHRIFTFELD_VERKNUEPFUNG` (Z-SCH-1). `swki bauen` schreibt die Teil-Eigenschaften wie bisher (`swki bestand abgleich`
+bleibt gleich); `SCHRIFTFELD_EIGENSCHAFT_FEHLT` fragt die drei Felder im Teil nicht mehr ab.
+
+- **6 – Zeichnungsnummer.** Spec-Feld `zeichnungsnummer` (Schema: dateinamensicher `^[A-Za-z0-9][A-Za-z0-9._-]*$`, bis
+  40 Zeichen). Vorrang: Feld, dann Eigenschaft `Zeichnungsnummer` (bisheriger Weg), dann der **Name ohne
+  Auftragspräfix**. Begründung des Rückfalls: Ein Änderungsauftrag übernimmt Teile aus dem Lauf eines früheren
+  Auftrags. Deren Name trägt dessen Dateinamen „<Auftrag>_<Name>“ (`auftrag.dateiname`), z. B.
+  „AP68-Pruefstation_Kamerahalter_Rev2“ im Auftrag „AP68-Pruefstation-Rev2“. Das Präfix ist dort Ablageinformation,
+  keine Nummer. Abgeschnitten werden führende `_`-Segmente nur, wenn sie einen Bindestrich tragen (Auftragskürzel) und
+  der Auftragsname wörtlich mit ihnen an einer Wortgrenze beginnt. „Formplatte_DS“, „Anschlag_Neu“, „Lagerdeckel_Rev“
+  und „BuchseZ“ bleiben (Unit-Test). Auch „Kamerahalter_Rev2“ ist mit 44 mm breiter als das Feld (37,5 mm bei 3,5 mm
+  Schrift). Dann meldet `ZEICHNUNGSNUMMER_LANG` (nur Bericht): `zeichnungsnummer` setzen; `_schriftfeld_einpassen`
+  verkleinert wie bisher. Datei und PDF heißen weiter wie die Nummer (`zeichnungsname(spec, auftrag)`), ebenso die
+  Prüfung von `ZEICHNUNG_NAME_BELEGT`.
+- **7 – Werkstoff.** Spec-Feld `werkstoff` (z. B. „EN AW-6061-T6“), Rückfall `material`. Trägt der Bibliotheksname einen
+  Klammerzusatz („6061-T6 (SS)“), meldet `WERKSTOFF_BIBLIOTHEKSNAME` (nur Bericht), dass `werkstoff` gesetzt werden
+  soll. Geprüft wird das Feld Werkstoff am PDF unter **Z-SAM-5**; der Regeltext nennt jetzt „Werkstoff, Behandlung und
+  Halbzeug“. `Material` im Teil bleibt `material`.
+- **Prüfsumme.** `zeichnungsnummer` und `werkstoff` stehen in `OPTIONAL_TEIL` wie `zeichnungshinweise`: Anforderung,
+  in der Summe nur, wenn vorhanden. Bestehende Freigaben bleiben gültig (fester Hash der BuchseZ im Test).
+- **Ausgabedatum = Zeichnungsdatum** (Design §7; bis 04.12. Baudatum aus dem Teil, Abschnitt „Z1.5 vorgezogen“).
+- **8 – Vorlagenreste.** `SetupSheet5` bringt aus der `.slddrt` Eigenschaften der Nutzerzeichnung mit (Sonde). Die
+  Zeichnungsvorlage selbst hat keine.
+  - Entfernt (`Formatsatz.vorlagenreste`, `ICustomPropertyManager.Delete2`): Zeichnungsstatus = Freigegeben,
+    Brennfläche (Verweis auf eine fremde Komponente), Kunde = KW, Punch-ID = 01, Auslenktyp = 3D Orbital.
+  - Material = C100S und Description = Krampe Messer überschreibt `swki zeichnen` wie bisher.
+  - Bleiben: Firmenname, Abteilung (passen), SWFormatSize/SWFormatGröße, UNIT_OF_MEASURE sowie leere Felder
+    (Freigegeben, Geprüft, Zeichnungsindex …).
+  - `zeichnung pruefen`: Eine Zeichnungseigenschaft mit dem Wert „Freigegeben“ und das Feld Dokumentenstatus
+    „Freigegeben“ sind Mängel **Z-SCH-2** (beide Formatsätze; geprüft wird der Wert, nicht der Name).
+- **Laufwahl.** Reine Zeichnungsfelder (`freigabe.ZEICHNUNGSFELDER`: zeichnungsnummer, werkstoff,
+  zeichnungshinweise) ändern das gebaute Teil nicht. Der `baustand` trägt jetzt `geometrie_sha256` (Spec ohne sie).
+  `teillauf` vergleicht mit `freigabe.gleicher_bau`: Ist die heutige Spec bis auf diese Felder die gebaute, gilt der
+  Lauf weiter, auch nach einer Neufreigabe. Stände ohne `geometrie_sha256` (vor dem 04.12.) gelten, wenn die Felder
+  nur ergänzt sind. Für lauf-6 der Prüfstation nachgerechnet: Kopie heute = gebaute Spec; mit ergänzter Nummer und
+  Werkstoff gilt der Lauf. Ende-zu-Ende ohne SolidWorks belegt (`test_teil_aus_baugruppe`): Baugruppe bzw. Änderung
+  samt Teil neu freigegeben, `zeichnen` nimmt den alten Lauf und das neue Soll; mit dem alten Vergleich sind beide
+  Tests rot. `swki bestand abgleich` zählt eine nach dem Bau gesetzte Zeichnungsnummer nicht als Handänderung.
+  - Grenze: Ein Zeichnungshinweis, der in die Bemerkung passt, steht im Teil (`swki bauen`). Ändert er sich ohne
+    Neubau, meldet die Prüfung `SCHRIFTFELD_WERT_FEHLT` (Z-SAM-8), nicht still.
+- **9 – Lochbild.** Die vier Tests fielen nicht am Wiederöffnen: Die Toleranzen „10,50 ±0,10“ und „44,14 ±0,10“
+  bleiben erhalten (volle Logs der Läufe vor der Änderung). Alle vier scheiterten an `LESBARKEIT: linie_durch_text
+  „10,50 ±0,10“`. `test_zeichnung_pruefen[lochbild_z]` scheiterte zusätzlich an der Erwartung der Spannplatte Z
+  (Z-TOL-4); jetzt gilt je Fall „nichts“ (Krampe) bzw. die Lücke des SW-Schriftfelds (Rückfall).
+  - **Ursache** (Diagnose-Plugin, Maße der Hauptansicht unten): Die Zahl (27,1 mm) passt nicht zwischen ihre
+    Hilfslinien (10,5 mm) und steht außen. Rechts kreuzt die Hilfslinie der 21 (Reihe weiter außen). Links belegt die
+    Zahl der Stiftlage 12 dieselbe Reihe. Die nächste freie Lage liegt hinter der Hilfslinie der Gesamtbreite 90, 35 mm
+    neben der Spanne. Die Außenlagen von `reihen._textlagen` reichen nur 15 × 1,5 mm weit, und `_ausweichlagen` gab
+    für außen stehende Zahlen nichts. Die Reihenanlage behielt dann die erste, gekreuzte Lage.
+  - **Kamerahalter:** Dort lag die kreuzende Außenkante (38,50) 6 mm neben der Spanne, innerhalb des Rasters. Darum
+    stand die Zahl dort frei.
+  - **Lösung:** Für eine klemmende, außen stehende Zahl liefert `_ausweichlagen` Lagen direkt jenseits jeder kreuzenden
+    Hilfslinie, die nächste zuerst. Unit-Test mit den Live-Werten. LochbildZ: „10,50 ±0,10“ steht rechts neben der
+    Plattenkante, frei; die Maßlinie läuft dafür über zwei Hilfslinien.
+  - LochbildZ trägt jetzt `zeichnungsnummer: Z1-LB` und `werkstoff: EN AW-6061-T6`. Der Live-Test prüft Werkstoff,
+    Nummer und Ausgabedatum (heute) im Feld.
+
+**Live 04.12.2026** (frisches SolidWorks 2025 je Test): die vier Lochbild-Tests grün (vorher rot), `test_live_zeichnen.py`
+und `test_live_zeichnung_pruefen.py` 19/19 (vorher 15/19). Ohne SolidWorks 4657 grün, `swki api pruefe-code` ohne Befund.
+Ein Zwischenstand war rot: Der Live-Test erwartete im Feld Werkstoff noch `material`; jetzt erwartet er `werkstoff`,
+Nummer und Ausgabedatum aus der Zeichnung.
+
+**Vorschau Prüfstation** (Scratch-Auftrag `Z1-URSPRUNG-PRUEFSTATION`, Kopien der lauf-6-Teile, ohne Freigabe; reine
+Vorschauwerte `zeichnungsnummer` AP68-KH-R2 / AP68-KS-R2, `werkstoff` EN AW-6061-T6 nur in den Scratch-Kopien):
+
+- **Kamerahalter** `AP68-KH-R2`: A3 1:1, `zeichnung pruefen` bestanden ohne Mängel und ohne Hinweise. Zeichnungsnummer
+  in Standardschrift (kein `SCHRIFTFELD_EINGEPASST` an der Nummer), Werkstoff „EN AW-6061-T6“, Ausgabedatum
+  04.12.2026, Dokumentenstatus leer. Eingepasst bleibt die lange Benennung (5 → 2,6 mm).
+- **Kamerasäule** `AP68-KS-R2`: A3 1:2, bestanden, keine harten Mängel, ein Hinweis Z-LES-1 (Lesbarkeit `ok`
+  None): „200,00“ wird gekreuzt, die Maße 210/200/162,9 der Hauptansicht stehen im Umriss der Säule. Felder wie beim
+  Halter. Gegen den Stand vor Aufgabe B (Kopie am 04.12., 17:45) unverändert: Maßstab, Maße, Angaben, Meldungen und
+  Prüfergebnis; neu fehlt nur `SCHRIFTFELD_EINGEPASST` an der Zeichnungsnummer.
+- Teil-SHA-256 nach dem Zeichnen = SHA der lauf-6-Teile (1595e2d8…, af4da55a…).
+
+Grenzen und Abweichungen:
+- Nur per Unit-Test belegt, live ohne Fall: Rückfall der Nummer mit `ZEICHNUNGSNUMMER_LANG` und Einpassen an der
+  umgehängten Notiz, `SCHRIFTFELD_VERKNUEPFUNG`, Z-SCH-2 als Negativfall (die Vorlagenreste sind live entfernt).
+- Regeltext Z-SAM-5 erweitert (Werkstoff). „10,50 ±0,10“ der LochbildZ steht 35 mm neben seiner Spanne (rechts der
+  Plattenkante) – frei, aber weit; ein Tausch der Reihen fand keine freie Lage.
+- Der Dateiname folgt der Nummer: Alte Zeichnungen unter dem langen Namen bleiben in den Lauf-Ordnern liegen; für
+  lauf-6 der Prüfstation findet `zeichnung pruefen` erst nach dem neuen Zeichnen eine Zeichnung zur neuen Nummer.
+- Der echte zweite Zeichnungslauf (Aufgabe C) braucht die Freigabe der neuen Felder durch den Nutzer.
+
+## Maße außen an der eigenen Ansicht (Nutzer 04.12.2026, Kamerasäule AP68-KS-R2)
+
+Befund des Nutzers an der Vorschau `Z1-URSPRUNG-PRUEFSTATION/lauf-1/zeichnung/AP68-KS-R2.png` (A3 1:2): Haupt- und
+Seitenansicht stehen als schmale Streifen nebeneinander. Die Maße der Hauptansicht (210, 200, 55, 15 ±0,02, 12,5, 5)
+standen in der Lücke zur Seitenansicht. Ihre Hilfslinien liefen bis in die Seitenansicht und verbanden oben und unten
+beide Ansichten zu einem Rechteck, das sich als ein etwa 87 mm breites Teil lesen ließ. Dazu kam Z-LES-1 an „200,00“.
+
+**Ursache** (Diagnose am Live-Stand, `IDisplayData` je Maß vor und nach der Reihenanlage):
+- Die Reihenanlage behielt die Seite, die SolidWorks gewählt hatte (`reihen.seite`), und kannte die Nachbaransicht
+  nicht. Alle sechs senkrechten Maße der Hauptansicht lagen links, also in der 50-mm-Lücke.
+- Zwei Lesbarkeitsrunden rückten die Reihen um weitere 16 mm nach außen. Die 210 stand danach innerhalb der
+  Seitenansicht (Maßlinie bei x 89,3, Seitenansicht 81,8–94,3).
+- Die 162,9 der Seitenansicht stand rechts, also ebenfalls in der Lücke. Sie lag auf derselben Linie wie die 55 der
+  Hauptansicht (beide x 105,2).
+
+Was jetzt gilt (`swki/zeichnung/seiten.py`):
+- **Seitenwahl** (`vorwahl`): Zeigt genau eine Seite einer Ansicht zu einer Nachbaransicht, kommen die Maße dieser
+  Richtung auf die andere Seite. Voraussetzung: Dort ist Platz für die Reihen samt Zahl, bis zur nächsten Ansicht, zum
+  Zeichenfeld oder zum Schriftfeld (`platz`, `tiefen`). Kurze Spannen kommen zuerst, und nur so viele, wie hinpassen.
+  Zeigen beide oder keine Seite zu einer Nachbaransicht, bleibt die Seite von SolidWorks.
+- **Bedingung, Abweichung vom Wortlaut:** Ein Maß wechselt nur, wenn seine Hilfslinien dadurch höchstens `UMWEG_MM` =
+  30 mm länger werden. Grund: DIN 406-11 verlangt kurze Hilfslinien und das Maß nahe am Formelement. Bei der Säule
+  messen 6,2 / 18,2 / 12 Bohrungen am unteren Ende. Oben wären ihre Hilfslinien über 100 mm durch das Teil gelaufen.
+  Sie bleiben unten zwischen Haupt- und Draufsicht. Dort reicht die Lücke, und die Draufsicht bemaßt nicht dorthin.
+  **Nutzer entscheidet**, ob das so bleiben soll.
+- Die Fußpunkte der Hilfslinien liefert `IDisplayData` (`LinMass.fuss`).
+- `_lesbar_anlegen` wählt die Seiten einmal vorab (`_vorwahl`). Ein Seitenwechsel aus Nachbesserung A (Hilfslinie
+  durch „SCHNITT A-A“) geht der Vorwahl vor.
+- Ein Reihenabstand nach außen (Befund an einer Maßzahl) unterbleibt, wenn die Reihen danach an eine andere Ansicht,
+  das Zeichenfeld oder das Schriftfeld stießen (`_rueckt_frei`).
+- **Abstand der Ansichten** (`abstaende`, `_abstaende_anpassen`): Bleiben Maße beider Ansichten in ihrer gemeinsamen
+  Lücke und reicht sie samt 4 mm nicht, rückt die Nachbaransicht entlang ihrer Flucht vom Anker weg. Das geschieht
+  nach dem Anordnen der Maße und vor Mittellinien, Angaben und Reihen, damit nichts Gesetztes veraltet. Die
+  Hauptansicht, die Einzelheit und ihre Elternansicht rücken nie. Gerückt wird nur so weit, wie vor der abgewandten
+  Seite Platz für die Ansicht samt ihren Maßen bleibt; sonst `ANSICHTEN_ENG` (Z-LES-1).
+- **Prüfung** (Z-LES-1, `pruefen.hilfslinien_in_fremder_ansicht`, `seiten.hilfslinien_fremd`): Der Rückleser liest je
+  Ansicht den Körper (Rechteck der sichtbaren Kanten, `rueckleser.koerper`, `IstAnsicht.koerper`) und je lineares Maß
+  beide Hilfslinien (`IstMass.hilfslinien`). Reicht eine Hilfslinie in den Körper einer anderen Ansicht samt 3 mm
+  (`FREMD_RAND_MM`), ist das ein Hinweis Z-LES-1 („hilfslinie_in_fremder_ansicht“). `swki zeichnen` meldet dasselbe
+  als `LESBARKEIT` (an den Live-Tests ein Fehler).
+- **Hüllring** (Live-Befund beim Nachfahren): Die Angabe der Passbohrung stand jetzt links der Hauptansicht. Dort war
+  die zweizeilige Form „2 × Ø4 H7 Ⓔ – 9 tief / Fase 0,5 × 45°“ frei. Der Ring um das E ist aber höher als die Zeile
+  und lag auf „45°“ (LESBARKEIT „Fase 0,5 × 45°“). Das passiert an jeder Lage. Eine Textform, deren Hüllring in die
+  Nachbarzeile reicht (`huellring_stoesst`, nach Zeichenzahl), wird nur noch gewählt, wenn es keine andere gibt; hier
+  gilt dann die dreizeilige Form.
+
+Ältere Prüfberichte ohne die neuen Felder lesen sich weiter (Defaults None, keine Prüfung).
+
+Belege ohne SolidWorks: `tests/zeichnung/test_seiten.py` (Werte des Live-Stands der Säule),
+`test_pruefen_hilfslinien.py`, `test_zeichnen_ohne_sw.py` (Vorwahl gegen Seitenwechsel, Hüllring). Die neue Prüfung
+meldet am alten Blatt der Säule genau 210 (D1@f1) und 200 (D2@f5) „reicht in Zeichenansicht3“.
+
+**Live 04.12.2026** (frisches SolidWorks 2025, vor jedem Lauf ohne fremde Dokumente):
+- **Kamerasäule** `AP68-KS-R2` (Kopie über den Scratch-Treiber, A3 1:2): `zeichnung pruefen` bestanden ohne Mängel und
+  ohne Z-LES-1. Vorher gab es zwei Hinweise an „200,00“.
+  - 210, 200, 55, 15 ±0,02, 12,5 und 5 stehen rechts der Hauptansicht, außen; 162,9 steht links der Seitenansicht.
+  - Zwischen den beiden Ansichten stehen keine Maße mehr. Keine Hilfslinie reicht in eine andere Ansicht.
+  - Die Bohrungsangaben der Hauptansicht stehen jetzt links, in der Lücke. Sie sind frei und kreuzen nichts.
+  - Die Angabe der Passbohrung ist dreizeilig.
+- **Kamerahalter** `AP68-KH-R2` (A3 1:1): bestanden ohne Mängel und ohne Hinweise. Einzige Änderung: „44,14 ±0,10“
+  steht links der Seitenansicht statt in der Lücke zur Hauptansicht.
+- Teil-SHA-256 beider Teile nach dem Zeichnen unverändert (1595e2d8…, af4da55a…).
+- `test_live_zeichnen.py` und `test_live_zeichnung_pruefen.py`: 19/19 wie vorher. Ohne SolidWorks 4679 grün;
+  `swki api pruefe-code` ohne Befund (keine neuen API-Aufrufe, `IView.Position` wie bisher).
+
+Grenzen:
+- **Rücken der Nachbaransicht:** Im regulären Lauf rückte bei Säule und Halter nichts. Erzwungen (Scratch,
+  `LUECKE_MM` = 30) rückte der Schnitt A-A des Halters 9,3 mm nach unten. Flucht, Beschriftung, Maße und Schraffur
+  gingen mit, `zeichnung pruefen` blieb bestanden ohne Mängel (`scratchpad/les_ruecken.py`). Belegt ist damit nur das
+  Rücken nach unten; seitlich nur per Unit-Test.
+- **Strukturgrenze (Halter):** `abstaende` bemisst die Lücke vor der Lesbarkeitsschleife. Damals stand „10,00“ des
+  Schnitts noch unten (Protokoll: Lage 58,5, Seite „-“). Erst der Seitenwechsel an „SCHNITT A-A“ (Nachbesserung A)
+  holte es nach oben in die Lücke zur Hauptansicht. Dort teilen sich jetzt 15 / 40 (Hauptansicht) und 10 / 7,5
+  (Schnitt) die 38,8 mm. Am Blatt liegen die Zahlen 8 mm auseinander, ohne Befund. Der Seitenwechsel prüft die Lücke
+  nicht, anders als `_rueckt_frei` den Reihenabstand.
+- Die Lücke wird nur zwischen der Hauptansicht und ihren direkten Nachbarn betrachtet.
+- `huellring_stoesst` schätzt nach Zeichenzahl, nicht nach der Schriftbreite.
+- Die Einzelheit hat im Rückleser keinen Körper (ihre Kanten sind die ganzen Modellkanten). Hilfslinien in eine
+  Einzelheit prüft deshalb nur `swki zeichnen` (Rahmen aus dem Layout).
+- Angaben (Bohrungsangaben) dürfen weiter in einer Lücke stehen. Die Regel gilt für Maße.
+
+## Nachbesserung Prüfstation lauf-6 (Zeichnungsprüfer AP68-KH-R2 / AP68-KS-R2, 05.12.2026)
+
+Anlass: Urteile des `zeichnungspruefer` zu lauf-6 (Kamerahalter nicht bestanden, Z-ANS-1 Langloch; Hinweise Z-LES-1 an
+beiden Blättern). Je Punkt allgemein gelöst, mit Test ohne SolidWorks:
+- **Funktionsmaß direkt** (`ursprung.entscheide`, `_funktionsflaechen`): ein neues Lagemaß (Ursprung außerhalb) zielt
+  auf eine Kante, die eine Funktionsfläche ist – in `pruefung.masse_pruefen` gegen einen Punkt oder ein anderes
+  Feature gemessen (eine Dicke am selben Feature zählt nicht) oder Anker eines Bezugs –, statt auf die Skizzenebene bzw.
+  die nähere Kante. Kamerahalter: Montagefläche 2,50 ab der Anlagekante statt 7,50 (Kette 10 − 7,5 entfällt).
+- **Schnittlinie neben der Mitte** (`zeichnen.schnitthoehe`): hat das geschnittene Merkmal senkrechte gerade Kanten
+  (Langloch, Tasche), liegt die Schnittlinie 3 mm neben der Mitte, höchstens im halben Abstand zum Ende des geraden
+  Teils; ein Kreis bleibt auf der Mitte. Vorher lag die Hilfslinie des Lagemaßes zur Langlochmitte (30,00) auf A-A.
+  Versetzt wird zur Schnittansicht hin (Nachtrag lauf-6 neu gezeichnet): Pfeile und Kennbuchstaben stehen auf der
+  anderen Seite, eine Pfeillänge (~12 mm) weit; 3 mm darüber stand das „A“ auf der Hilfslinie der oberen Bogenmitte.
+  Ein Umsetzen wie beim Einzelheitenbuchstaben gibt es für die Schnittlinie nicht (`IDrSection` hat keine Textlage
+  zum Setzen); der Pfeilschaft kreuzt jetzt die Hilfslinie der Langlochmitte (Linie über Linie, kein Text).
+- **Kleinere Maße innen** (`reihen._seite_anlegen`, DIN 406-11): eine klemmende Zahl rückt ihr Maß nur noch nach
+  außen, wenn dabei keine Hilfslinie eine Maßlinie zwischen deren Hilfslinien kreuzt. Kamerasäule: 5,00 steht wieder
+  innen vor 12,50/15,00 (vorher zwei Reihen außen, ihre Hilfslinie kreuzte die 12,50). Bewusste Änderung zum Live-Fall
+  18.11. („20,00“ eine Reihe außerhalb 30/40): die 20 bleibt innen, ihre Zahl steht außen (Test angepasst).
+  Versetzt überlappende Spannen (12,50/15,00) kreuzen in jeder Reihenfolge einmal – unvermeidbar.
+- **Kreuzendes Maß wechselt auf eine freie Gegenseite** (`reihen.reihen(gegenseiten=…)`, `zeichnen._gegenseiten`):
+  kreuzt eine äußere Hilfslinie die Verlängerung der Maßlinie bis zur außen stehenden Zahl (Kamerahalter: „10,50 ±0,10“
+  jenseits der Hilfslinie der 38,50), wechselt eines der beiden Maße auf eine Seite ohne Nachbaransicht, nur so tief,
+  wie dort Platz ist. Die Zahl wählt zuerst Lagen ohne solche Kreuzung.
+- **Hinweislinie** (`angaben.hinweis_lagen_bewertet(linien=…)`): kreuzt die Hinweislinie einer Bohrungsangabe eine
+  Maß- oder Hilfslinie oder einen Pfeil, ist die Lage schlechter (1,5) als jede freie und jede nur nahe. Nachtrag:
+  die Hinweislinie wird wie bei SolidWorks zur ersten Zeile gerechnet (zur Textmitte unter 45° verfehlte sie den Pfeil
+  der 16,35, den sie traf), und kreuzt sie ohnehin, zählt die Nähe des Texts weiter (1,75) – sonst gewann nach
+  Reihenfolge die Lage 25 mm mit dem Textanfang bei x 106,33, etwa 1,3 mm neben der Hilfslinie der 38,50 bei x 105
+  (ANGABE_ZU_NAH f3, lauf-6 neu gezeichnet). Am oberen Loch des Kamerahalters kreuzt jede Lage unter 45° etwas (Maße
+  darüber); gewählt ist jetzt 35 mm: Text frei, die Hinweislinie läuft weiter über die Hilfslinie der 38,50 und die
+  Pfeilspitze der 16,35 (offen; jede weitere Stufung der Kreuzungen wirkt auf andere Zeichnungen). Läuft die
+  Hinweislinie durch den eigenen Text (Live-Suite 05.12., LochbildZ „2 × Ø4 H7“: Text rechts vom Linienende über der
+  Bohrung, Linie von unten an „8 tief“ und „Fase“ vorbei zur ersten Zeile), zählt die Lage 1,9 – schlechter als jede
+  gekreuzte Hinweislinie, besser als ein Text auf einer fremden Linie (2). Die weitere Lage der Nachbesserung A
+  (Text links vom Linienende über der Bohrung) hatte denselben Fehler und ist jetzt ebenfalls 1,9.
+- **Schraffur** (`seiten.schraffur_seiten`, `zeichnen._schraffur_vorwahl`): in Schnittansichten nimmt jedes lineare
+  Maß die Seite, auf der seine Hilfslinien kürzer durch die Schraffur laufen (Anfang der Hilfslinie am Ende der Kante,
+  an der das Maß hängt); geht der Vorwahl und dem Seitenwechsel an „SCHNITT A-A“ vor (Organizer 05.12.: Funktionsmaß
+  vor freier Seite). Kamerahalter 2,50: unten 11,5 mm, oben 48,5 mm → unten.
+- **Stummelmaß an der Kante** (Organizer 05.12.2026, 1,50 „an die Stufe“; `seiten.stummel`): läuft in einer
+  Schnittansicht auf beiden Seiten eine Hilfslinie durch die Schraffur oder parallel näher als 2,5 mm an einer Kante
+  über mehr als 10 mm (täuscht eine Kante vor), steht das Maß außerhalb der Reihen 3 mm hinter dem Ende einer Kante,
+  an der es hängt – Hilfslinien so kurz wie möglich und ohne Schraffur, Maßlinie außerhalb des Materials, Zahl außen
+  auf der Seite ohne Schraffur. Kamerahalter 1,50: Maßlinie bei x 173, Hilfslinie bei y 68,5 3 mm, y 70 auf der Kante
+  von Schenkel A, Zahl unter der Stufe (links lief die Hilfslinie bei y 70 15 mm durch die Schraffur, rechts 25 mm
+  1,5 mm unter Schenkel A). Gibt es keinen solchen Ort (2,50), bleibt das Maß in der Reihe. Nachtrag: die Zahl
+  meidet die Hilfslinien der Maße quer dazu, deren Reihe auf ihrer Seite liegt (die Maßlinie rückt in 1-mm-Schritten
+  bis 5 mm weiter weg; 1,50 jetzt bei x 176, die Hilfslinie der 2,50 bei x 170 lief durch „1,50“), und die Reihen
+  dieser Seite beginnen 1,5 mm hinter der Zahl (`seiten.stummel_vorlauf`; die Maßlinie der 2,50 lief durch „1,50“).
+  Die Hilfslinien quer zum Stummel zählen auf beiden Seiten (`zeichnen._stummel_fremd`): vor der Reihenanlage steht
+  ihre Seite nicht fest (Live-Suite 05.12., UrsprungZ: die 5,00 war vorab oben, kam nach unten, ihre Hilfslinie bei
+  x 166 lief durch „2,00“ an der Maßlinie x 169).
+- **Beschriftung des Schnitts unter das unterste Maß** (Organizer 05.12.2026; `seiten.beschriftung_lage`,
+  `zeichnen._beschriftungen_setzen`): „SCHNITT A-A“ ist eine Notiz der Schnittansicht (`IView.GetFirstNote`, Live
+  05.12.: Zeile 1 leer, Zeile 2 „SCHNITT “, Anker Mitte oben, `IAnnotation.SetPosition2` wirkt); nach jeder
+  Reihenanlage rückt sie 2 mm unter das unterste Maß der Ansicht – nur nach unten, nur im Zeichenfeld, nie auf eine
+  andere Ansicht oder das Schriftfeld; sonst bleibt sie. Kamerahalter: vorher lagen die Zahl der 1,50 und die
+  Hilfslinien der 2,50 auf der Beschriftung.
+- **Rückleser: Hilfslinie auf einer Kante** (`seiten.strecke_in_schraffur`): Stücke näher als 0,05 mm an einem Rand
+  der Schraffur zählen nicht. Die 10,00 (Dicke Schenkel B) setzt am Skizzenpunkt y 80 an, ihre Hilfslinien liegen auf
+  den Kanten von Schenkel B; gerade/ungerade auf dem Rand hatte 37,4 mm gemeldet (und 10,8 mm am Stummel 1,50).
+- **Mittelpunktkreuze nur mit Maß** (Nutzer 05.12. „Ja, nur dann“; `anforderungen_setzen.marken_boegen`,
+  `zeichnen._bogen_marken`, `IDrawingDoc.InsertCenterMark3(Einzeln)`): an jedem Bogen ohne Vollkreis, an dessen Mitte
+  ein lineares Maß ansetzt (nach dem Umhängen der tolerierten Maße); das Maß hängt an der Bogenmitte (Skizzenmaß bzw.
+  Zeichnungsmaß mit Bogenbedingung Mitte). Scheitert es: `KREUZ_NICHT_GESETZT` (Z-ANS-1).
+- **Zeichnungsprüfung:** (a) eine Bogenmitte ohne Vollkreis ist nur mit Mittelpunktkreuz oder Mittellinie ein Bezug
+  (`rueckleser.verdeckt`, Kreuze aus `IView.GetAnnotations`, Typ swCenterMarkSym), sonst Z-ANS-1; (b) Z-LES-1
+  `hilfslinie_durch_schraffur` (`IstMass.schraffur`: Länge hier und auf der Gegenseite), nur wenn die Gegenseite
+  weniger Schraffur hätte – unvermeidbar (2,50) kein Befund.
+- Live 05.12.2026 (frisches SolidWorks 2025 je Test, `test_live_zeichnen.py` + `test_live_zeichnung_pruefen.py`):
+  erster Lauf auf 23f0e45 15/19 – rot LochbildZ ×2 (Hinweislinie durch den eigenen Text), UrsprungZ („2,00“ von der
+  Hilfslinie der 5,00 gekreuzt) und `test_zeichnung_pruefen[spannplatte_z]` (Z-UEB-1: die 50 stand im Haupt- statt im
+  Einzelheitsbild; der Lauf fiel in eine Codeänderung, einzeln auf e230dd3 grün). Nach e230dd3 **19/19**. Vorschau
+  Kamerahalter und Kamerasäule (Scratch-Kopien): `zeichnung pruefen` ohne Befund, Teil-SHA unverändert.
+
+### Gesamtmaß je Achse (Zeichnungsprüfer lauf-6 Kamerahalter, Z-VOLL-1, 05.12.2026)
+
+- **Befund:** lauf-6 des Kamerahalters (gezeichnet mit 0ffae3b) maschinell ohne Befund, vom `zeichnungspruefer` aber
+  abgelehnt: die Teiltiefe 50 (Y 208,3…258,3) stand nirgends. Die Kamerasäule (210/24/25), die Spannplatte und
+  SäuleZ bekommen ihre Gesamtmaße aus dem Grundkörper (Rechteck und Tiefe eines Features). Der Halter setzt sich in
+  der Tiefe aus drei Features zusammen (f4 38,5 + f1 10 + f5 1,5), kein Feature hat die Gesamtstrecke. Die
+  `MASS_ENTFAELLT` von D2@f4_skizze/D2@f5_skizze (Höhe 60, gleiche Strecke wie D2@f1_skizze) sind nicht die Ursache.
+  Die 60 steht weiter.
+- **Regel** (`massplan._gesamtmasse`): Jede Achse des Hüllquaders (`modell.huelle`) bekommt ein Gesamtmaß. Steht die
+  Strecke schon im Plan (gleiche Lage, oder Längenmaß aus dem Modell mit gleichem Wert ohne eigene Strecke, z. B. am
+  Polygon), kommt nichts dazu. Sonst legt die Kette der Features es fest, und es kommt als **Hilfsmaß in Klammern**
+  dazu (`Mass.hilfsmass`, Kantenmaß `gesamt:<achse>`, Lage nach den bestehenden Regeln für Kantenmaße;
+  `IDisplayDimension.ShowParenthesis`; scheitert das: `KLAMMER_NICHT_GESETZT`, Z-VOLL-1). Protokoll:
+  `GESAMTMASS_HILFSMASS`. Betroffen in den Referenzen nur Kamerahalter z (50) und UrsprungZ z (42).
+- **Prüfung** (`pruefen._abgleich`, `pruefe_vollstaendig`): Ein Hilfsmaß findet nur ein Maß in Klammern. Fehlt es,
+  meldet `zeichnung pruefen` „fehlt: Gesamtmaß … als Hilfsmaß in Klammern“ als Z-VOLL-1. Z-UEB-1 lässt Maße in Klammern
+  aus (wie bisher).
+- **Grenze:** Ohne Hüllquader (Drehteil, Features außerhalb des Quadermodells) kommt kein Gesamtmaß dazu und wird
+  keins geprüft. Dort bleibt es beim Zeichnungsprüfer.
+- Vorschau Kamerahalter (Scratch-Kopie): „(50,00)“ links an Schnitt A-A, über die ganze Tiefe, frei; die übrigen
+  Ansichten unverändert, `zeichnung pruefen` ohne Befund. Kamerasäule unverändert (14 Maße), ohne Befund.
+  Die zwei Z-LES-1-Hinweise (Pfeilschaft A an der Hilfslinie der 30,00, Hinweislinie f3 an 38,50/16,35) bleiben
+  Hinweise.
+- **Offen:** Live-Suite nach fb66ab1 abgebrochen (5/19 grün, übrige 14 nicht gelaufen), weil ab dann keine neuen
+  Platzierungs- oder Prüfregeln auf diesen Branch kommen (Nutzer 05.12.: Paket „Prüfung schärfen“ zuerst, Branch
+  `claude/zeichnung-pruefung-schaerfen` ab fb66ab1). lauf-6 trägt noch das Halterblatt von 0ffae3b (sha256_slddrw
+  87a0f977…, Urteil: Z-VOLL-1); die Säule ist bestanden (7c929ad7…). Den Halter zeichnet die Zeichnungs-Sitzung nach
+  dem Paket neu, gegen die schärfere Prüfung (Nutzer 05.12.: „Nach dem Paket“).
+
+## Spike Rückleser-Geometrie (Zeichnungsprüfung schärfen, Task 8, 05.12.2026)
+
+Spike `spikes/zps_rueckleser_geometrie.py` an fünf eigenen Testzeichnungen (BuchseZ Z1S4-bz, SpannplatteZ Z1S4-spz,
+Spannplatte Z1S4-stil, AP68-KH-R2 und AP68-KS-R2 aus Z1-URSPRUNG-PRUEFSTATION; Ansichtsmaßstab 1:1, 1:2 und eine
+Einzelheit 1:1), SW 2025, schreibgeschützt geöffnet, nichts gespeichert. Abweichung = Abstand zur nächsten PDF-Linie
+bzw. zur Ecke des PDF-Textrechtecks (`lesbarkeit.texte`, pymupdf).
+
+| Datum | Member | Einheit, Koordinaten | Abweichung zum PDF | Folgerung |
+|---|---|---|---|---|
+| Maßlinie, Hilfslinien | `IDisplayDimension.GetDisplayData` → `IDisplayData.GetLineCount`, `GetLineAtIndex3` (Start/Ende ab Index 4) | m, Blatt absolut (auch bei 1:2 und in der Einzelheit) | ≤ 0,09 mm (Summe beider Enden) | Maßlinie = Linien parallel zur Pfeilrichtung durch eine Pfeilspitze; die übrigen sind Hilfslinien (Strichpunkt-Linien sind Mittellinien als Hilfslinien) |
+| Pfeile | `IDisplayData.GetArrowHeadCount`, `GetArrowHeadAtIndex2` | Spitze und Richtung, m, Blatt absolut | Spitze liegt auf dem Maßlinienende | innen/außen aus der Richtung ablesbar; R-Maß: ein Pfeil |
+| Maßzahl | `IDisplayData.GetTextCount`, `GetTextAtIndex`, `GetTextPositionAtIndex`, `GetTextHeightAtIndex`, `GetTextAngleAtIndex` | Position m Blatt absolut (nicht Versatz, wie die Hilfe sagt) = Ecke unten links im Leserichtungssystem; Höhe 3,5 mm; Winkel rad | waagerecht: x = PDF-x0 (0,00), y = PDF-y0 + 0,42; senkrecht (π/2): x = PDF-x1 − 0,42, y = PDF-y0 | Breite fehlt (`GetTextBoxAtIndex` nicht im Index): Rechteck = PDF-Textzeile, deren Ecke an der Position liegt (≤ 1 mm). Ø- und Ⓔ-Teile kommen als eigene Texte (`<MOD-DIAM>`, `<MOD-EP>`, Leertexte) – Vereinigung aller Treffer |
+| Hinweislinien | `IAnnotation.GetLeaderCount`, `GetLeaderPointsAtIndex` | Feld aus Doubles [x, y, z] je Punkt, m, Blatt absolut (z ist ein Ansichtsversatz, ohne Bedeutung) | ≤ 0,16 mm (Notizen, Rauheit, Toleranzrahmen, 1:1 und 1:2) | direkt nutzbar |
+| Kasten der Angabe | `IAnnotation.GetDisplayData` (Texte wie Maßzahl, Linien des Symbols/Rahmens) | wie Maßzahl | wie Maßzahl | Texte über PDF wie Maßzahl, Symbol/Rahmen aus den DisplayData-Linien ohne die Hinweislinie |
+| Kanten je Ansicht | `IView.GetVisibleEntities2` über `anforderungen_setzen.sichtbare_kanten` (vorhandener Weg) | Blatt-mm; Kreise als (Mitte, Radius), Vollkreis: Anfang = Ende | ≤ 0,08 mm | reicht; Bögen als Polygon. Einzelheit: ganze Modellkanten, auf den Ansichtsrahmen zu beschneiden |
+| Schnittlinie | `IView.GetSectionLineInfo2` an der Elternansicht, Zuordnung über `GetSectionLineStrings` („A“ ↔ Schnitt „A-A“) | Segmente relativ zur Ansichtsposition (m), Pfeile und Buchstaben absolut | Pfeilenden liegen auf der Linie (0,00) | Bei Maßstab 1 ist offen, ob die Segmente mit dem Ansichtsmaßstab skaliert sind (kein Schnitt mit Ansicht ≠ 1:1 vorhanden): beide Lesarten an den absoluten Pfeilenden prüfen, keine passt → `None` + Meldung. `GetSectionLines` liefert nur Objekte, `IDrSection.GetLineInf` steht nicht im Index |
+| Lage der Ansichtsbeschriftung | Notiz der Schnittansicht (`IView.GetAnnotations`, Typ 6) mit Texten „SCHNITT “ und „A-A“ | wie Maßzahl | wie Maßzahl | Notiz der Ansicht, deren Text mit der Beschriftung endet; Rechteck über das PDF wie Maßzahl |
+| Winkelmaße | – | – | – | in keiner Testzeichnung vorhanden (alle Maße Typ 2, 5, 11, 12); die Maßlinie eines Winkelmaßes ist ein Bogen (`GetArcCount`, `GetArcAtIndex` ohne Beschreibung im Index) → ausdrücklich ausgenommen (Ruling R3) |
+
+Nicht im Spike: Schraffurstrecken (vorhandener Weg `schraffur_strecken`; der Rückleser meldet einen Lesefehler bisher
+nicht als `SCHRAFFUR_UNGELESEN` – wird mit dem Rückleser nachgezogen).
+
+## Regressionsblätter und Lauf A (Zeichnungsprüfung schärfen, Task 10, 05.12.2026)
+
+**Lauf A:** Live-Suite Zeichnen und Prüfen mit `-m werkzeuge.live_frisch … --grenze-mb 4000`, Sammel-Schalter
+`SWKI_PLATZIERUNG_SAMMELN`.
+- Ablauf: 21:29–21:50 (20,7 min), 18/19 OK, 2 Neustarts von SolidWorks (Start 7790 MB, vor Test 12 4231 MB).
+- Speicherspitze: 6155 MB.
+- `--grenze-mb` prüft nur den Stand vor jedem Test. Spitzen über der Grenze sind damit möglich; der Plan hatte „Spitze
+  < 4000 MB“ erwartet.
+- Gegenüber der Live-Suite mit Neustart vor jedem Test entfallen 17 Neustarts zu je etwa 15 s.
+
+**Einziger Fehler:** `test_zeichnen_ursprung_aussen` – „(42,00)“ fehlt im PDF-Text.
+- Das Hilfsmaß ist gesetzt (`ShowParenthesis` zurückgelesen).
+- Die Maßzahl ist senkrecht, im PDF-Text steht „ 42,00 “: Die Klammern kommen als Leerzeichen bzw. nicht als Text.
+- Die Erwartung stammt aus fb66ab1 (Gesamtmaß als Hilfsmaß), nicht aus diesem Paket. Offen: Prüfung über die
+  Rückleser-Eigenschaft statt über den PDF-Text, oder die Klammer im PDF anders finden.
+
+**Blätter** (`tests/zeichnung/daten/blaetter/`), je Spec und Formatsatz eines:
+
+| Blatt | Score (Baseline) |
+|---|---|
+| buchse | 10,52 |
+| buchse_z_sw | 11,52 |
+| einzelheit_spannplatte_z | 502,99 |
+| kamerahalter | 143,14 |
+| kamerasaeule | 16,0 |
+| lochbild_z_sw | 101,0 |
+| spannplatte | 510,99 |
+| spannplatte_z | 502,99 |
+| spannplatte_z_sw | 520,99 |
+| ursprung_z | 313,20 |
+
+- Dazu kommt `mini` (Testblatt).
+- Die Kamerateile sind in einer Kopie des Auftrags gezeichnet (`zps-mess-kamerateile`, lauf-6, 35 s bzw. 31 s), nicht
+  im Original-Lauf.
+- Die Aufzeichnungen sind 50–220 KB groß.
+- Den Score der Spannplatten treibt `text` (≈ 400): Das ist ein Punkt für den Messlauf (Task 11).
+
+**Abnahme des Nutzens (Spec §5.5):** Die Logik von e230dd3 wurde in einer Wegwerf-Worktree zurückgenommen (Hinweislinie
+durch den eigenen Text 1,9; `_stummel_fremd` wieder nur auf der Seite der Reihe).
+- Erster Versuch: UrsprungZ war schlechter (316,2 → 320,2), LochbildZ aber besser (105 → 102).
+  - Ursache: Der Score zählte jede Strecke. Die aufgezeichneten Linienlisten enthalten doppelte und kollineare Stücke;
+    LochbildZ Aufruf 1 zählte 5 statt 3 Kreuzungen.
+- Nach der Umstellung auf Kreuzungen je Kreuzungspunkt (5882325): LochbildZ 101 → 102 und UrsprungZ 313,2 → 317,2,
+  beide abweichend und schlechter, Exit 1.
+  - Die Lücke bei LochbildZ ist knapp (1,0) und hängt an den Gewichten.
+
+**Nebenbefund:** `sammle` lief vor `_png`, die PNG fehlte in jedem Sammelordner. Behoben in 4801994; die PNGs aus Lauf A
+sind aus den PDFs nachgerendert (110 dpi).
+
+## Messlauf Z-LES-2 (Task 11, 05.12.2026)
+
+Offline aus Lauf A (13 Prüfberichte mit `ist`, davon 2 Kamerateile): Lesbarkeit je Blatt mit dem aktuellen Code neu
+bewertet (`pruefe_lesbarkeit` wie in `bewerte`, Meldungen über `soll_luecken`, Z-LES-2 zum Zählen scharf). Jeder
+künftige Z-LES-2-Befund am PNG bzw. am Ausschnitt aus dem PDF beurteilt. `Z_LES_2_SCHARF` bleibt False (Task 12).
+
+**Zählung Z-LES-2** (Summe über 13 Blätter): vorher 401, nach den Fixes offline 383, nach erneutem Lesen der Zeichnungen
+19 (simuliert: Zonenbeschriftung aus dem Ist entfernt, weil die Prüfberichte keinen `OwnerType` tragen). Z-LES-1
+(`hilfslinie_kreuzt`, `kreuzt_schnittlinie`) ist auf allen Blättern unverändert.
+
+| Blatt | Befundart | Anzahl (vorher → nachher) | echt/Fehlalarm | Begründung |
+|---|---|---|---|---|
+| alle 13 (krampe und sw) | `ausserhalb` Angabe „A“…„F“, „1“…„8“ (Blatt1) | 28 je Blatt, 364 → 0 nach Neulesen | Fehlalarm | Zonenbeschriftung des Blattrahmens ist Blattformat. Der Rückleser lässt Notizen der Vorlage (`IAnnotation.OwnerType` = 2) im Rahmenband aus; Schriftfeld-Notizen und „Innenkanten R ≤ 1“ bleiben. Live bestätigt (06.12., Kamerahalter und Lauf B) |
+| Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie D3@f3_positionen (10,5) | 1 → 0 | Fehlalarm | Schnittpunkt im Kreis der eigenen Bohrung (1,69 mm von der Mitte, Radius 3,75), an der auch die Hilfslinie beginnt |
+| Kamerahalter | `hinweislinie_kreuzt` „3 × Ø3,4“ × Hilfslinie 38,5, × Maßlinie 16,35 | 2 → 2 | echt | im PNG sichtbar |
+| Kamerahalter | `hilfslinie_durch_koerper` D1@f4_skizze (38,5) | 1 → 0 | Fehlalarm | Hilfslinien liegen 59 mm auf den Körperkanten x = 105 und x = 66,5 und treten an der Oberkante aus |
+| Spannplatte, SpannplatteZ (Ausschnitt, Stufe 4), SW-Rückfall ×3 | `hilfslinie_durch_koerper` D3@k1_skizze (24) | 6 → 0 | Fehlalarm | untere Hilfslinie 1 mm auf der Absatzkante, Austritt an der Ecke; die obere quert den Körper auf beiden Seiten (1 zu 1) |
+| SW-Rückfall ×3 (Z1-Z14NEG-*) | `hilfslinie_durch_koerper` D1@k1_skizze (6) | 0 → 3 | echt (neu) | Hilfslinien laufen nach links durch die ganze Platte; rechts lägen sie nur auf den Absatzkanten. Vorher verdeckt: die Gegenseite zählte den Eckaustritt mit (2 zu 2) |
+| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinien 90, 12, 21 | 4 je Blatt | echt | im PNG sichtbar, außerhalb des Körpers bzw. der Bohrung (21: 4,55 mm von der Mitte, Radius 3,75) |
+| LochbildZ ×2 | `hinweislinie_kreuzt` × Hilfslinie 70 | 2 je Blatt → 0 | Fehlalarm (Ruling Controller 06.12.) | Die Hilfslinie der 70 liegt an der Kreuzung auf der Unterkante; sichtbar gequert wird nur die Körperkante |
+| Spannplatte | `hinweislinie_kreuzt` „2 × Ø8 – 15 tief“ × Hilfslinie 120 | 1 → 0 | Fehlalarm (Ruling Controller 06.12.) | Kreuzung 1,3 mm neben der Ecke, Hilfslinie liegt dort auf der Unterkante |
+| SpannplatteZ (Ausschnitt, Stufe 4, SW-Rückfall ×3) | `hinweislinie_kreuzt` „Ra 1,6“ × Hilfslinie 12 | 5 → 0 | Fehlalarm (Ruling Controller 06.12.) | Hilfslinie liegt an der Kreuzung auf der Unterkante |
+| SW-Rückfall ×3 | `hinweislinie_kreuzt` „5 × M6 – 10 tief“ × Hilfslinie 120 | 3 → 0 | Fehlalarm (Ruling Controller 06.12.) | Hilfslinie liegt an der Kreuzung auf der Oberkante |
+| SW-Rückfall ×3 | `text_ueber_text` „20,00 mit C“ | 3 | echt | Maßzahl über dem Schnittbuchstaben |
+| SW-Rückfall ×3 | `ausserhalb` Maßzahl D1@g1_positionen (40) | 3 | echt | Zahlkasten bis y = 287,37, Zeichenfeld bis 287 |
+
+**Fixes** (Tests in `test_pruefen_lesbarkeit_geometrie.py`, `test_rueckleser_geometrie.py`):
+- `rueckleser.rahmenbeschriftung`: Notiz der Vorlage, Lage im Rahmenband (Blatt ohne `blatt.zeichenfeld`) → keine
+  Angabe. Ist `OwnerType` nicht lesbar, bleibt die Notiz.
+- `pruefen._in_eigener_bohrung`: Eine Hinweislinie kreuzt die Hilfslinie nicht, wenn der Schnittpunkt im Kreis der
+  Bohrung liegt, an der beide ansetzen. Der Kreis muss in den Kanten der Ansicht rundum belegt sein; einzelne Sehnen
+  eines anderen Kreises zählen nicht.
+- `pruefen._ohne_deckung`: Stücke einer Hilfslinie auf einer Körperkante zählen bei `hilfslinie_durch_koerper` nicht
+  mit, hier und auf der Gegenseite.
+- `pruefen._auf_kante` (Ruling Controller 06.12.): Eine Hinweislinie kreuzt eine Hilfslinie nicht, wenn der
+  Schnittpunkt auf dem Stück liegt, das kollinear auf einer sichtbaren Kante derselben Ansicht liegt. Dort quert sie
+  im Bild nur die Körperkante, und eine Hinweislinie in den Körper darf das. Kreuzungen mit dem Stück außerhalb des
+  Körpers und mit Maßlinien bleiben.
+
+**Stand nach dem Neulesen:** 19 Z-LES-2-Befunde, alle echt: LochbildZ 4 je Blatt, Kamerahalter 2, SW-Rückfall
+(Negativtests) je 3. Mit Z-LES-2 scharf fallen LochbildZ und der Kamerahalter durch; Spannplatte, SpannplatteZ, Buchse,
+BuchseZ und Kamerasäule bestehen. Lauf B hat das für die Blätter der Live-Suite bestätigt, der Kamerahalter ist live
+nachgeprüft (Abschnitt unten).
+
+## Z-LES-2 scharf (Task 12, 06.12.2026)
+
+- `Z_LES_2_SCHARF = True` in `swki/zeichnung/pruefen.py`: Z-LES-2 ist hart, `ok` der Lesbarkeit False bei einem Befund.
+- Live geprüft (Controller, 06.12.): `IAnnotation.OwnerType` = 2 für die Zonenbeschriftung des Rahmens, sie wird ausgelassen;
+  der Kamerahalter zeigt live genau die 2 simulierten Befunde `hinweislinie_kreuzt`.
+- Erwartete Durchfaller mit echten Befunden: LochbildZ (4 je Blatt, beide Formatsätze; im Live-Test als
+  `BEKANNT_LOCHBILD_MAENGEL` geführt), Kamerahalter (2, nicht in der Live-Suite), die Negativblätter im SW-Rückfall (je 3:
+  `hilfslinie_durch_koerper` D1@k1, `text_ueber_text` „20,00 mit C“, `ausserhalb` Maßzahl D1@g1; im Original und im Negativ
+  gleich, fallen beim Vergleich mit `_neue_maengel` heraus). UrsprungZ: die Schnittlinie kreuzt „A“ jetzt als
+  Z-LES-2 `linie_durch_text` (`BEKANNT_URSPRUNG_MAENGEL`). Der Fehler „(42,00)“ in UrsprungZ stammt aus fb66ab1, nicht aus
+  diesem Paket.
+- **Lauf B** (06.12., `-m werkzeuge.live_frisch tests/live/test_live_zeichnen.py tests/live/test_live_zeichnung_pruefen.py
+  --grenze-mb 4000`): 16 von 19 beim ersten Durchgang.
+  - UrsprungZ scheitert wie in Lauf A an „(42,00)“ (fb66ab1). Die Zahl steht ohne Klammern im PDF-Text.
+  - Beide LochbildZ-Fälle scheiterten an einem Fehler im Live-Test. Er las die Härte eines Mangels am `ok` seiner
+    Prüfung ab, sodass die 6 Z-LES-1-Hinweise (`hilfslinie_kreuzt`) mitzählten. Behoben in f916cee: Z-LES-1 zählt dort
+    nicht als hart. Danach bestanden beide LochbildZ-Fälle live (2 von 2).
+  - Z-LES-2-Befunde je Blatt, live wie simuliert:
+    - LochbildZ 4× `hinweislinie_kreuzt` (krampe und sw);
+    - die drei Negativblätter je 1× `hilfslinie_durch_koerper`, `text_ueber_text` und `ausserhalb`;
+    - Spannplatte, SpannplatteZ, Buchse und BuchseZ keine.
+  - Keine Zonenbeschriftung als `ausserhalb`.
+  - Die Negativtests und das Stufe-3-Teil (Krampe, `bestanden` True) bestehen.
+  - Spitze 6047 MB (`--grenze-mb` prüft nur vor jedem Test).
+- **Abschluss-Review (06.12.), Fix 154bf50:**
+  - `rueckleser.koerper` nimmt den Radius eines Kreises nur noch in Draufsicht dazu. Eine Bohrung von der Seite blähte das
+    Körperrechteck bis 11,5 mm auf; mit Z-LES-2 hart drohte daraus ein Fehlalarm `hilfslinie_in_fremder_ansicht`.
+  - Die Platzierung (`zeichnen._koerper_je_ansicht`) rechnet weiter ihr eigenes Rechteck.
+  - Live nachgeprüft: SpannplatteZ, BuchseZ, LochbildZ und Spannplatte grün (4 von 4).
+  - Die LochbildZ-Erwartung (`bestanden` False, genau 4× `hinweislinie_kreuzt`) wartet auf die Bestätigung des Nutzers
+    (Spec §5.6).
+- **Hinweislinie über Hilfslinie (Nutzer 06.12.2026):**
+  - Der Nutzer hat die 4 Kreuzungen im LochbildZ am Bild geprüft. SolidWorks könnte die Hilfslinie an der Kreuzung brechen,
+    sonst „Wir können mit dem auch leben“.
+  - Live-Sonde an einer Kopie der Kamerahalter-Zeichnung: Die Lücke `swDetailingDimBreakGap` steht schon auf 1,524 mm,
+    `swDetailingDimBreakAroundArrow` auf False. Gebrochen wird aber nur bei Maßen mit dem Häkchen „Linien brechen“. Das
+    Häkchen je Maß bietet die API von SW 2025 nicht (`IDisplayDimension`: nur `SetBrokenLeader2`, das betrifft den
+    Maßtext). Ein Brechen ist also nicht möglich.
+  - Deshalb ist „Hinweislinie kreuzt Hilfslinie“ jetzt Z-LES-1 (`hinweislinie_kreuzt_hilfslinie`, wie `hilfslinie_kreuzt`).
+    Hart (Z-LES-2) bleiben Hinweislinie über Maßlinie, durch eine Pfeilspitze und über eine andere Hinweislinie
+    (`hinweislinie_kreuzt`). Kreuzt eine Hinweislinie Maß- und Hilfslinie desselben Maßes, gibt es zwei Befunde.
+  - LochbildZ besteht wieder (Krampe `bestanden` True, `BEKANNT_LOCHBILD_MAENGEL` entfällt). Der Kamerahalter behält
+    1 harten Befund (Hinweislinie „3 × Ø3,4“ über die Maßlinie der 16,35); die Kreuzung mit der Hilfslinie der 38,5 ist
+    ein Hinweis.
+
 ## Offen für Z1.3/Z1.4
 
+- **Kamerahalter Rev2, beim nächsten Bau (Nutzer 05.12.2026: „Vorerst so lassen“; kein Neubau, keine Freigabe, Spec
+  unverändert, gezeichnet wird weiter auf lauf-6):**
+  - Anlageecke: eigener Zeichnungshinweis statt nur „Innenkanten R ≤ 1“ (Nutzer: „Hinweis scharfkantig“, Geometrie
+    bleibt, kein Freistich). Text: „Innenecke Anlagestufe 1,50 (Schnitt A-A) scharfkantig, R ≤ 0,2“ und „übrige
+    Innenkanten R ≤ 1“. Grund: Mit R ≤ 1 läge die Säulenkante nicht an beiden Anlageflächen satt an (Zeichnungsprüfer
+    lauf-6, Hinweis).
+  - Benennung kürzen (Nutzer: „Kürzen“) auf „Kamerahalter Rev2 Prüfstation AP 6.8“, gebildet wie bei der Säule.
+  - Beides macht lauf-6 veraltet und kommt deshalb erst mit dem nächsten Bau: `eigenschaften.Benennung` ist eine
+    Teileigenschaft in der .sldprt, kein Zeichnungsfeld. Der Baustand von lauf-6 (29.11.) trägt nur `spec_sha256`,
+    deshalb darf sich ein dort schon vorhandenes Zeichnungsfeld (`zeichnungshinweise`) nicht ändern, nur eines
+    dazukommen (`freigabe.gleicher_bau`; geprüft am 05.12. an einem Entwurf: beide Varianten veraltet).
+- **Werkzeugpunkt: Zeichnungsfelder an alten Bauständen (Variante 2, Organizer 05.12.2026):** `gleicher_bau` für
+  Baustände ohne `geometrie_sha256` transitiv machen. Der Stand gilt weiter, wenn sich die Spec nur in Zeichnungsfeldern
+  von der aktuell freigegebenen Kopie unterscheidet und diese selbst zum Stand passt. Dazu prüfen, ob die Benennung
+  ein Zeichnungsfeld werden soll (Schriftfeld am Blatt, `$PRP` wie Zeichnungsnummer); dann wichen Teileigenschaft und
+  Zeichnung voneinander ab.
+
+- **Teil-Specs als Nachbildung eines Profils/Kaufteils (Nutzer 29.11.2026):** nicht sicher erkennbar; dort `verfahren`
+  setzen bzw. nicht zeichnen. **Bauweg alter Baugruppen-Läufe ohne `baustand`:** nur der Freigabezeitpunkt wird geprüft.
 - **Maßplan-Lücken (Urteile des Zeichnungsprüfers, 28.11.):** Radius R20 und Schenkellage der Kabelnut, Kette
   16 + 4 = 20 über Seitenansicht und Schnitt, Nutlage doppelt (27 und 24 + 6/2), gespiegelte Tasche ohne „2 ד bzw.
-  Symmetrie, Kernlochtiefe der Gewinde (nur „M6 – 10 tief“, Bohrtiefe 12 fehlt). Eigene Folgeaufgabe (Stufe 2/3).
-- **Z-GEW-1 maschinell zu schwach (bekannter Fehlschluss):** `pruefe_gewinde` prüft nur Bezeichnung und „tief“ gegen
-  den Maßplan, nicht die getrennte Bohrtiefe, die der Regeltext verlangt. Die SpannplatteZ besteht Z-GEW-1 deshalb
-  maschinell, obwohl die Kernlochtiefe fehlt; nur der Agent findet es. Mit der Folgeaufgabe oben beheben.
+  Symmetrie. Eigene Folgeaufgabe (Stufe 2/3). (Kernlochtiefe der Gewinde und der Fehlschluss von Z-GEW-1: erledigt
+  04.12.2026, Abschnitt „Ursprung außerhalb“.)
+- **Bauweg-Änderung braucht neue Freigabe (Plan 2026-12-04, offener Punkt):** Änderungsaufträge bauen aus der
+  freigegebenen Kopie – eine reine Bauweg-Änderung braucht deshalb eine neue Freigabe, auch bei gleicher Prüfsumme.
+  Für swki klären: Bauweg aus der Arbeitsdatei, Anforderungen aus der Kopie (wie bei Einzelteilen)?
+- **Langloch-Marken – entschieden (Nutzer 05.12.2026, „Ja, nur dann“):** Mittelpunktkreuze an den Bögen und die
+  Mittellinie des Langlochs nur, wenn ein Maß an ihnen hängt (Kamerahalter: Bogenabstand 30,00, „17,00 ±0,10“), sonst
+  keine (18.11. gilt weiter). Umgesetzt 05.12. („Nachbesserung Prüfstation lauf-6“), live belegt 05.12. (Vorschau
+  Kamerahalter, Live-Suite 19/19).
+- **`halbzeug` ist kein reines Zeichnungsfeld:** Eine Änderung nur des Halbzeugs (Schriftfeld Rohmaß) macht einen
+  gebauten Lauf veraltet (`freigabe.ZEICHNUNGSFELDER` enthält nur `zeichnungsnummer`, `werkstoff`,
+  `zeichnungshinweise`). Die Felder Halbzeug und Rohmaß kommen noch als Teil-Eigenschaft (`$PRPSHEET`) ins Schriftfeld;
+  als Zeichnungsfeld bräuchten sie das Umhängen wie Nummer und Werkstoff. Prüfen, ob `halbzeug` dazugehört (ändert die
+  Geometrie nicht). Anlass: Prüfstation Rev2 auf 7075 (05.12.2026) – dort ohnehin Neubau wegen `material`.
 - **Z-SCH-1 am PDF (Vorschlag – Nutzer entscheidet; mit Krampe-Format seit 28.11. erledigt, gilt nur noch im SW-Rückfall):** Bis zum Firmenschriftfeld (Z1.5) fällt damit jede Zeichnung
   durch, weil die SW-2025-Vorlage Benennung und Dokumentart nicht zeigt (auch an der Prüfstation). Alternative: bis
   Z1.5 nur als Hinweis führen.

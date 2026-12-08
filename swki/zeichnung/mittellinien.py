@@ -11,6 +11,7 @@ senkrecht) bekommen eine senkrechte Mittellinie durch diesen Punkt, senkrechte M
 import math
 
 TOLERANZ_MM = 0.4
+RADIUS_TOL_MM = 0.05  # zwei Bögen eines Langlochs: gleicher Radius
 ECKE_MM = 6.0  # gedachte scharfe Ecke einer gerundeten Kante: so weit hinter dem Kantenende (Blatt-mm)
 
 
@@ -70,6 +71,36 @@ def ohne_kante(p: tuple[float, float], strecken: list[tuple], kreise: list[tuple
     return (not any(_legt_fest(p, a, b, richtung, toleranz) for a, b in strecken)
             and not any(_abstand(p, a, b) <= toleranz for a, b in gebogen)
             and not any(_kreisbezug(p, m, r, richtung, toleranz) for m, r in kreise))
+
+
+def langloch(p: tuple[float, float], boegen: list[tuple[tuple[float, float], float]],
+             toleranz: float = TOLERANZ_MM) -> tuple[tuple[float, float], tuple[float, float], float] | None:
+    """Liegt der Bezugspunkt p in der Mitte eines Langlochs? `boegen`: Bögen eines Merkmals (Mitte, Radius in Blatt-mm).
+    Ein Langloch sind zwei Bögen gleichen Radius mit getrennten Mitten, p liegt mittig zwischen ihnen (Plan 2026-12-04,
+    Nachbesserung A: Lage der Langlochmitte ab Anlagekante). Liefert (Mitte 1, Mitte 2, Radius), Mitten sortiert; unter
+    mehreren Paaren das kürzeste; sonst None."""
+    treffer = []
+    for i, (m1, r1) in enumerate(boegen):
+        for m2, r2 in boegen[i + 1:]:
+            if abs(r1 - r2) > RADIUS_TOL_MM or math.dist(m1, m2) <= toleranz:
+                continue
+            if math.dist(p, ((m1[0] + m2[0]) / 2, (m1[1] + m2[1]) / 2)) <= toleranz:
+                treffer.append((math.dist(m1, m2), tuple(sorted((tuple(m1), tuple(m2)))), r1))
+    if not treffer:
+        return None
+    _, (a, b), r = min(treffer)
+    return a, b, r
+
+
+def langloch_linie(p: tuple[float, float], richtung: str, loch: tuple, ueberstand: float
+                   ) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Mittellinie eines Langlochs durch seine Mitte p quer zur Messrichtung: waagrechtes Maß („h“) → senkrechte Linie,
+    senkrechtes Maß → waagrechte; Länge über das Langloch (Hüllrechteck der Bögen) und `ueberstand` hinaus (ISO 128-2:
+    Mittellinien wenig über den Umriss des Merkmals, nicht über den ganzen Körper)."""
+    (ax, ay), (bx, by), r = loch
+    if richtung == "h":
+        return (p[0], min(ay, by) - r - ueberstand), (p[0], max(ay, by) + r + ueberstand)
+    return (min(ax, bx) - r - ueberstand, p[1]), (max(ax, bx) + r + ueberstand, p[1])
 
 
 def linien(bezuege: list[tuple[str, tuple[float, float]]], box: tuple[float, float, float, float],

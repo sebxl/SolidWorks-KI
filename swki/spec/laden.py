@@ -9,7 +9,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
-from swki.bemassung import bezug_von, ebene_ist_flaeche
+from swki.bemassung import bezug_von, ebene_ist_flaeche, ist_punktbezug
 from swki.cli import SwkiFehler
 from swki.compiler.anker import RICHTUNGEN
 from swki.compiler.skriptpruefung import pruefe_skript
@@ -228,6 +228,47 @@ def _bezug_befunde(f: dict, pfad: str) -> list[dict]:
                                     "meldung": f"Bezug {name!r} gilt nur in Skizzen auf Flächen (diese Skizze liegt auf "
                                                "einer Standard- oder Versatzebene) – mitte oder ursprung verwenden, "
                                                "oder die Skizze auf eine Fläche legen"})
+    return befunde
+
+
+def bohrungsbezug_befunde(f: dict, pfad: str) -> list[dict]:
+    """Bohrungsbezug (Nutzer 29.11.2026): `bezug` einer Achse als Liste je Position – gleich lang wie `positionen`,
+    `{bohrung: n}` nur auf eine andere vorhandene Position, keine Kette, die sich schließt (sonst wären die Punkte
+    unbestimmt)."""
+    anzahl = len(f.get("positionen") or ())
+    befunde = []
+    for achse, werte in (f.get("bezug") or {}).items():
+        if not isinstance(werte, list):
+            continue
+        if len(werte) != anzahl:
+            befunde.append({"pfad": f"{pfad}.bezug.{achse}",
+                            "meldung": f"bezug.{achse} als Liste je Position: {len(werte)} Einträge, {anzahl} Positionen"})
+            continue
+        ziel = {}
+        for k, b in enumerate(werte):
+            if not ist_punktbezug(b):
+                continue
+            n = b["bohrung"]
+            if n > anzahl:
+                befunde.append({"pfad": f"{pfad}.bezug.{achse}[{k}]",
+                                "meldung": f"Bezug auf Bohrung {n}: Bohrung {n} gibt es nicht ({anzahl} Positionen)"})
+            elif n == k + 1:
+                befunde.append({"pfad": f"{pfad}.bezug.{achse}[{k}]",
+                                "meldung": f"Bohrung {n} bezieht sich auf sich selbst – Rand, Mitte oder eine andere Bohrung"})
+            else:
+                ziel[k + 1] = n
+        gemeldet: set[int] = set()
+        for start in sorted(ziel):
+            kette, n = [start], ziel[start]
+            while n in ziel and n not in kette:
+                kette.append(n)
+                n = ziel[n]
+            if n in kette and not gemeldet & set(kette):
+                zyklus = kette[kette.index(n):] + [n]
+                gemeldet |= set(zyklus)
+                befunde.append({"pfad": f"{pfad}.bezug.{achse}",
+                                "meldung": f"Bohrungsbezug zyklisch: Bohrung {' → '.join(map(str, zyklus))} – eine "
+                                           "Bohrung der Kette braucht Rand, Mitte, Fläche oder Ursprung"})
     return befunde
 
 
@@ -463,6 +504,7 @@ def plausibel_befunde(spec: dict, auftrag_ordner: Path, fremde: frozenset[str] =
             befunde += _normbohrung_befunde(f, f"features[{i}]", parameter)
         if f["typ"] in ("bohrung", "normbohrung"):
             befunde += _fase_befunde(f, f"features[{i}]", parameter)
+            befunde += bohrungsbezug_befunde(f, f"features[{i}]")
         if f["typ"] == "austragung":
             befunde += austragung_befunde(f, f"features[{i}]", parameter)
         if f["typ"] == "verzahnung":

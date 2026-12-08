@@ -1,7 +1,7 @@
 """Zeichnungsableitung Z1.3 Stufe 2, Nachtrag (Nutzer 18.11.2026: Maße übereinander, Maßzahlen von Linien gekreuzt):
 lineare Maße je Ansichtsseite in Reihen legen. Fälle nach der Spannplatte (Live, spikes/z1_diag_masslinien.py)."""
 
-from swki.zeichnung.reihen import LinMass, reihen
+from swki.zeichnung.reihen import LinMass, kreuzungen, reihen
 
 UMRISS = (123.1, 176.0, 235.0, 247.9)  # Hauptansicht der Spannplatte, Blatt-mm
 
@@ -92,11 +92,14 @@ def test_aussen_stehende_zahl_bleibt_in_der_ansichtsbreite():
 
 def test_klemmende_zahl_rueckt_eine_reihe_nach_aussen():
     """Live 18.11.: „20,00“ (Spanne 129,1–139,1, Zahl 14,2) passt nicht zwischen die Hilfslinien der 30 (149,1–164,1)
-    und der 40 (129,1–149,1); außen links stünde sie in der Ecke. Lösung: eine Reihe weiter außen als 30 und 40."""
+    und der 40 (129,1–149,1); außen links stünde sie in der Ecke. Damals: eine Reihe weiter außen als 30 und 40. Seit
+    05.12.2026 (Kamerasäule, DIN 406-11: kleinere Maße innen) nur noch, wenn dabei keine Hilfslinie eine Maßlinie
+    kreuzt – hier kreuzte die Hilfslinie 139,1 der 20 die Maßlinie der 40: die 20 bleibt innen, die Zahl außen."""
     masse = [_h("20", 129.1, 139.1, 252.9, 14.2), _h("30", 149.1, 164.1, 260.9, 14.2), _h("40", 129.1, 149.1, 268.9, 14.2)]
     lage = reihen(masse, UMRISS)
     mitte, q = lage["20"]
-    assert mitte - 7.1 >= UMRISS[0]  # in der Ansichtsbreite
+    assert q < lage["40"][1]                                   # 20 innen, 40 außen
+    assert not [k for k in kreuzungen(masse, lage, UMRISS) if 129.1 < k[2] < 149.1 and k[0] == "40"]
     for n in ("30", "40"):
         if lage[n][1] > q:  # weiter außen → Hilfslinien dürfen die Zahl nicht kreuzen
             for kante in (masse[1 if n == "30" else 2].von, masse[1 if n == "30" else 2].bis):
@@ -165,3 +168,85 @@ def test_radiuszahl_hinweislinie_kreuzt_moeglichst_wenig():
     import math
     assert not any(__import__("swki.zeichnung.reihen", fromlist=["_schnitt"])._schnitt(
         (2 * x / math.hypot(x, y), 2 * y / math.hypot(x, y)), (x, y), p, q) for p, q in sperre), (x, y)
+
+
+def test_gleich_lange_versetzte_spannen_zahl_neben_der_hilfslinie():
+    """Plan 2026-12-04, Nachbesserung A (Kamerahalter, Hauptansicht rechts): Lage der Langlochmitte 30 (169,12–199,12)
+    und Bogenabstand 30 (184,12–214,12) sind gleich lang und um die halbe Spanne versetzt – die Hilfslinie des äußeren
+    Maßes trifft die Mitte der inneren Zahl, das 1-mm-Raster der Lagen verfehlte das freie Fenster („30,00“ gekreuzt).
+    Klemmt die Zahl, kommen Lagen direkt neben den kreuzenden Hilfslinien bzw. außen neben der Spanne dazu."""
+    umriss = (149.1, 163.2, 200.9, 235.1)
+    masse = [_v("lage", 169.12, 199.12, 230.94, 11.4), _v("bogen", 184.12, 214.12, 238.94, 11.4),
+             _v("hoehe", 169.12, 229.12, 246.94, 11.4)]
+    lage = reihen(masse, umriss)
+    for m in masse:
+        mitte, q = lage[m.schluessel]
+        lo, hi = _textintervall(m, mitte)
+        for n in masse:
+            if abs(lage[n.schluessel][1] - umriss[2]) > abs(q - umriss[2]):
+                for kante in (n.von, n.bis):
+                    assert not lo < kante < hi, (m.schluessel, n.schluessel, kante)
+
+
+def test_kleineres_mass_innen_auch_wenn_die_zahl_klemmt():
+    """Zeichnungsprüfer lauf-6 Kamerasäule (05.12.2026): rechts neben der Hauptansicht standen 12,50 / 15,00 / 5,00 von
+    innen nach außen – die klemmende Zahl der 5,00 war zwei Reihen nach außen gerückt, ihre Hilfslinie (135,69) kreuzte
+    die Maßlinie der 12,50. Kleinere Maße innen (DIN 406-11): Ausrücken nur, wenn keine neue Kreuzung entsteht."""
+    umriss = (150.0, 127.2, 183.13, 244.2)
+    masse = [_v("12,5", 133.19, 139.44, 190.0, 12.0), _v("5", 133.19, 135.69, 190.0, 10.4),
+             _v("15", 135.69, 143.19, 190.0, 26.0), _v("55", 133.19, 160.69, 190.0, 13.0),
+             _v("200", 133.19, 233.19, 190.0, 16.8), _v("210", 133.19, 238.19, 190.0, 16.8)]
+    lage = reihen(masse, umriss)
+    quer = {k: q for k, (_, q) in lage.items()}
+    assert quer["5"] < quer["12,5"] and quer["5"] < quer["15"], quer
+    assert not [k for k in kreuzungen(masse, lage, umriss) if k[1] == "5"]
+    # zwischen den Hilfslinien: nur 12,50/15,00 (versetzt überlappend, in jeder Reihenfolge eine Kreuzung)
+    je = {m.schluessel: m for m in masse}
+    spanne = [(a, b, x) for a, b, x in kreuzungen(masse, lage, umriss)
+              if min(je[a].von, je[a].bis) < x < max(je[a].von, je[a].bis)]
+    assert spanne == [("12,5", "15", 135.69)], spanne
+
+
+def test_kreuzungen_findet_hilfslinie_durch_innere_masslinie():
+    umriss = (150.0, 127.2, 183.13, 244.2)
+    masse = [_v("innen", 133.0, 140.0, 190.0, 10.0), _v("aussen", 136.0, 150.0, 190.0, 10.0)]
+    lage = {"innen": (136.5, 188.0), "aussen": (143.0, 196.0)}
+    assert kreuzungen(masse, lage, umriss) == [("innen", "aussen", 136.0)]
+    lage = {"innen": (136.5, 196.0), "aussen": (143.0, 188.0)}   # getauscht: die Hilfslinie 140 der inneren kreuzt
+    assert kreuzungen(masse, lage, umriss) == [("aussen", "innen", 140.0)]
+
+
+def test_aeusseres_mass_wechselt_die_seite_statt_die_masslinie_zu_kreuzen():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (Seitenansicht unten): die Zahl „10,50 ±0,10“ passt nicht zwischen ihre
+    Hilfslinien und stand jenseits der Hilfslinie der 38,50 – deren Hilfslinie schnitt die Maßlinie der 10,50. Lässt
+    sich das in den Reihen einer Seite nicht vermeiden, wechselt ein kreuzendes Maß auf die Gegenseite der Ansicht."""
+    umriss = (49.5, 123.0, 112.2, 182.0)
+    masse = [_h("10,5", 89.4, 100.3, 110.0, 27.13), _h("38,5", 67.4, 106.2, 110.0, 14.22),
+             _h("21", 78.9, 100.3, 110.0, 27.13), _h("16,35", 89.4, 106.2, 190.0, 14.22)]
+    ohne = reihen(masse, umriss)                                       # ohne freie Gegenseite: wie bisher
+    assert kreuzungen(masse, ohne, umriss)
+    lage = reihen(masse, umriss, gegenseiten={("h", "+"): 40.0})
+    assert kreuzungen(masse, lage, umriss) == [], (lage, kreuzungen(masse, lage, umriss))
+    assert sum(q > umriss[3] for _, q in lage.values()) >= 2   # ein Maß von unten nach oben
+    zu_eng = reihen(masse, umriss, gegenseiten={("h", "+"): 12.0})      # oben nur Platz für eine Reihe
+    assert sum(q > umriss[3] for _, q in zu_eng.values()) == 1
+
+
+def test_aussen_stehende_zahl_jenseits_der_kreuzenden_hilfslinie():
+    """Plan 2026-12-04 Punkt 9 (LochbildZ, Hauptansicht unten, live 04.12.2026): „10,50 ±0,10“ (Spanne 189–199,5, Zahl
+    27,1 mm) passt nicht zwischen die Hilfslinien und steht außen. Rechts kreuzt die Hilfslinie der 21 (210) und weiter
+    außen die der Gesamtbreite 90 (234,5) – 35 mm neben der Spanne, jenseits des Rasters der Außenlagen (15 × 1,5 mm);
+    links liegt in derselben Reihe die Zahl der Stiftlage 12. Die Zahl blieb auf der Hilfslinie der 21. Beim
+    Kamerahalter lag die Außenkante 6 mm neben der Spanne, das Raster reichte. Klemmt eine außen stehende Zahl, kommen
+    Lagen direkt jenseits jeder kreuzenden Hilfslinie dazu."""
+    umriss = (138.6, 178.5, 240.4, 260.4)
+    masse = [_h("90", 144.5, 234.5, 133.5, 14.22), _h("12", 156.5, 144.5, 149.5, 14.22),
+             _h("21", 210.0, 189.0, 141.5, 27.13), _h("10,5", 189.0, 199.5, 149.5, 27.13)]
+    lage = reihen(masse, umriss)
+    for m in masse:
+        mitte, q = lage[m.schluessel]
+        lo, hi = _textintervall(m, mitte)
+        for n in masse:
+            if lage[n.schluessel][1] < q:   # Reihe weiter außen (unter der Ansicht): Hilfslinie läuft durch
+                for kante in (n.von, n.bis):
+                    assert not lo - 0.5 < kante < hi + 0.5, (m.schluessel, n.schluessel, kante, mitte)

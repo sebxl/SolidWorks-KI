@@ -477,7 +477,11 @@ def zeichnung_hinweise(spec: dict) -> list[dict]:
 
 def hinweise(spec: dict) -> list[dict]:
     """Alle Hinweise für swki validieren: erst Prüfwerte, dann feste Zahlen, Bemaßungsbezug, Zusammenfassbares,
-    Fertigung (auch Bearbeitung und Rauheit), Verzahnung und unbestätigte Funktionswerte. Hinweise blockieren nie
-    (swki durchlauf --freigeben hält bei art "pruefwert" vor der Freigabe an)."""
+    Fertigung (auch Bearbeitung und Rauheit), Verzahnung, unbestätigte Funktionswerte, Zeichnung (auch Druckwerkstoff ohne
+    `verfahren`, Nutzer 29.11.2026). Hinweise blockieren nie (swki durchlauf --freigeben hält bei art "pruefwert" vor der
+    Freigabe an)."""
+    from swki.zeichnung.pflicht import hinweis_validieren  # spät: Zeichnungspaket
+
     return (pruefwert_hinweise(spec) + feste_masse(spec) + bezug_hinweise(spec) + zusammenfassen(spec)
-            + fertigung_hinweise(spec) + verzahnung_hinweise(spec) + funktion_hinweise(spec) + zeichnung_hinweise(spec))
+            + fertigung_hinweise(spec) + verzahnung_hinweise(spec) + funktion_hinweise(spec) + zeichnung_hinweise(spec)
+            + hinweis_validieren(spec))

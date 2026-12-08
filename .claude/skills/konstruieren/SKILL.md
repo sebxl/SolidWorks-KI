@@ -128,6 +128,23 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   - Beispiel (Platte L × B um den Ursprung, zwei Gewinde 10 mm vom linken Rand, symmetrisch ±ZG): Rechteck
     `bezug: {u: mitte, v: mitte}`, `normbohrung` mit `positionen: [["=-L/2+RA", "=ZG"], ["=-L/2+RA", "=-ZG"]]` und
     `bezug: {u: "-rand", v: mitte}`.
+  - **Bezug auf eine andere Bohrung** (Lochbild-Maße, Nutzer 29.11.2026; Vorlage `tests/referenz/zeichnung/lochbild_z.yaml`):
+    nur an `bohrung`/`normbohrung` darf eine Achse eine **Liste je Position** sein (gleich lang wie `positionen`), mit
+    `{bohrung: n}` (Nummer ab 1 wie `instanz` in `pruefung`) für „Abstand zur Bohrung n“. SolidWorks bemaßt dann zwischen
+    den beiden Achsen (bei gleicher Lage: Ausrichtung, kein Maß 0); `positionen` bleiben absolut. Ein Lochbild-Maß mit
+    Toleranz bekommt einen eigenen Parameter in der Koordinate (`"=SZ1+SA"`) und `toleranzen: {SA: …}` – das
+    Zeichnungsmaß trägt sie, weil roh der Unterschied der Koordinaten ist (`=(SZ1+SA) - (SZ1)`). Tolerierte Parameter
+    nicht in Koordinaten von Positionen mit Rand- oder Ursprungsbezug: deren Maß trüge die Toleranz mit (Kette so legen,
+    dass am Rand nur Koordinaten ohne sie hängen). Keine Kette, die sich schließt (`validieren`: „zyklisch“); ein anderes
+    Feature als Ziel gibt es noch nicht.
+    ```yaml
+    # Stiftabstand 15 ±0,02: Bohrung 1 zum Rand, Bohrung 2 über Bohrung 1
+    positionen: [["=SY", "=SZ1"], ["=SY", "=SZ1+SA"]]
+    bezug: {u: "-rand", v: ["-rand", {bohrung: 1}]}
+    # Lochbild ±0,1 (T3 vorn auseinander, A2 hinten darüber): u 1 → 2 (T3), 2 → 3 (T3/2), 3 zum Rand; v 1 zum Rand
+    positionen: [["=KY+T3/2", "=Z0+A1"], ["=KY-T3/2", "=Z0+A1"], ["=KY", "=Z0+A1+A2"]]
+    bezug: {u: [{bohrung: 2}, {bohrung: 3}, "-rand"], v: ["-rand", {bohrung: 1}, {bohrung: 1}]}
+    ```
 - Endbedingungen: `blind`, `durch_alles`, `mittig`, `bis_flaeche` (`flaeche`), `versatz_von_flaeche` (`flaeche`,
   `abstand`; der Versatz geht zur Skizze hin – z. B. Restwandstärke über der Unterseite). Bekannte Einschränkung: ein
   Aufsatz mit `versatz_von_flaeche`, dessen Skizze abgesetzt über der Zielfläche liegt, ergibt einen getrennten Körper
@@ -199,7 +216,7 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   Nur wo sie nicht passt, einzelne Werte überschreiben (`passung` oder `toleranz: {oben, unten}`, `rauheit: {Ra}`,
   `form_lage: [{art, wert, bezug, mmr}]`, `huelle`). Ⓔ nur an Passmaßen (ISO 8015, Nutzer 16.11.2026).
   ```yaml
-  verfahren: fraesen                      # fraesen | drehen
+  verfahren: fraesen                      # fraesen | drehen | druck (additiv: keine Zeichnung)
   bezuege: {A: {feature: f1, flaeche: "-y"}, B: {feature: f1, flaeche: "-x"}}   # Anlageflächen
   toleranzen: {A_achse: {oben: 0.02, unten: -0.02}}   # Maße ohne eigenes Feature, je Parameter
   halbzeug: {art: flach, norm: "EN 10058", masse: "100 x 20"}
@@ -214,6 +231,11 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   zusammenfassen und Muster/`positionen` wechseln bleibt Bauweg. `validieren` meldet unbekannte Funktionen, Ⓔ ohne
   Passung, Bezugsbuchstaben ohne `bezuege`, `toleranzen` ohne Parameter als Befund.
 
+- Zeichnungspflicht (Nutzer 29.11.2026): Abgeleitet werden nur gefräste, gedrehte, geschliffene oder erodierte Teile.
+  `verfahren` immer setzen: `fraesen` oder `drehen` (Schleifen/Erodieren als `bearbeitung` am Feature), `druck` für
+  3D-Druck – dann zeichnet swki nicht (`ZEICHNUNG_ENTFAELLT`), ebenso nie Kaufteile, Normteile und Profile. Ohne
+  `verfahren` zeichnet swki mit Meldung `VERFAHREN_FEHLT`, bei Druckwerkstoff (ABS, PLA, PETG, ASA, PA12) gar nicht.
+  Eine Teil-Spec, die nur ein Profil oder Kaufteil nachbildet, nicht zeichnen.
 - Zeichnung (Zeichnungsableitung Z1.3): `swki zeichnen <spec>` zeichnet den letzten bestandenen Lauf (`--lauf N` für einen
   ungeprüften, mit Meldung) – Blatt, Ansichten nach Maßbedarf, Maße aus dem Maßplan (SLDDRW, PDF, PNG im Laufordner unter
   `zeichnung/`). Die Maße kommen aus der Spec: `bezug` an Lagen entscheidet, von wo bemaßt wird. `meldungen` lesen;
@@ -227,6 +249,12 @@ Eingabe): sie hängen bis zum 2-min-Zeitlimit.
   `swki durchlauf <spec> --zeichnung` zeichnet und prüft den letzten bestandenen Lauf ohne Bauen; ist noch keiner bestanden,
   läuft der normale Durchlauf und `naechstes` nennt zuerst den Prüfer. Ohne Urteil meldet `swki bericht` `ZEICHNUNGSPRUEFER_FEHLT`, bei einem Urteil zu einer anderen Zeichnung
   `ZEICHNUNGSPRUEFER_VERALTET`, bei einem Prüfbericht zu einer anderen SLDDRW `ZEICHNUNG_PRUEFBERICHT_VERALTET` (jeweils "Zeichnung ungeprüft").
+  Eine Runde endet, wenn Prüfbericht und Zeichnungsprüfer bestanden sind. Hinweise (Abschnitt „Hinweise zur Zeichnung (ändern oder
+  hinnehmen)“ im Bericht) gehen gesammelt an den Nutzer; aus einem Hinweis wird erst nach seiner Entscheidung eine neue Regel oder
+  ein Eintrag in `swki/wissen/zeichnung_ausnahmen.yaml`.
+  Lesbarkeit: Z-LES-2 ist hart (Überdeckung, Kreuzung, Linie auf der Schnittlinie, vermeidbare Hilfslinie durch Körper/Schraffur;
+  `bestanden` False). Nach Änderungen an der Platzierung zuerst `-m werkzeuge.zeichnung_nachlauf` (ohne SolidWorks, Exit 1 bei einem
+  schlechteren Blatt), die Live-Suite der Zeichnung mit `-m werkzeuge.live_frisch … --grenze-mb 4000`.
 
 ### Modellierregeln (Feature-Baum wie vom Konstrukteur)
 Änderbarkeit zuerst, dann der Baum, wie ihn ein Konstrukteur anlegt; Standard des Nutzers (01.11.2026) in Regel 3, 6, 8:

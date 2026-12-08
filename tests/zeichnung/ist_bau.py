@@ -90,8 +90,8 @@ def ideal_ist(plan: list[Mass], ansichten: dict[str, str] | None = None, spec: d
         ansicht, richtung, punkte = erste, None, None
         if art == "laenge":
             richtung, punkte = "h", ((0.0, 0.0), (m.wert, 0.0))
-        masse.append(IstMass(m.name or m.id, ansicht, art, m.wert, praefix, suffix, False, tol, richtung, punkte,
-                             False if art == "laenge" else None))
+        masse.append(IstMass(m.name or m.id, ansicht, art, m.wert, praefix, suffix, m.hilfsmass, tol, richtung, punkte,
+                             False if art == "laenge" else None))     # Hilfsmaß (Gesamtmaß) in Klammern
     if spec is not None:  # Sammelnotizen mit Ankerpunkt im Band über dem Schriftfeld (Gesamtreview c)
         band = sammelband_der_spec("A3quer", spec)
         lage = sammelzeilen_lage(band)

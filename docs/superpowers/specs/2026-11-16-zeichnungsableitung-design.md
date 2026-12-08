@@ -90,7 +90,7 @@ Gewählt: A (Nutzer hat das Wie übergeben; selbst entschieden).
 Teil-Spec (`schema/teil.schema.json`):
 
 ```yaml
-verfahren: fraesen            # fraesen | drehen; Grundverfahren des Teils (Pflicht, sobald `zeichnung` erzeugt wird)
+verfahren: fraesen            # fraesen | drehen | druck; Grundverfahren des Teils (Pflicht, sobald `zeichnung` erzeugt wird)
 features:
   - id: f3
     typ: normbohrung
@@ -216,6 +216,20 @@ Ablauf (nach `swki bauen` und bestandener Teilprüfung; in `swki durchlauf` als 
 5. Sammelangaben (Allgemeintoleranz, ISO 8015, Rauheit, Kanten ISO 13715, „Maßgebend ist die Zeichnung“, Behandlung,
    Halbzeug) als Notiz bzw. Vorlagenfeld.
 6. Anordnen (`AlignDimensions`), neu aufbauen, speichern als `<teil>.SLDDRW` im Laufordner, PDF und STEP exportieren.
+
+**Nachtrag 29.11.2026 (Nutzerentscheidung): Zeichnungspflicht nach Verfahren.** Abgeleitet werden nur Teile, die
+gefräst, gedreht, geschliffen oder erodiert werden (`verfahren: fraesen | drehen`, Schleifen/Erodieren als
+`bearbeitung` am Feature, §4.1). Additiv gefertigte Teile (`verfahren: druck`) und Kaufteile (dazu Normteile und Profile)
+werden nicht abgeleitet: `swki zeichnen`, `swki zeichnung pruefen` und `durchlauf --zeichnung` melden
+`ZEICHNUNG_ENTFAELLT: <teil> – <Grund> (Nutzer 29.11.2026)` statt zu zeichnen. Ohne `verfahren`: rückwärtskompatibel
+zeichnen mit Meldung `VERFAHREN_FEHLT`; mit typischem Druckwerkstoff (ABS, PLA, PETG, ASA, PA12) entfällt die Zeichnung,
+bis `verfahren` gesetzt ist (`swki validieren` gibt dazu einen Hinweis). Nachbildungen von Profilen als Teil-Spec erkennt
+swki nicht sicher (offen).
+
+**Nachtrag 29.11.2026 (Review-Fix): Teil aus dem Lauf einer Baugruppe.** Der Lauf gilt für das Teil nur, solange er zu
+seiner Spec passt: Das Teilprotokoll trägt `baustand` (SHA-256 der Freigabe-Kopie und der gebauten Spec). Ist das Teil
+nach dem Lauf neu freigegeben, geändert oder aus der Baugruppe entfernt, ist der Lauf nicht bestanden und `swki zeichnen`
+bricht auch mit `--lauf` ab (`TEIL_LAUF_VERALTET`). Ältere Läufe ohne `baustand`: Freigabezeitpunkt gegen Laufbeginn.
 
 Der Block `zeichnung:` in der Spec ist Bauweg (nicht in der Prüfsumme) und überschreibt nur, wenn nötig:
 `format`, `massstab`, `ansichten` (Liste mit Richtung und Art: `ansicht | schnitt | einzelheit | abbruch`),

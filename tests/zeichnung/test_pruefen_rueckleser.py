@@ -54,6 +54,7 @@ _F_AUSDRUECKE: dict[tuple[str, str, str], tuple[set[str], str]] = {
     ("massplan.py", "_angaben", "f['id']"): (set(), "Plan-ID „<fid>:angabe“"),
     ("massplan.py", "_anforderungen", "fid"): (set(), "Plan-IDs „<fid>:rauheit“, „<fid>:form_lage:<i>“"),
     ("pruefen.py", "pruefe_lesbarkeit", "b.art"): (set(), "Mangeltext der Lesbarkeit (Art des PDF-Befunds)"),
+    ("pruefen.py", "befund", "art"): (set(), "Mangeltext der Lesbarkeit aus der Rückleser-Geometrie (Befundart)"),
     ("pruefen.py", "pruefe_vollstaendig", "wort"): (set(), "Mangeltext „doppelt:“/„überzählig:“"),
     ("pruefen.py", "pruefe_toleranzen", "etikett"): (set(), "Mangeltext mit Maßetikett"),
     ("rueckleser.py", "massstab_text", "z(zaehler)"): (set(), "Maßstab „n:m“"),
@@ -336,7 +337,7 @@ def test_lesbarkeit_bekommt_rahmen(monkeypatch, tmp_path):
     pdf = tmp_path / "z.pdf"
     pdf.write_bytes(b"%PDF")
     p = pruefe_lesbarkeit(pdf, "A3quer", REGELN, rahmen_texte=("0,05 A", "0,02"))
-    assert p["ok"] is True
+    assert p["ok"] is None   # scharf (Task 12): ohne Ist ist Z-LES-2 nicht gelaufen
     assert gesehen["rahmen"] == (("0,05 A", (1.0, 2.0, 3.0, 4.0)), ("0,02", (5.0, 6.0, 7.0, 8.0)))
     gesehen.clear()
     _bewerte(_ideal_sp(), pdf=pdf)

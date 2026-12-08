@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import shutil
+import time
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
@@ -30,7 +31,7 @@ from swki.zeichnung.blatt import MASSSTAEBE, belegt, zeichenfeld
 from swki.zeichnung.massplan import massplan
 from swki.zeichnung.pruefen import (_huelle_plan, _toleranz_ok, _traegt_huelle, _zusatz_ok, angabentext,
                                     masse_umbenennen, meldungscode, normtext, zuordnen)
-from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte
+from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_werte, werkstoff, zeichnungsnummer
 from swki.zeichnung.zuordnung import max_je_ansicht
 from tests.live.test_live_zeichnung_pruefen import _krampe_noetig, _offen
 
@@ -44,7 +45,6 @@ FAELLE = [("buchse", "buchse.yaml", True), ("stil", "spannplatte.yaml", False)]
 # ANMERKUNG_KREUZT mehr.
 REST_SPANNPLATTE_Z = {
     "RAUHEIT_NUR_EINE_INSTANZ",  # nur der Taschenboden (t1/s1): SolidWorks setzt eine Hinweislinie
-    "FUNKTION_UNBESTAETIGT",     # stiftbohrung: Passung H7 (C) bestätigt der Nutzer
     "ANSICHT_DICHT",             # Nutzer 19.11.2026: „13 Maße hinnehmen“
     "EINZELHEIT_NICHT_FUER",     # Protokoll der Ansichtswahl
     "EINZELHEIT",                # Protokoll: Tasche in die Einzelheit ausgelagert
@@ -119,11 +119,12 @@ def _pruefe_blatt(z) -> None:
         assert not _ueberlappt(a, b), (a, b)
 
 
-def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path) -> dict[str, int]:
+def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path, bekannt: tuple[str, ...] = ()) -> dict[str, int]:
     """Eigener Schritt: die gespeicherte SLDDRW schreibgeschützt öffnen (Rückleser Z1.4) und je Plan-Maß mit Toleranz
     oder Textzusatz prüfen, dass Toleranz, Zusatz und Ⓔ erhalten sind; umgewandelte Modellmaße müssen
     Zeichnungsmaße sein. Bohrungsangaben (Hinweise) müssen mit ihrem Text erhalten sein. Rückgabe: Anzahl der
-    geprüften Maße mit Toleranz, Zusatz, Ⓔ."""
+    geprüften Maße mit Toleranz, Zusatz, Ⓔ. `bekannt`: Plan-IDs, deren Toleranz bekanntermaßen nicht dauerhaft ist
+    (MASS_NICHT_DAUERHAFT, offen)."""
     from swki.zeichnung.rueckleser import lies_zeichnung  # spät: COM
 
     daten = json.loads(Path(z["uebergabe"]).read_text(encoding="utf-8"))
@@ -132,7 +133,9 @@ def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path) -> 
     ist = lies_zeichnung(drw, dict(daten.get("ansichten") or {}))
     assert (_sha(teil), _sha(drw)) == vorher, "das Wiederöffnen hat Teil oder Zeichnung verändert"
     assert _offen() == offen, "das Wiederöffnen hat Dokumente offen gelassen oder geschlossen"
-    assert not ist.meldungen, ist.meldungen
+    # ohne PDF fehlt die Geometrie der Texte (Plan 2026-12-05 Task 8, Review M4: nur genau diese Meldung); geprüft
+    # wird sie in test_live_zeichnung_pruefen
+    assert not [m for m in ist.meldungen if m != "GEOMETRIE_UNGELESEN: Blatt – Texte: kein PDF"], ist.meldungen
     umgewandelt = daten.get("zeichnungsmasse") or {}
     ist = masse_umbenennen(ist, umgewandelt)
     protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))
@@ -144,7 +147,7 @@ def _pruefe_wiedergeoeffnet(spec_pfad: Path, lauf: int, z: dict, teil: Path) -> 
         if m.quelle not in ("modell", "neu"):
             continue
         zusatz = bool(normtext(m.praefix) or normtext(m.suffix))
-        if m.toleranz is None and not zusatz:
+        if (m.toleranz is None and not zusatz) or m.id in bekannt:
             continue
         c = zuordnung.get(m.id)
         if c is None:
@@ -181,7 +184,10 @@ def _pruefe_felder(z, spec_daten) -> None:
     assert meldungen == [], meldungen
     je_feld = fs.feldzeilen(zeilen, satz, (x1, y0))
     assert fs.feldtext(je_feld[satz.feld("DateCompleted")]), "Ausgabedatum leer"
-    assert fs.feldtext(je_feld[satz.feld("Material")]) == spec_daten["material"]
+    # Plan 2026-12-04 Aufgabe B: Werkstoff, Zeichnungsnummer und Ausgabedatum zeigt die Zeichnung selbst
+    assert fs.feldtext(je_feld[satz.feld("Material")]) == werkstoff(spec_daten)
+    assert fs.feldtext(je_feld[satz.feld("Zeichnungsnummer")]) == zeichnungsnummer(spec_daten)
+    assert fs.feldtext(je_feld[satz.feld("DateCompleted")]) == time.strftime("%d.%m.%Y")
     text = " ".join(t for t, _ in zeilen)
     for weg in ("Allgemeintoleranzen ISO 2768", "Alle Flächen ohne", "Kanten ISO 13715 −0,1", "Halbzeug: "):
         assert weg not in text, weg
@@ -237,6 +243,9 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         rollen = [a["rolle"] for a in z["ansichten"]]
         assert "haupt" in rollen
         assert any(m.startswith("LAUF_NICHT_BESTANDEN") for m in z["meldungen"])
+        # Referenzen Buchse und Spannplatte (Stil) ohne `verfahren`: rückwärtskompatibel gezeichnet, nie still (Nutzer
+        # 29.11.2026); die Referenz-Specs bleiben unverändert (verfahren ginge in Prüfsumme und Wiederverwendung ein)
+        assert any(m.startswith("VERFAHREN_FEHLT") for m in z["meldungen"]), z["meldungen"]
         # Stufe 2: Maßplan vollständig gesetzt oder jede Lücke gemeldet; keine Ansicht über der Obergrenze
         masse = z["masse"]
         # Live 18.11.2026: kein Pflichtmaß verwerfen – über der Obergrenze nur mit ANSICHT_DICHT
@@ -256,7 +265,7 @@ def test_zeichnen(capsys, tmp_path, ordner, spec, drehteil):
         assert not any(m.startswith("ANGABE_") for m in z["meldungen"]), z["meldungen"]
         with pymupdf.open(z["pdf"]) as doc:
             text = doc[0].get_text()
-        erwartet = (["5 × M6 – 10 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
+        erwartet = (["5 × M6 – 10 tief", "Kernloch 12 tief", "Senkung Ø6 × 90°", "2 × Ø8 – 15 tief", "Fase 0,5 × 45°",
                      "4 × 30,00 (= 120)", "DETAIL Z"] if not drehteil
                     else ["4 × Ø6 – durch", "TK Ø40"])
         for zeile in erwartet:
@@ -359,7 +368,7 @@ def test_zeichnen_stufe4(capsys, tmp_path, request, spec, drehteil, erlaubt, min
                 erwartet.append("Einsatzhärten, 60 ± 2 HRC, CHD 0,8 +0,4")
         else:
             # Stiftangabe dreizeilig ohne Strich am Zeilenende (Nachbesserung D), Ⓔ als Hüllsymbol (unten)
-            erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C",
+            erwartet += ["2 × Ø8 H7", "15 tief", "Fase 0,5 × 45°", "±0,02", "4 × 30,00 (= 120)", "SCHNITT C-C", "Kernloch 12 tief",
                          "DETAIL Z"]
             # Anmerkungen als ganze Zeilen (sonst erfüllt „±0,02“ schon „0,02“): Rauheit, ▱-Rahmen, //-Rahmen mit Bezug
             zeilen = {" ".join(z.split()) for z in roh.splitlines()}
@@ -411,5 +420,126 @@ def test_einzelheit_beschriftung_folgt_dem_massstab_nach_dem_layout(capsys, tmp_
         ans = [m for m in b["maengel"] if m["regel"] == "Z-ANS-3"]
         assert len(ans) == 1 and "„DETAIL Z“ fehlt im PDF" in ans[0]["text"], b["maengel"]
         assert _offen() == offen
+    finally:
+        shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
+
+
+# Lochbild (Nutzer 29.11.2026): Bohrungsbezug mit Toleranz und Zeichnungshinweis. Erlaubt nur das Protokoll der
+# Ansichtswahl, den fehlenden Prüfer, im Krampe-Satz A3 statt A4 und (live 29.11.2026, beide Läufe) die Bohrungsangabe
+# der M3 nahe der Maßzahl 10,50 (Z-LES-1, Hinweis; Lage der Angabe offen).
+REST_LOCHBILD = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT",
+                 "ANGABE_ZU_NAH"}
+
+
+@pytest.mark.parametrize("rueckfall", [False, True], ids=["krampe", "sw_rueckfall"])
+def test_zeichnen_lochbild(capsys, tmp_path, request, rueckfall):
+    """Lochbild-Maße (Bohrungsbezug) mit Toleranz als Zeichnungsmaß zwischen den Bohrungsachsen: 15 ±0,02, 21 und
+    10,5 und 44,14 ±0,1, Randmaße und 8,82 ohne Toleranz; „Innenkanten R ≤ 1“ als Notiz über dem Krampe-Schriftfeld
+    (passt nicht in die Bemerkung) bzw. als Zeile im Band (Rückfall). Ablage `Z1-LOCHBILD` bzw. `Z1-LOCHBILD-SW`."""
+    if rueckfall:
+        request.getfixturevalue("sw_rueckfall")
+    else:
+        _krampe_noetig()
+    auftrag = tmp_path / "SWKI-LIVE-ZEICHNEN-lochbild_z"
+    auftrag.mkdir()
+    spec_pfad = auftrag / "lochbild_z.yaml"
+    shutil.copy2(REFERENZ / "zeichnung" / "lochbild_z.yaml", spec_pfad)
+    offen = _offen()
+    try:
+        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-LOCHBILD-SW" if rueckfall else "Z1-LOCHBILD")
+        fremd = [m for m in z["meldungen"] if meldungscode(m) not in REST_LOCHBILD]
+        assert not fremd, fremd
+        assert z["masse"]["gesetzt"] == z["masse"]["plan"], z["masse"]
+        protokoll = json.loads(lauf_datei(spec_pfad, bau["lauf"], "protokoll").read_text(encoding="utf-8"))
+        plan = {m.name: m for m in massplan(freigegebene_spec(spec_pfad), protokoll) if m.quelle == "modell"}
+        tol = {m.name: (round(m.wert, 2), m.treiber) for m in plan.values() if m.toleranz}
+        assert sorted(tol.values()) == [(10.5, "T3"), (15.0, "SA"), (21.0, "T3"), (44.14, "A2")], tol
+        assert set(tol) <= set(z["zeichnungsmasse"]), (tol, z["zeichnungsmasse"])   # als Zeichnungsmaß dauerhaft
+        roh = _pdf_text(z["pdf"])
+        zeilen = [" ".join(x.split()) for x in roh.splitlines()]
+        text = " ".join(roh.split())
+        assert "Innenkanten R ≤ 1" in text, roh
+        assert sum("±0,1" in x for x in zeilen) >= 3 and any("±0,02" in x for x in zeilen), zeilen
+        if not rueckfall:   # Notiz über dem Schriftfeld, links vom Logo; die Bemerkung bleibt kurz
+            _pruefe_felder(z, freigegebene_spec(spec_pfad))
+        _pruefe_blatt(z)
+        zahl = _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)
+        assert zahl["toleranz"] >= 4, zahl
+        assert _sha(teil) == sha
+        assert _offen() == offen
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        p = {x["id"]: x for x in b["pruefungen"]}
+        assert p["sammelangaben"]["ok"] is True and "Z-SAM-8" in p["sammelangaben"]["regeln"], b["maengel"]
+        assert p["toleranzen"]["ok"] is True, b["maengel"]
+    finally:
+        shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)
+
+
+# Ursprung außerhalb (Plan 2026-12-04, Aufgabe A): Teil in Maschinenkoordinaten nach dem Kamerahalter Rev2. Erlaubt nur
+# das Protokoll der Ansichtswahl, der fehlende Prüfer und im Krampe-Satz A3 statt A4.
+REST_URSPRUNG = {"LAUF_NICHT_BESTANDEN", "FORMAT_ERSATZ", "EINZELHEIT", "EINZELHEIT_NICHT_FUER", "ANSICHT_DICHT",
+                 "MASS_ENTFAELLT",   # Höhe 50 einmal, Langlochtiefe (Review 04.12.: nie still)
+                 "GESAMTMASS_HILFSMASS",   # Tiefe z 42 nur als Kette der Schenkel (Zeichnungsprüfer lauf-6, 05.12.)
+                 "WERKSTOFF_BIBLIOTHEKSNAME"}   # „6061-T6 (SS)“ ohne `werkstoff`: Rückfall auf `material` (Plan 04.12. Punkt 7)
+# Bekannt offen (live 04.12.2026): die Hilfslinie des Bogenabstands kreuzt den Kennbuchstaben „A“ der Schnittlinie.
+# Seit der Nachbesserung A erledigt und hier nicht mehr erlaubt: Lage zur Langlochmitte ohne Kante (Mittellinie des
+# Langlochs, „12 ±0,1“ dauerhaft an der Bogenmitte), Tiefenmaße im Frässchnitt (umgehängt an die Schnittkanten),
+# „SCHNITT A-A“ gekreuzt (Seitenwechsel).
+BEKANNT_URSPRUNG = ("LESBARKEIT: linie_durch_text „A“",)
+# Dieselbe Hilfslinie ist seit Z-LES-2 scharf (Task 12, 06.12.2026) ein Mangel der Prüfung: kennt der Test ebenso.
+BEKANNT_URSPRUNG_MAENGEL: set[tuple[str, str]] = {("Z-LES-2", "linie_durch_text")}
+
+
+def test_zeichnen_ursprung_aussen(capsys, tmp_path):
+    """Punkte 1–5: keine Lage zum Ursprung und keine Ursprungs-Mittellinie; Lage von Schenkel B als neues Maß 5 ab der
+    Anlagekante; Höhe 50 einmal, keine Langlochtiefe; „Kernloch 10 tief“ an der M4; die Angabe der M3 (Senkung auf −x)
+    in der Ansicht von −x; Blatt 1:1. Danach `swki zeichnung pruefen`: Gewinde, Vollständigkeit und Ansichten ohne
+    Mangel. Ablage `Z1-URSPRUNG`."""
+    _krampe_noetig()
+    auftrag = tmp_path / "SWKI-LIVE-ZEICHNEN-ursprung_z"
+    auftrag.mkdir()
+    spec_pfad = auftrag / "ursprung_z.yaml"
+    shutil.copy2(REFERENZ / "zeichnung" / "ursprung_z.yaml", spec_pfad)
+    offen = _offen()
+    try:
+        bau, teil, sha, z = _bauen_und_zeichnen(capsys, spec_pfad, "Z1-URSPRUNG")
+        fremd = [m for m in z["meldungen"] if meldungscode(m) not in REST_URSPRUNG and not m.startswith(BEKANNT_URSPRUNG)]
+        assert not fremd, fremd
+        assert z["massstab"] == "1:1", z["massstab"]
+        assert z["masse"]["gesetzt"] == z["masse"]["plan"], (z["masse"], z["meldungen"])
+        assert z["angaben"]["gesetzt"] == z["angaben"]["plan"] == 2, z["angaben"]
+        assert "seite_rechts" in [a["rolle"] for a in z["ansichten"]], z["ansichten"]
+        protokoll = json.loads(lauf_datei(spec_pfad, bau["lauf"], "protokoll").read_text(encoding="utf-8"))
+        plan = massplan(freigegebene_spec(spec_pfad), protokoll)
+        assert not [m for m in plan if m.bezug == "ursprung"], plan
+        neu = [m for m in plan if m.quelle == "neu" and not m.hilfsmass]
+        assert [(m.merkmal, m.wert) for m in neu] == [("f3", 5.0)], neu
+        # Gesamtmaß der Tiefe (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026): als Hilfsmaß in Klammern
+        assert [(m.id, m.wert) for m in plan if m.hilfsmass] == [("gesamt:z", 42.0)], plan
+        werte = [m.wert for m in plan if m.quelle == "modell"]
+        assert werte.count(50) == 1 and 12.0 in werte, werte       # Höhe einmal; 12 = Langloch ab Anlagekante (KA)
+        text = " ".join(_pdf_text(z["pdf"]).split())
+        # „42,00“ ohne Klammern: SolidWorks zeichnet die Klammern eines Hilfsmaßes als Bögen, nicht als Textzeichen (im
+        # PDF-Text stehen dort Leerzeichen; Lauf A/B 06.12.2026, Blatt angesehen). Die Klammer prüft der Rückleser unten.
+        for zeile in ("Kernloch 10 tief", "Senkung Ø6,5 × 3,4 tief", "12,00", "5,00", "42,00"):
+            assert zeile in text, (zeile, text)
+        for weg in ("200,00", "188,00", "150,00", "120,00", "160,00"):   # Maschinenkoordinaten
+            assert weg not in text, weg
+        _pruefe_blatt(z)
+        assert {"D3@f4_skizze", "D1@f1", "D1@f2"} <= set(z["zeichnungsmasse"]), z["zeichnungsmasse"]
+        _pruefe_wiedergeoeffnet(spec_pfad, bau["lauf"], z, teil)                # „12 ±0,1“ bleibt (KA)
+        assert _sha(teil) == sha
+        assert _offen() == offen
+        code, b = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", str(bau["lauf"]))
+        assert code == 0, b
+        p = {x["id"]: x for x in b["pruefungen"]}
+        assert p["gewinde"]["ok"] is True and p["ueberbestimmt"]["ok"] is True, b["maengel"]
+        # Hilfsmaß 42 in Klammern, zurückgelesen (`IDisplayDimension.ShowParenthesis`), genau eines
+        klammern = [(m["wert"], m["richtung"]) for m in b["ist"]["masse"] if m["klammer"]]
+        assert len(klammern) == 1 and abs(klammern[0][0] - 42.0) < 1e-6, klammern
+        fremd = [m for m in b["maengel"] if m["regel"] not in ("Z-LES-1",)
+                 and (m["regel"], m["merkmal"]) not in BEKANNT_URSPRUNG_MAENGEL]
+        assert not fremd, fremd
     finally:
         shutil.rmtree(lade_rechner().arbeitsordner / auftrag.name, ignore_errors=True)

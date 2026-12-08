@@ -33,6 +33,7 @@ class Formatsatz:
     logo: tuple[float, float, float, float] | None = None   # belegt, relativ wie die Felder
     felder: tuple[Feld, ...] = ()
     formate: tuple[str, ...] | None = None   # vorhandene Blattformate (aus config/rechner.yaml); None: alle
+    vorlagenreste: tuple[str, ...] = ()      # Zeichnungseigenschaften aus der .slddrt, die `swki zeichnen` entfernt
 
     @property
     def sammel_in_feldern(self) -> bool:
@@ -73,7 +74,18 @@ KRAMPE = Formatsatz("krampe", (180, 63), logo=(-51, 63, 0, 86), felder=(
     Feld("DateCompleted", "Ausgabedatum", (-52, 0, -24, 9)),
     Feld(None, "Spr.", (-24, 0, -16, 9), fest="de"),
     Feld(None, "Blatt", (-16, 0, 0, 9)),
-))
+),
+    # Sonde 04.12.2026: `SetupSheet5` mit der .slddrt bringt Eigenschaften der Nutzerzeichnung (Auspresscheibe) mit –
+    # „Zeichnungsstatus = Freigegeben“ (Plan 2026-12-04 Punkt 8, Z-SCH-2), dazu Werte eines Messers. Entfernt werden die,
+    # die zu keiner swki-Zeichnung passen; Firmenname und Abteilung bleiben, Material und Description überschreibt
+    # `zeichnen._eigenschaften`.
+    vorlagenreste=("Zeichnungsstatus", "Brennfläche", "Kunde", "Punch-ID", "Auslenktyp"))
+
+
+def zeichnungs_link(eigenschaft: str) -> str:
+    """Verknüpfung einer Feldnotiz, die eine Eigenschaft der Zeichnung zeigt (statt `$PRPSHEET`, Eigenschaft des
+    Teils; Sonde 04.12.2026: bleibt nach dem Wiederöffnen)."""
+    return f'$PRP:"{eigenschaft}"'
 
 SAETZE: dict[str, Formatsatz] = {"sw": SW_STANDARD, "krampe": KRAMPE}
 
@@ -89,6 +101,46 @@ MIN_HOEHE_MM = 1.8
 MIN_BREITE = 0.7
 LUFT_MM = 1.0
 _TOL_MM = 0.3   # Überlauf erst ab so viel über dem Feldrand (Strichstärke, PDF-Rundung)
+
+
+# Breite eines Feldwerts ohne SolidWorks (Zeichnungshinweise, Nutzer 29.11.2026: in die Bemerkung nur, wenn Platz ist –
+# `swki bauen` schreibt die Bemerkung ins Teil, bevor eine Zeichnung da ist). Vorschub je Zeichen in 1/1000 em der Schrift
+# des Krampe-Formats (Century Gothic, `C:\Windows\Fonts\Gothic.ttf`, mit pymupdf `Font.glyph_advance` ausgelesen
+# 29.11.2026); PDF-Schriftgröße = 4/3 der Schrifthöhe. Kalibrierung: „ISO 8015:2011; Zeichnung maßgebend“ bei 2,5 mm
+# 62,08 mm (live 28.11.2026: 62,1 mm, ergebnisse.md). Unbekannte Zeichen zählen wie das breiteste (1 em).
+_VORSCHUB = {
+    '0': 554, '1': 554, '2': 554, '3': 554, '4': 554, '5': 554, '6': 554, '7': 554, '8': 554, '9': 554, 'a': 683,
+    'b': 682, 'c': 647, 'd': 685, 'e': 650, 'f': 314, 'g': 673, 'h': 610, 'i': 200, 'j': 203, 'k': 502, 'l': 200,
+    'm': 938, 'n': 610, 'o': 655, 'p': 682, 'q': 682, 'r': 301, 's': 388, 't': 339, 'u': 608, 'v': 554, 'w': 831,
+    'x': 480, 'y': 536, 'z': 425, 'A': 740, 'B': 574, 'C': 813, 'D': 744, 'E': 536, 'F': 485, 'G': 872, 'H': 683,
+    'I': 226, 'J': 482, 'K': 591, 'L': 462, 'M': 919, 'N': 740, 'O': 869, 'P': 592, 'Q': 871, 'R': 607, 'S': 498,
+    'T': 426, 'U': 655, 'V': 702, 'W': 960, 'X': 609, 'Y': 592, 'Z': 480, '!': 295, '"': 309, '#': 720, '$': 554,
+    '%': 775, '&': 757, "'": 198, '(': 369, ')': 369, '*': 425, '+': 606, ',': 277, '-': 332, '.': 277, '/': 437,
+    ':': 277, ';': 277, '<': 606, '=': 606, '>': 606, '?': 591, '@': 867, '[': 351, '\\': 605, ']': 351, '^': 672,
+    '_': 500, '`': 378, '{': 351, '|': 672, '}': 351, '~': 606, ' ': 277, 'Ä': 740, 'Ö': 869, 'Ü': 655, 'ä': 683,
+    'ö': 655, 'ü': 608, 'ß': 554, '°': 400, '±': 549, '×': 606, '≤': 549, '≥': 549, 'Ø': 868, '–': 500, '−': 606,
+    '…': 1000, '·': 333, '„': 502, '“': 502, '”': 484, '’': 351, 'µ': 576, '²': 332, '³': 344,
+}
+# Schrifthöhe der Feldnotizen im Krampe-Format (Live-PDF 28.11.2026), sonst 2,5 mm; die Notiz beginnt 1,5 mm rechts der
+# Feldkante (`LUFT_MM` ist der Abstand rechts)
+FELD_HOEHE_MM = {"Allgemeintoleranz": 3.5, "Oberflächengüte": 3.5, "Werkstückkanten": 3.5, "Material": 3.5,
+                 "Rohmaß": 3.5, "Konstrukteur": 3.5, "Zeichnungsnummer": 3.5, "DateCompleted": 3.5, "Benennung": 5.0}
+FELD_HOEHE_STANDARD_MM = 2.5
+FELD_EINZUG_MM = 1.5
+
+
+def textbreite_mm(text: str, hoehe_mm: float) -> float:
+    """Breite einer Zeile in der Schrift des Krampe-Formats bei Schrifthöhe `hoehe_mm` (ohne SolidWorks)."""
+    return sum(_VORSCHUB.get(c, 1000) for c in text) / 1000 * hoehe_mm * 4 / 3
+
+
+def passt_ins_feld(s: "Formatsatz", eigenschaft: str, text: str) -> bool:
+    """Passt `text` in der Schrift des Formats (ohne `einpassen`) in das Feld der Eigenschaft?"""
+    f = s.feld(eigenschaft)
+    if f is None:
+        return False
+    verfuegbar = f.zelle[2] - f.zelle[0] - FELD_EINZUG_MM - LUFT_MM
+    return textbreite_mm(text, FELD_HOEHE_MM.get(eigenschaft, FELD_HOEHE_STANDARD_MM)) <= verfuegbar
 
 
 def satz(name: str | None, formate: tuple[str, ...] | None = None) -> Formatsatz:

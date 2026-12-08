@@ -13,6 +13,7 @@ fehlt oder inhaltlich nicht mehr zum übergebenen spec passt, dient yaml.safe_du
 import hashlib
 import json
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 
 import yaml
@@ -24,7 +25,12 @@ from swki.spec.funktionen import FunktionFehler
 PRUEF_FELDER = ("art", "name", "parameter", "material", "eigenschaften", "pruefung")
 PRUEF_FELDER_BAUGRUPPE = ("art", "name", "parameter", "eigenschaften", "komponenten", "freiheitsgrade", "pruefung")
 OPTIONAL_BAUGRUPPE = ("bewegungen",)  # nur in der Prüfsumme, wenn vorhanden: Freigaben ohne Bewegungen bleiben gültig
-OPTIONAL_TEIL = ("verfahren", "toleranzen", "behandlung", "halbzeug")  # ebenso (Zeichnungsableitung §4.2)
+OPTIONAL_TEIL = ("verfahren", "toleranzen", "behandlung", "halbzeug",  # ebenso (Zeichnungsableitung §4.2)
+                 "zeichnungshinweise",  # Fertigungsanforderung auf der Zeichnung (Nutzer 29.11.2026)
+                 "zeichnungsnummer", "werkstoff")  # Schriftfeld (Plan 2026-12-04 Punkte 6, 7)
+# Reine Zeichnungsfelder: ändern das gebaute Teil nicht (Organizer 04.12.2026). Der Baustand eines Laufs vergleicht die
+# Spec ohne sie (`geometrie_sha256`, `swki.pruefung.teillauf`): eine Neufreigabe, die nur sie ändert, braucht keinen Neubau.
+ZEICHNUNGSFELDER = ("zeichnungshinweise", "zeichnungsnummer", "werkstoff")
 
 
 class FreigabeFehler(SwkiFehler):
@@ -125,6 +131,41 @@ def pruefe_freigabe(spec_pfad: Path, spec: dict, teile: dict[str, str] | None = 
             "FREIGABE_VERALTET", f"{kopie.name} wurde nach der Freigabe geändert. Nutzer fragen und neu freigeben.",
         )
     return eintrag
+
+
+def spec_sha256(spec: dict) -> str:
+    """SHA-256 der Spec als Daten (Schlüssel sortiert): gleich für dieselbe Spec, unabhängig von Kommentaren und Layout."""
+    return _sha256(json.dumps(spec, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str))
+
+
+def baustand(spec_pfad: Path, spec: dict) -> dict:
+    """Stand, aus dem ein Teil im Lauf einer Baugruppe/Änderung gebaut wird (Teilprotokoll `baustand`): SHA-256 der
+    Freigabe-Kopie laut freigabe.json und der gebauten Spec. `swki.pruefung.teillauf` vergleicht beides mit dem heutigen
+    Stand – ein nach dem Lauf neu freigegebenes oder geändertes Teil gilt dort nie als bestanden."""
+    return {"freigabe_kopie_sha256": (freigabe_eintrag(spec_pfad) or {}).get("kopie_sha256"),
+            "spec_sha256": spec_sha256(spec), "geometrie_sha256": geometrie_sha256(spec)}
+
+
+def geometrie_sha256(spec: dict) -> str:
+    """`spec_sha256` ohne die reinen Zeichnungsfelder (`ZEICHNUNGSFELDER`, Organizer 04.12.2026)."""
+    return spec_sha256({k: v for k, v in spec.items() if k not in ZEICHNUNGSFELDER})
+
+
+def gleicher_bau(stand: dict, heute: dict) -> bool:
+    """Ist `heute` dieselbe Spec wie die gebaute (`baustand`), bis auf reine Zeichnungsfelder? Ein Stand vor dem
+    04.12.2026 trägt nur `spec_sha256`: dann gilt er, wenn die heutige Spec ohne einige ihrer Zeichnungsfelder genau
+    die gebaute ist (Felder nur ergänzt; eine geänderte Zeichnungsangabe ist dort nicht von einer anderen Spec zu
+    unterscheiden und gilt als geändert)."""
+    if stand.get("spec_sha256") == spec_sha256(heute):
+        return True
+    if "geometrie_sha256" in stand:
+        return stand["geometrie_sha256"] == geometrie_sha256(heute)
+    felder = [f for f in ZEICHNUNGSFELDER if f in heute]
+    for n in range(1, len(felder) + 1):
+        for weg in combinations(felder, n):
+            if stand.get("spec_sha256") == spec_sha256({k: v for k, v in heute.items() if k not in weg}):
+                return True
+    return False
 
 
 def freigegebene_spec(spec_pfad: Path) -> dict:

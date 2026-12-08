@@ -117,6 +117,22 @@ def bohrungstoleranz(feature: dict, spec: dict):
     return tol[p] if p else None
 
 
+KERNLOCH = "Kernloch {} tief"   # Plan 2026-12-04 Punkt 3; Wortlaut nach dem Plan, Nutzer entscheidet (recherche.md Kap. 5)
+
+
+def kernlochzeile(feature: dict, param: dict) -> str | None:
+    """Zeile mit der Bohrtiefe eines Gewindes, wenn sie von der Gewindetiefe abweicht (Z-GEW-1: „die Bohrtiefe steht
+    getrennt“): „Kernloch 16 tief“. None bei Durchgang, ohne `tiefe` oder `gewindetiefe` oder bei gleichen Tiefen."""
+    if (feature.get("typ") != "normbohrung" or feature.get("art") != "gewinde" or feature.get("durch")
+            or feature.get("tiefe") is None or feature.get("gewindetiefe") is None):
+        return None
+    try:
+        tiefe, gewinde = auswerten(feature["tiefe"], param), auswerten(feature["gewindetiefe"], param)
+    except (ValueError, TypeError, KeyError):
+        return None
+    return KERNLOCH.format(zahl(tiefe)) if abs(tiefe - gewinde) > 1e-9 else None
+
+
 def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list[str]]:
     """(Text mit Zeilenumbrüchen, Meldungen) der Bohrungsangabe; die Toleranz des Ø steht hinter dem Ø
     („2 × Ø8 H7 Ⓔ – 15 tief“, Stufe 4)."""
@@ -161,6 +177,8 @@ def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list
         else:
             meld.append(f"TOLERANZ_OHNE_MASS: {fid}")   # die Angabe hat kein Ø, an das die Toleranz gehört
     kopfzeile = (f"{bild.anzahl} × " if bild.anzahl > 1 else "") + kopf + (f" – {tief}" if tief else "")
+    if (kernloch := kernlochzeile(feature, param)) is not None:
+        zeilen.insert(0, kernloch)
     fase = feature.get("fase")
     if fase == "nenn" and art == "gewinde":
         zeilen.append(f"Senkung Ø{_nenn(groesse)} × 90°")
@@ -186,9 +204,19 @@ def bohrungsangabe(feature: dict, spec: dict, bild: Bohrbild) -> tuple[str, list
 
 HINWEIS_RICHTUNGEN_GRAD = (45, 135, 315, 225)
 HINWEIS_ABSTAENDE_MM = (12.0, 18.0, 25.0, 35.0)
+# Weitere Lagen (Plan 2026-12-04, Nachbesserung A: Winkel zwischen Rahmen, Nachbaransicht und Maßen – keine der 16 frei):
+# steilere Richtungen, ein weiterer Abstand, Text auch auf der anderen Seite des Hinweislinienendes
+# und flachere (lauf-6 Kamerahalter, 06.12.2026: die Hinweislinie zur ersten von drei Zeilen läuft unter 45° steiler
+# und kreuzte die Maßlinie der 16,35 über der Bohrung in jedem Abstand; unter 35° kommt sie an ihrem Ende vorbei)
+HINWEIS_WEITERE_RICHTUNGEN_GRAD = (60, 120, 300, 240, 35, 145, 325, 215)
+HINWEIS_WEITERE_ABSTAENDE_MM = (45.0,)
+HINWEIS_LAGEN_ANZAHL = (len(HINWEIS_ABSTAENDE_MM) + len(HINWEIS_WEITERE_ABSTAENDE_MM)) \
+    * (len(HINWEIS_RICHTUNGEN_GRAD) + len(HINWEIS_WEITERE_RICHTUNGEN_GRAD)) * 2
 # Mindestabstand des Hinweistexts zu fremdem Text und Maß-/Hilfslinien (Nachbesserung C: „2 × Ø8 H7 Ⓔ –“ endete
 # 0,6 mm vor „16,00“ und las sich wie „– 16,00“): in Zeilenrichtung eine Schrifthöhe, quer dazu 1 mm
 HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM = 3.5, 1.0
+# Die Hinweislinie endet am Rand des eigenen Texts; erst weiter innen läuft sie durch ihn (LochbildZ 05.12.2026)
+EIGEN_RAND_MM = 0.3
 
 
 def hinweis_lagen(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
@@ -197,10 +225,38 @@ def hinweis_lagen(kreis: tuple[tuple[float, float], float], umriss: tuple[float,
     return [lage for _, lage in hinweis_lagen_bewertet(kreis, umriss, hindernisse, groesse, nah)]
 
 
+def _strecken_kreuzen(p, q, a, b) -> bool:
+    """Schneiden sich die Strecken p–q und a–b (echt oder in einem Endpunkt der einen auf der anderen)?"""
+    def kreuz(o, u, v):
+        return (u[0] - o[0]) * (v[1] - o[1]) - (u[1] - o[1]) * (v[0] - o[0])
+
+    d1, d2, d3, d4 = kreuz(a, b, p), kreuz(a, b, q), kreuz(p, q, a), kreuz(p, q, b)
+    return d1 * d2 <= 0 and d3 * d4 <= 0 and not (d1 == d2 == 0)
+
+
+def _strecke(s) -> tuple:
+    """Strecke als Tupel von Tupeln (aufgezeichnete Blätter liefern Listen), zum Vergleich in einer Menge."""
+    return tuple(tuple(float(c) for c in p) for p in s)
+
+
 def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tuple[float, float, float, float],
                            hindernisse: list[tuple], groesse: tuple[float, float],
-                           nah: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
-    """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst.
+                           nah: list[tuple] = (), linien: list[tuple] = (), zeilen: int = 1,
+                           hilfslinien: list[tuple] = ()) -> list[tuple[tuple, tuple]]:
+    """Alle Lagen des Hinweistexts einer Bohrungsangabe (Blatt-mm, Mitte des Texts), beste zuerst. Zeichnungsprüfer
+    lauf-6 Kamerahalter (05.12.2026): kreuzt die Hinweislinie (vom Kreis bis zum Textanfang) eine Strecke aus `linien`
+    (Maß-, Hilfslinien, Pfeile), ist `kreuzt` 1,5 – schlechter als Nähe, besser als ein gekreuzter Text; liegt der Text
+    dazu zu nah (`nah`), 1,75 (ANGABE_ZU_NAH f3: sonst gewann nach Reihenfolge die Lage 25 mm mit dem Text 1,3 mm
+    neben der Hilfslinie der 38,50; jetzt 35 mm).
+    Die Hinweislinie läuft wie bei SolidWorks radial zur Mitte der ersten von `zeilen` Zeilen (`zeichnen._hinweislinie`;
+    Vorschau 05.12.: zur Textmitte gerechnet verfehlte sie den Maßpfeil der 16,35, den sie traf). Läuft sie durch den
+    eigenen Text (weiter als `EIGEN_RAND_MM` innen; LochbildZ „2 × Ø4 H7“: Text rechts vom Linienende über der
+    Bohrung, Linie von unten an „8 tief“ und „Fase“ vorbei zur ersten Zeile), ist `kreuzt` 1,9 – schlechter als jede
+    gekreuzte Hinweislinie, besser als ein Text auf einer fremden Linie (2).
+    Paket „Prüfung schärfen“ (Nutzer 06.12.2026): eine Hinweislinie über einer Hilfslinie ist nur ein Hinweis
+    (Z-LES-1), über einer Maßlinie ein Mangel (Z-LES-2). Kreuzt sie nur Strecken aus `hilfslinien` (Teilmenge von
+    `linien`, die Hilfslinien der linearen Maße), ist `kreuzt` 1,2, mit nahem Text 1,3 – besser als jede gekreuzte
+    Maßlinie, schlechter als ein naher Text allein (lauf-6 Kamerahalter: „3 × Ø3,4 – durch“ über der Maßlinie der 16,35).
 
     Die Hinweislinie endet in Richtung 45°/135°/315°/225° im Abstand 12/18/25/35 mm von der Kreismitte; dort beginnt
     der Text (rechts davon bei 45°/315°, links bei 135°/225°), mittig in der Höhe. „Von der Ansichtsmitte weg zuerst“
@@ -211,22 +267,46 @@ def hinweis_lagen_bewertet(kreis: tuple[tuple[float, float], float], umriss: tup
     (kreuzt, im Umriss, Rang) – kleiner ist besser (Wahl unter mehreren Bohrungen eines Bohrbilds). `kreuzt`: 2, wenn
     das Rechteck eine Strecke aus `hindernisse` kreuzt; 1, wenn es eine Strecke aus `nah` (fremder Text, Maß- und
     Hilfslinien) näher als `HINWEIS_ABSTAND_ZEILE_MM` in Zeilenrichtung bzw. `HINWEIS_ABSTAND_QUER_MM` quer dazu
-    berührt (Nachbesserung C); sonst 0."""
-    (mx, my), _ = kreis
+    berührt (Nachbesserung C); sonst 0.
+    Plan 2026-12-04, Nachbesserung A: dahinter weitere Lagen (`HINWEIS_WEITERE_*`, Text auch auf der anderen Seite des
+    Hinweislinienendes); Bewertung (kreuzt, weitere, im Umriss, Rang) – eine weitere Lage gewinnt nur, wenn keine der
+    ersten 16 frei ist (sonst wechselten Lagen, die heute frei sind)."""
+    (mx, my), radius = kreis
     breite, hoehe = groesse
     oben = my >= (umriss[1] + umriss[3]) / 2
     paare = [(45, 135), (315, 225)] if oben else [(315, 225), (45, 135)]
     richtungen = [w for paar in paare for w in paar]
+    weitere_paare = [(60, 120), (300, 240)] if oben else [(300, 240), (60, 120)]
+    weitere = [w for paar in weitere_paare for w in paar]
+    flache_paare = [(35, 145), (325, 215)] if oben else [(325, 215), (35, 145)]
+    flache = [w for paar in flache_paare for w in paar]
+    erste = [(d, w, 1) for d in HINWEIS_ABSTAENDE_MM for w in richtungen]
+    abstaende = HINWEIS_ABSTAENDE_MM + HINWEIS_WEITERE_ABSTAENDE_MM
+    dazu = [(d, w, s) for d in abstaende for w in richtungen + weitere for s in (1, -1) if (d, w, s) not in erste]
+    # die flachen zuletzt: sie gewinnen nur mit besserer Bewertung, nie über den Rang (Nachlauf LochbildZ 06.12.2026)
+    dazu += [(d, w, s) for d in abstaende for w in flache for s in (1, -1)]
     gx, gy = HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_ABSTAND_QUER_MM
+    hilfs = {_strecke(s) for s in hilfslinien}
+    hart = [s for s in linien if _strecke(s) not in hilfs]
+    weich = [s for s in linien if _strecke(s) in hilfs]
     lagen = []
-    for i, (d, w) in enumerate((d, w) for d in HINWEIS_ABSTAENDE_MM for w in richtungen):
+    for i, (d, w, s) in enumerate(erste + dazu):
         ex, ey = mx + d * math.cos(math.radians(w)), my + d * math.sin(math.radians(w))
-        cx = ex + breite / 2 if math.cos(math.radians(w)) > 0 else ex - breite / 2
+        rechts = (math.cos(math.radians(w)) > 0) == (s > 0)      # Text rechts vom Ende der Hinweislinie
+        cx = ex + breite / 2 if rechts else ex - breite / 2
         r = (cx - breite / 2, ey - hoehe / 2, cx + breite / 2, ey + hoehe / 2)
         weit = (r[0] - gx, r[1] - gy, r[2] + gx, r[3] + gy)
+        ziel = (ex, ey + hoehe / 2 - hoehe / zeilen / 2)   # SolidWorks führt die Hinweislinie zur ersten Zeile
+        dz = math.dist(ziel, (mx, my)) or 1.0
+        ansatz = (mx + (ziel[0] - mx) * radius / dz, my + (ziel[1] - my) * radius / dz)
+        nahe = any(_schneidet(a, b, weit) for a, b in nah)
+        innen = (r[0] + EIGEN_RAND_MM, r[1] + EIGEN_RAND_MM, r[2] - EIGEN_RAND_MM, r[3] - EIGEN_RAND_MM)
         kreuzt = (2 if any(_schneidet(a, b, r) for a, b in hindernisse)
-                  else 1 if any(_schneidet(a, b, weit) for a, b in nah) else 0)
-        lagen.append(((kreuzt, _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
+                  else 1.9 if _schneidet(ansatz, ziel, innen)
+                  else 1.5 + 0.25 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in hart)
+                  else 1.2 + 0.1 * nahe if any(_strecken_kreuzen(ansatz, ziel, a, b) for a, b in weich)
+                  else 1 if nahe else 0)
+        lagen.append(((kreuzt, int(i >= len(erste)), _ueberlappt(r, umriss), i), (round(cx, 3), round(ey, 3))))
     return sorted(lagen)
 
 

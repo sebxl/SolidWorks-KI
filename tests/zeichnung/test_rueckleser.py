@@ -112,6 +112,43 @@ def test_verdeckt_mittellinie_zaehlt():
     assert rl.verdeckt([(0.0, 20.0), (30.0, 10.0)], "h", linien, kanten, mitte, 0.5) is False
 
 
+def _langloch_boegen(y1=184.12, y2=214.12, x=188.12, r=2.75):
+    """Senkrechtes Langloch des Kamerahalters (Blatt-mm): zwei Halbkreisbögen um (x, y1) und (x, y2)."""
+    return [Kante(None, (x - r, y1), (x + r, y1), (0, 0, 0), (0, 0, 0), kreis=((x, y1), r)),
+            Kante(None, (x + r, y2), (x - r, y2), (0, 0, 0), (0, 0, 0), kreis=((x, y2), r)),
+            _gerade((x - r, y1), (x - r, y2)), _gerade((x + r, y1), (x + r, y2))]
+
+
+def test_bogenmitte_ohne_kreuz_ist_kein_bezug():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (Z-ANS-1): „30,00“ (Bogenabstand des Langlochs) setzte an den Bogenmitten
+    an, die nicht gezeichnet waren – die Hilfslinien begannen im leeren Langloch. Nutzer 05.12.2026: Mittelpunktkreuze
+    an den Bögen, wenn ein Maß an ihnen hängt; die Prüfung erkennt die Kreuze als Bezug."""
+    kanten = _langloch_boegen()
+    linien = [((189.12, 184.12), (215.0, 184.12)), ((189.12, 214.12), (215.0, 214.12))]
+    punkte = [(188.12, 184.12), (188.12, 214.12)]
+    assert rl.verdeckt(punkte, "v", linien, kanten, [], 1.0) is True
+    kreuze = rl.kreuz_linien([(188.12, 184.12), (188.12, 214.12)])
+    assert rl.verdeckt(punkte, "v", linien, kanten, kreuze, 1.0) is False
+    assert rl.verdeckt(punkte, "v", linien, kanten, kreuze[:2], 1.0) is True   # nur ein Kreuz
+
+
+def test_kreuze_nur_an_boegen_mit_mass():
+    """Nutzer 05.12.2026 „Ja, nur dann“: ein Kreuz je Bogenmitte, an der ein Maß ansetzt; ohne Maß keins."""
+    from swki.zeichnung.anforderungen_setzen import marken_boegen
+
+    kanten = _langloch_boegen()
+    beide = [("v", (188.12, 184.12), None), ("v", (188.12, 214.12), None), ("h", (188.12, 184.12), None)]
+    assert [k.kreis[0] for k in marken_boegen(beide, kanten)] == [(188.12, 184.12), (188.12, 214.12)]
+    assert marken_boegen([("v", (188.12, 199.12), None)], kanten) == []      # Langlochmitte: kein Bogen
+
+
+def test_vollkreismitte_braucht_kein_kreuz():
+    kreis = Kante(None, (12.0, 10.0), (12.0, 10.0), (0, 0, 0), (0, 0, 0), kreis=((10.0, 10.0), 2.0))
+    kanten = [kreis, _gerade((0.0, 0.0), (0.0, 20.0))]
+    linien = [((0.0, 21.0), (0.0, 30.0)), ((10.0, 11.0), (10.0, 30.0))]
+    assert rl.verdeckt([(0.0, 20.0), (10.0, 10.0)], "h", linien, kanten, [], 1.0) is False
+
+
 def test_verdeckt_virtuelle_fasenecke():
     """Dieselbe Streckenregel wie `kante_am_punkt`: 0,5 mm über das Kantenende hinaus (Fase 0,5 × 45°, 1:1) ist
     sichtbar; mit nur 0,1 mm Toleranz entstünde ein falscher Mangel „ohne sichtbaren Bezug“."""
@@ -243,6 +280,9 @@ class _Ann:
 
     def GetAttachedEntities3(self):
         return self._objekte
+
+    def GetLeaderCount(self):   # Task 8: Hinweislinien (keine)
+        return 0
 
 
 class _Rauheit:
@@ -392,7 +432,7 @@ def test_schliesst_nur_selbst_geladenes(monkeypatch):
 
     app = _App(offen=("C:/anders/offen.SLDPRT",))
 
-    def lies(app_, drw, rollen):
+    def lies(app_, drw, rollen, *_):   # Task 8: dazu PDF-Texte und Grund
         app_.docs.append(_Dok("C:/anders/fremd.SLDPRT"))
         return _leeres_ist()
 

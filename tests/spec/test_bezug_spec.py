@@ -106,6 +106,75 @@ def test_bezug_flaeche_verweis_auf_spaeteres_feature_ist_befund(tmp_path):
     assert b["pfad"] == "features[1].bezug.u.flaeche.feature" and "kein früheres Feature" in b["meldung"]
 
 
+# --- Bezug auf eine andere Bohrung (Lochbild-Maße, Nutzer 29.11.2026) ---------------------------------------------
+
+SAEULE = [["=-L/2+30", 5], ["=-L/2+30", 20]]
+HALTER = [[10.5, -16], [-10.5, -16], [0, 28]]
+
+
+@pytest.mark.parametrize("feature", [
+    _normbohrung(positionen=SAEULE, bezug={"u": "-rand", "v": ["-rand", {"bohrung": 1}]}),
+    _normbohrung(positionen=HALTER, bezug={"u": [{"bohrung": 2}, {"bohrung": 3}, "-rand"],
+                                           "v": ["-rand", {"bohrung": 1}, {"bohrung": 1}]}),
+    _bohrung(positionen=[[20, 0], [20, 15]], bezug={"v": [{"flaeche": {"feature": "f1", "flaeche": "-z"}},
+                                                          {"bohrung": 1}]}),
+], ids=["saeule", "halter", "bohrung"])
+def test_bohrungsbezug_gueltig(tmp_path, feature):
+    spec = _spec(feature)
+    assert schema_befunde(spec) == [] and plausibel_befunde(spec, tmp_path) == []
+
+
+@pytest.mark.parametrize("bezug", [
+    {"u": {"bohrung": 1}},                          # ohne Liste: gälte auch für Bohrung 1 selbst
+    {"v": ["-rand", {"bohrung": 0}]},               # Nummern ab 1 wie `instanz`
+    {"v": ["-rand", {"bohrung": 1, "feature": "f1"}]},   # anderes Feature: noch nicht unterstützt
+    {"v": ["-rand", {"bohrung": "1"}]},
+    {"v": []},
+])
+def test_schema_lehnt_bohrungsbezug_ab(bezug):
+    assert schema_befunde(_spec(_normbohrung(positionen=SAEULE, bezug=bezug)))
+
+
+def test_schema_bohrungsbezug_nur_an_bohrungen():
+    kreis = {"mitte": [20, 0], "durchmesser": 5, "bezug": {"v": ["-rand", {"bohrung": 1}]}}
+    assert schema_befunde(_spec(_skizze({"kreis": kreis}, FLAECHE)))
+
+
+@pytest.mark.parametrize(("bezug", "pfad", "wort"), [
+    ({"v": ["-rand"]}, "features[1].bezug.v", "1 Einträge, 2 Positionen"),
+    ({"v": ["-rand", {"bohrung": 3}]}, "features[1].bezug.v[1]", "Bohrung 3 gibt es nicht"),
+    ({"v": ["-rand", {"bohrung": 2}]}, "features[1].bezug.v[1]", "auf sich selbst"),
+    ({"v": [{"bohrung": 2}, {"bohrung": 1}]}, "features[1].bezug.v", "zyklisch"),
+])
+def test_bohrungsbezug_befunde(tmp_path, bezug, pfad, wort):
+    spec = _spec(_normbohrung(positionen=SAEULE, bezug=bezug))
+    assert schema_befunde(spec) == []
+    [b] = plausibel_befunde(spec, tmp_path)
+    assert b["pfad"] == pfad and wort in b["meldung"], b
+
+
+def test_bohrungsbezug_zyklus_ueber_drei():
+    spec = _spec(_normbohrung(positionen=HALTER, bezug={"u": [{"bohrung": 2}, {"bohrung": 3}, {"bohrung": 1}]}))
+    from swki.spec.laden import bohrungsbezug_befunde
+    [b] = bohrungsbezug_befunde(spec["features"][1], "features[1]")
+    assert b["pfad"] == "features[1].bezug.u" and "zyklisch: Bohrung 1 → 2 → 3 → 1" in b["meldung"]
+
+
+def test_hinweis_bezug_mit_liste_je_position():
+    spec = _spec(_normbohrung(positionen=SAEULE, bezug={"v": ["-rand", {"bohrung": 1}]}))
+    [h] = _bezug_hinweise(spec)   # nur u ohne Bezug
+    assert "Achse u" in h["meldung"]
+
+
+def test_bestand_bauweg_ohne_bohrungsbezug():
+    """Änderungs-Specs: `bezug` ist Bauweg, auch als Liste je Position (Prüfsumme unverändert)."""
+    from swki.bestand.spec import bauweg_frei
+    mit = {"art": "aenderung", "punkte": [{"typ": "feature", "feature": _normbohrung(
+        positionen=SAEULE, bezug={"u": "-rand", "v": ["-rand", {"bohrung": 1}]})}]}
+    ohne = {"art": "aenderung", "punkte": [{"typ": "feature", "feature": _normbohrung(positionen=SAEULE)}]}
+    assert bauweg_frei(mit) == bauweg_frei(ohne)
+
+
 # --- Hinweis art "bezug" --------------------------------------------------------------------------------------------
 
 def _bezug_hinweise(spec: dict) -> list[dict]:

@@ -1,0 +1,69 @@
+# Testdaten Zeichnungsableitung (Plan 2026-12-04, Aufgabe A): Säule in Maschinenkoordinaten, Ursprung weit außerhalb.
+# Synthetische Nachbildung (kein Auftrag): Grundkörper ein Rechteck auf einer Versatzebene „oben“, Gewinde mit Bohrtiefe
+# ≠ Gewindetiefe auf −x und +z, Stiftbohrungen mit Abstand zwischen den Bohrungen.
+art: teil
+name: SaeuleZ
+material: "6061-T6 (SS)"
+eigenschaften: {Benennung: Säule Ursprung außen}
+verfahren: fraesen
+halbzeug: {art: flach, norm: "EN 755-5", masse: "35 x 30 x 180"}
+toleranzen:
+  SA: {oben: 0.02, unten: -0.02}
+  KA: {oben: 0.1, unten: -0.1}
+parameter:
+  X0: -320
+  BX: 30
+  Y0: 140
+  BY: 25
+  Z0: -90
+  Z1: 80
+  PY1: 145
+  PY2: 158
+  PZ: -78
+  PT: 16
+  PG: 14
+  SY: 152.5
+  SZ1: -84
+  SA: 12
+  ST: 9
+  KA: 20
+  KZ: 30
+  GT: 14
+  GG: 12
+features:
+  - id: f1
+    typ: extrusion
+    skizze:
+      ebene: {versatz: {ebene: oben, abstand: "=Z0"}}
+      elemente: [{rechteck: {mitte: ["=X0+BX/2", "=Y0+BY/2"], breite: "=BX", hoehe: "=BY"}}]
+    ende: {typ: blind, tiefe: "=Z1-Z0"}
+  - id: f2
+    typ: normbohrung
+    art: gewinde
+    groesse: M5
+    flaeche: {feature: f1, flaeche: "-x"}
+    positionen: [["=PY1", "=PZ"], ["=PY2", "=PZ"]]
+    tiefe: "=PT"
+    gewindetiefe: "=PG"
+    bezug: {u: "-rand", v: "-rand"}
+    fase: nenn
+  - id: f3
+    typ: normbohrung
+    art: stift
+    groesse: "4"
+    funktion: stiftbohrung
+    flaeche: {feature: f1, flaeche: "-x"}
+    positionen: [["=SY", "=SZ1"], ["=SY", "=SZ1+SA"]]
+    tiefe: "=ST"
+    bezug: {u: "-rand", v: ["-rand", {bohrung: 1}]}
+    fase: 0.5
+  - id: f4
+    typ: normbohrung
+    art: gewinde
+    groesse: M5
+    flaeche: {feature: f1, flaeche: "+z"}
+    positionen: [["=X0+BX-KA", "=KZ"]]
+    tiefe: "=GT"
+    gewindetiefe: "=GG"
+    bezug: {u: {flaeche: {feature: f1, flaeche: "+x"}}, v: "-rand"}
+    fase: nenn

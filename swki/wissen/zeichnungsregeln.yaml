@@ -5,6 +5,9 @@
 # herkunft: norm (die Regel stützt sich auf Norm und Praxis) oder projekt (Entscheidung des Nutzers oder des Designs;
 # quelle nennt dann Nutzer bzw. Design mit Datum oder Abschnitt).
 # Invariante: art hart gilt nur mit beleg A oder B oder herkunft projekt (regeln.py prüft das beim Laden).
+# abdeckung (Vorgabe teil): voll = die maschinelle Prüfung deckt die Regel ganz ab (Begründung im Kommentar je Regel);
+# teil = nur zum Teil (abdeckung_luecke nennt die Lücke, der Prüfer prüft sie mit); nein = nicht maschinell geprüft.
+# ok true heißt nicht, dass die ganze Regel geprüft ist; maßgebend ist abdeckung. Im Zweifel teil.
 # Erweitern nur mit Quelle und Beleg.
 
 - id: Z-VOLL-1
@@ -14,6 +17,7 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: voll   # jedes Maß und jede Angabe des Maßplans wird gegen die Zeichnung verglichen
 - id: Z-VOLL-2
   pruefung: vollstaendig
   text: Kein Doppelmaß; jedes Merkmal ist genau einmal bemaßt.
@@ -21,6 +25,8 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "Doppelmaße erkennt die Prüfung am gleichen Merkmal bzw. Wert; ein gleicher Abstand über zwei verschiedene Merkmale bleibt unerkannt"
 - id: Z-UEB-1
   pruefung: ueberbestimmt
   text: Je Richtung kein geschlossener Maßzyklus; Ausnahme Hilfsmaß in Klammern.
@@ -28,6 +34,8 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "Maßzyklen prüft die Prüfung je Richtung nur an linearen Maßen mit Messpunkten; Ø-, R- und Winkelmaße sowie Maße ohne gelesene Punkte nicht"
 - id: Z-TOL-1
   pruefung: toleranzen
   text: Passung oder Abmaße am Maß entsprechen der aufgelösten Spec (auch ein Maß, das die Zeichnung nicht tragen kann).
@@ -35,6 +43,7 @@
   beleg: C
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Passung und Abmaße je Maß werden mit der aufgelösten Spec verglichen
 - id: Z-TOL-2
   pruefung: toleranzen
   text: Die Hülle Ⓔ steht nur an Passmaßen aus der Funktion, nicht an Maßen mit reiner Abmaßtoleranz.
@@ -42,6 +51,7 @@
   beleg: B
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Ⓔ je Maß gegen Passung der Spec
 - id: Z-TOL-3
   pruefung: toleranzen
   text: Keine Toleranz am Maß ohne Funktion oder ausdrückliche Vorgabe (`toleranzen`).
@@ -49,6 +59,8 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "nur zugeordnete Plan-Maße (_MASSQUELLEN); ein Ist-Maß mit Toleranz ohne Plan-Eintrag wird nicht gefunden"
 - id: Z-TOL-4
   pruefung: toleranzen
   text: Rauheit je Merkmal wie in der aufgelösten Spec (ISO 21920, Max-Regel Standard).
@@ -56,6 +68,7 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: voll   # Rauheit je Merkmal gegen die aufgelöste Spec
 - id: Z-TOL-5
   pruefung: toleranzen
   text: Form- und Lagetoleranz je Merkmal mit Symbol, Wert und Bezug wie in der aufgelösten Spec.
@@ -63,6 +76,7 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: voll   # Symbol, Wert und Bezug je Merkmal gegen die aufgelöste Spec
 - id: Z-TOL-6
   pruefung: toleranzen
   text: Bezüge (Buchstaben) sind gezeichnet und stimmen mit den Bezügen der Spec überein.
@@ -70,6 +84,7 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: voll   # Bezugsbuchstaben gegen die Spec
 - id: Z-SAM-1
   pruefung: sammelangaben
   text: Allgemeintoleranz Klasse m nach ISO 2768-1, Schreibweise „ISO 2768-m“.
@@ -77,6 +92,7 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: voll   # Textvergleich der Sammelangabe im Modell und im PDF
 - id: Z-SAM-2
   pruefung: sammelangaben
   text: Tolerierungsgrundsatz ISO 8015 ist vermerkt.
@@ -84,6 +100,7 @@
   beleg: A
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Textvergleich
 - id: Z-SAM-3
   pruefung: sammelangaben
   text: Kein Vermerk "ISO 2768-...K" und kein "DIN 7167".
@@ -91,6 +108,7 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: voll   # verbotene Vermerke werden im Modell und im PDF gesucht
 - id: Z-SAM-4
   pruefung: sammelangaben
   text: Der Vermerk "Zeichnung maßgebend" steht in den Sammelangaben.
@@ -98,13 +116,15 @@
   beleg: C
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Textvergleich
 - id: Z-SAM-5
   pruefung: sammelangaben
-  text: Behandlung und Halbzeug stehen wie in der Spec, soweit dort vorhanden.
-  quelle: "Nutzer 16.11.2026 (Design §2, §4.1)"
+  text: Werkstoff, Behandlung und Halbzeug stehen wie in der Spec, soweit dort vorhanden (Werkstoff aus `werkstoff`, sonst `material`).
+  quelle: "Nutzer 16.11.2026 (Design §2, §4.1); Werkstoff: Plan 2026-12-04 Punkt 7 (Organizer 04.12.2026)"
   beleg: C
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Werkstoff, Behandlung und Halbzeug gegen die Spec
 - id: Z-SAM-6
   pruefung: sammelangaben
   text: Kantenzustand als Sammelangabe nach ISO 13715.
@@ -112,6 +132,7 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: voll   # Textvergleich
 - id: Z-SAM-7
   pruefung: sammelangaben
   text: Sammelrauheit steht nahe dem Schriftfeld.
@@ -119,6 +140,16 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "Lage nahe dem Schriftfeld nur über den Ankerpunkt der Notiz und das Rauheitsfeld; Enge zu anderen Angaben nicht"
+- id: Z-SAM-8
+  pruefung: sammelangaben
+  text: Jeder Zeichnungshinweis der Spec (zeichnungshinweise, Fertigungsanforderung) steht auf der Zeichnung – im Feld Bemerkung, wenn er dort Platz hat, sonst als Notiz über dem Schriftfeld; im SW-Standardformat als Zeile im Band.
+  quelle: "Nutzer 29.11.2026 (Fertigungsanforderung als Zeichnungshinweis, z. B. „Innenkanten R ≤ 1“)"
+  beleg: C
+  art: hart
+  herkunft: projekt
+  abdeckung: voll   # jeder Zeichnungshinweis der Spec wird im PDF bzw. Band gesucht
 - id: Z-SCH-1
   pruefung: schriftfeld
   text: Pflichtfelder nach ISO 7200 gefüllt, außer Freigegeben (Z-SCH-2); Eigentümer bis Z1.5 nur Hinweis (Plan Entscheidung 3).
@@ -126,6 +157,8 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "Pflichtfelder aus den Dokumenteigenschaften; ohne Formatsatz mit Feldern wird das Schriftfeld im PDF nicht gelesen, Eigentümer nur Hinweis"
 - id: Z-SCH-2
   pruefung: schriftfeld
   text: Das Feld "Freigegeben" bleibt leer; ein gefülltes Feld vor der Abnahme ist ein Mangel.
@@ -133,6 +166,7 @@
   beleg: C
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Feld Freigegeben und Dokumentenstatus werden gelesen
 - id: Z-SCH-3
   pruefung: schriftfeld
   text: Der Maßstab des Blatts liegt in der Vorzugsreihe (ISO 5455).
@@ -140,6 +174,7 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: voll   # Maßstab des Blatts gegen die Vorzugsreihe
 - id: Z-ANS-1
   pruefung: ansichten
   text: Kein Maß an verdeckter Kante oder ohne sichtbaren Bezug.
@@ -147,6 +182,8 @@
   beleg: C
   art: hart
   herkunft: projekt
+  abdeckung: teil
+  abdeckung_luecke: "Ø-, R- und Winkelmaße prüft `verdeckt` nicht; Darstellung der Ansichten"
 - id: Z-ANS-2
   pruefung: ansichten
   text: Jede Schnittansicht trägt ihre Schnittbezeichnung (z. B. A-A).
@@ -154,6 +191,7 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: voll   # jede Schnittansicht wird auf ihre Bezeichnung geprüft
 - id: Z-ANS-3
   pruefung: ansichten
   text: Jede Einzelheit trägt einen Maßstab aus der Vorzugsreihe und heißt "DETAIL", wenn sie vergrößert ist, sonst
@@ -163,6 +201,7 @@
   beleg: A
   art: hart
   herkunft: norm
+  abdeckung: voll   # Maßstab und Bezeichnung je Einzelheit
 - id: Z-LES-1
   pruefung: lesbarkeit
   text: Keine überlappenden Maße und Annotationen; Maße außerhalb der Kontur, wo möglich.
@@ -170,6 +209,20 @@
   beleg: B
   art: hinweis
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "Geschmack: Enge, Reihenfolge, Lage"
+- id: Z-LES-2
+  pruefung: lesbarkeit
+  text: Keine Überdeckung von Text, keine Kreuzung von Maß- und Hinweislinien, keine Linie auf der Schnittlinie,
+    keine vermeidbare Hilfslinie durch Körper oder Schraffur. Eine Hinweislinie über einer Hilfslinie ist nur ein
+    Hinweis (Z-LES-1).
+  quelle: "Nutzer 05.12.2026 (Design 2026-12-05-zeichnung-pruefung-schaerfen §5.1); Hinweislinie über Hilfslinie: Nutzer
+    06.12.2026; R-Kap. 8"
+  beleg: B
+  art: hart
+  herkunft: projekt
+  abdeckung: teil   # alle Teilprüfungen gebaut (PDF; Rückleser-Geometrie: Kreuzungen, Schnittlinie, Körper, Schraffur, fremde Ansicht, Beschriftung, außerhalb – `pruefen.lesbarkeit_geometrie`), außer der Maßlinie von Winkelmaßen (Ruling R4, Spike 05.12.2026). Stand None im Berichtsmodus und solange eine Teilprüfung mangels Rückleserdaten nicht läuft (Grund im `hinweis`).
+  abdeckung_luecke: "Maßlinie von Winkelmaßen (Bogen) wird nicht gelesen – Kreuzungen an Winkelmaßen prüft der Prüfer"
 - id: Z-GEW-1
   pruefung: gewinde
   text: Ein Gewinde trägt Bezeichnung (z. B. M6) und Gewindetiefe; die Bohrtiefe steht getrennt.
@@ -177,6 +230,7 @@
   beleg: B
   art: hart
   herkunft: projekt
+  abdeckung: voll   # Bezeichnung und Gewindetiefe je Gewinde gegen die Spec
 - id: Z-DRE-1
   pruefung: drehteil
   text: Durchmesser stehen mit dem Zeichen Ø.
@@ -184,3 +238,5 @@
   beleg: B
   art: hart
   herkunft: norm
+  abdeckung: teil
+  abdeckung_luecke: "nur an Drehteilen (Rotationsprofil im Plan); Ø-Maße an Bohrungen von Frästeilen werden nicht geprüft"

@@ -18,11 +18,13 @@ Runde E: IView.GetSection (0, 2000) → IDrSection.GetLabel (0, 2000) – Schnit
 Z1.5 (Formatsatz mit Feldern, `formatsatz`): IDrawingDoc.EditTemplate (0), EditSheet (0); IView.GetFirstNote (0),
 INote.GetNext (0), PropertyLinkedText (get), GetTextFormat (0), GetExtent (0), GetAnnotation; ITextFormat.CharHeight,
 WidthFactor (get/put); IAnnotation.SetTextFormat (3, 2000); ICustomPropertyManager.Get6 (Teil, nur lesen).
+Plan 2026-12-04 Aufgabe B: INote.PropertyLinkedText (put, Feldnotiz auf `$PRP` der Zeichnung);
+ICustomPropertyManager.GetNames (0, 2004), Delete2 (1, 2014; Vorlagenreste der Zeichnung).
 """
 
 import hashlib
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from fractions import Fraction
 from typing import Callable
 import json
@@ -32,6 +34,7 @@ from pathlib import Path
 
 import win32com.client.dynamic
 
+from swki.zeichnung.ausnahmen import lizenz_name
 from swki.auftrag import auftrag_name, dateiname, lauf_datei, lauf_ordner
 from swki.cli import SwkiFehler
 from swki.compiler import sw
@@ -40,23 +43,30 @@ from swki.compiler.sw import mathutil
 from swki.konfig import lade_rechner, lade_standard
 from swki.pruefung.messen import oeffne
 from swki.pruefung.schleife import lies_laeufe
-from swki.spec.freigabe import funktionen_veraltet, pruefe_freigabe
-from swki.spec.laden import lade_spec
+from swki.pruefung.teillauf import TeilLauf, lauf_aus, pruefe_freigabe_auftrag, teil_laeufe
+from swki.spec.freigabe import freigegebene_spec, funktionen_veraltet, pruefe_freigabe
+from swki.spec.laden import SpecFehler, lade_spec, lade_yaml
 from swki.verbindung import byref_long, callout_leer, r8_array, verbinde
 from swki.zeichnung import anforderungen_setzen as anf
-from swki.zeichnung.angaben import (HINWEIS_ABSTAENDE_MM, HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM,
-                                    HINWEIS_RICHTUNGEN_GRAD, _enthalten, hinweis_lagen, hinweis_lagen_bewertet)
-from swki.zeichnung.ansichten import (Ansicht, achsvektor, blickachsen, hinweise, vorzugsansichten,
+from swki.zeichnung.angaben import (HINWEIS_ABSTAND_QUER_MM, HINWEIS_ABSTAND_ZEILE_MM, HINWEIS_LAGEN_ANZAHL,
+                                    _enthalten, hinweis_lagen, hinweis_lagen_bewertet)
+from swki.zeichnung.ansichten import (Ansicht, achsvektor, ansichten_fuer_angabe, blickachsen, blickrichtungen,
+                                     eintrittsseiten, hinweise, vorzugsansichten,
                                      waehle_ansichten, weitere_rollen)
 from swki.zeichnung.bemassen import EINZELHEIT_MIN, MASSABSTAND_M, bemasse, kurzname, ordne_masse_an, setze_neu
 from swki.zeichnung import formatsatz as fs
+from swki.zeichnung import aufzeichnung as aufz  # Regressionsblätter (Spec 2026-12-05 §5.5): nur Umleitung
 from swki.zeichnung.blatt import FORMATE, SAMMEL_ZEILE_MM, belegt, einzelheit_wort, zeichenfeld
 from swki.zeichnung.lesbarkeit import Befund, _schneidet, _ueberlappt, ausserhalb, pruefe_pdf, texte
 from swki.zeichnung.reihen import ABSTAND_MM, LinMass, radius_zahl_frei, reihen, seite
-from swki.zeichnung.layout import anordnen, einzelheit_passt, gewolltes_format
+from swki.zeichnung import seiten as seitenwahl
+from swki.zeichnung.layout import anordnen_mit_umriss, einzelheit_passt, gewolltes_format
 from swki.zeichnung.massplan import Mass, massplan, massplan_meldungen
-from swki.zeichnung.toleranzangaben import sammelangaben, schriftfeld_soll, schriftfeld_werte
-from swki.zeichnung.mittellinien import bezugspunkt, linien, ohne_kante
+from swki.zeichnung.sammelfeld import hinweis_zeilen, hinweisband, hinweisband_hoehe, hinweise_pruefen
+from swki.zeichnung.toleranzangaben import (ZEICHNUNG_FELDER, hinweise_als_notiz, sammelangaben, schriftfeld_soll,
+                                            schriftfeld_werte, werkstoff, werkstoff_meldungen, zeichnungsnummer)
+from swki.zeichnung.mittellinien import bezugspunkt, langloch, langloch_linie, linien, ohne_kante
+from swki.zeichnung.pflicht import zeichnungspflicht
 from swki.zeichnung.zuordnung import max_je_ansicht
 
 NAEHE_EIGENER_TEXT_MM = 4.0  # PDF-Text gehört zum Hinweis/zur Anmerkung gleichen Wortlauts, wenn so nah am Rechteck
@@ -78,7 +88,8 @@ EINZELHEIT_RAND_MM = 2.0                     # Rand des Einzelheit-Rechtecks um 
 KANTE_SICHTBAR = 1                           # swViewEntityType_e.swViewEntityType_Edge
 RADIAL = 5                                   # swDimensionType_e.swRadialDimension
 HILFSLINIE_LUECKE_MM = 1.0                   # Lücke zwischen Bezug und Hilfslinie (Live: Ursprung 223,0, Hilfslinie ab 222,0)
-MITTELLINIE_UEBERSTAND_MM = 3.0              # Mittellinie so weit über den Körper hinaus
+SCHNITT_VERSATZ_MM = 3.0                     # Schnittlinie so weit neben der Merkmalsmitte (Blatt-mm, `schnitthoehe`)
+MITTELLINIE_UEBERSTAND_MM = 3.0             # Mittellinie so weit über den Körper hinaus
 MITTENBEZUG = ("ursprung", "mitte")          # Maßprotokoll: Bezüge, die eine Mittellinie brauchen
 RADIUS_ABSTAND_MM = 8.0                      # Zahl eines Radiusmaßes so weit hinter dem Bogen (Blatt-mm)
 ZEICHENBREITE_MM = 2.6                       # geschätzte Breite eines Zeichens der Maßzahl (Live: „200,00“ 16,8 mm)
@@ -121,11 +132,59 @@ def _umriss_mm(view) -> tuple[float, float, float, float]:
     return tuple(v * 1000 for v in list(_ruf(view, "GetOutline")))
 
 
-def _groesse_1zu1(view) -> tuple[float, float]:
-    """Umriss in mm bei 1:1: SolidWorks skaliert neue Ansichten automatisch (IView.ScaleDecimal ≠ Blattmaßstab)."""
-    x0, y0, x1, y1 = _umriss_mm(view)
+def _groesse_1zu1(view, mu=None) -> tuple[float, float]:
+    """Größe in mm bei 1:1: SolidWorks skaliert neue Ansichten automatisch (IView.ScaleDecimal ≠ Blattmaßstab). Mit
+    `mu` aus den sichtbaren Kanten (Plan 2026-12-04 Punkt 5: `GetOutline` umfasst auch die eingefügten Maße – beim
+    Kamerahalter reichten sie bis zum Maschinenursprung, das Blatt kam auf 1:2); ohne Kanten der Umriss."""
     s = _ruf(view, "ScaleDecimal")
+    if mu is not None:
+        strecken = _strecken(_kanten(mu, view), s)
+        if strecken:
+            x0, y0, x1, y1 = _koerper(strecken)
+            return ((x1 - x0) / s, (y1 - y0) / s)
+    x0, y0, x1, y1 = _umriss_mm(view)
     return ((x1 - x0) / s, (y1 - y0) / s)
+
+
+def _blickrichtung(mu, view) -> str | None:
+    """Betrachterseite einer Ansicht an der Ansicht gelesen („+x“: der Betrachter steht auf der +x-Seite): die
+    Modellachse, deren Einheitsvektor `IView.ModelToViewTransform` am stärksten aus dem Blatt (Blatt-z) abbildet; das
+    Vorzeichen eicht `_blickrichtungen` an der Hauptansicht. None, wenn nicht lesbar."""
+    try:
+        t = _ruf(view, "ModelToViewTransform")
+        null = mu.CreatePoint(r8_array([0.0, 0.0, 0.0])).MultiplyTransform(t).ArrayData
+        dz = [mu.CreatePoint(r8_array([1.0 if i == j else 0.0 for j in range(3)])).MultiplyTransform(t).ArrayData[2]
+              - null[2] for i in range(3)]
+    except Exception:  # noqa: BLE001 – COM: Ansicht ohne Transformation
+        return None
+    i = max(range(3), key=lambda k: abs(dz[k]))
+    if abs(dz[i]) < 1e-9:
+        return None
+    return ("+" if dz[i] > 0 else "-") + "xyz"[i]
+
+
+def _blickrichtungen(mu, views: dict, tabelle: dict[str, str], meldungen: list[str],
+                     eintritt: dict | None = None) -> dict[str, str]:
+    """Betrachterseite je Ansicht (Plan 2026-12-04 Punkt 4) an den Ansichten gelesen; die Hauptansicht (Modellansicht,
+    Richtung aus der Tabelle bekannt) eicht das Vorzeichen. Ist das nicht möglich, gilt die Tabelle nach Methode 1
+    (`ansichten.blickrichtungen`) mit Meldung ANSICHT_RICHTUNG."""
+    gelesen = {rolle: _blickrichtung(mu, v) for rolle, v in views.items() if rolle != "einzelheit"}
+    soll = tabelle.get("haupt")
+    ist = gelesen.get("haupt")
+    if soll is None or ist is None or ist[1] != soll[1] or any(r is None for r in gelesen.values()):
+        if tabelle:
+            meldungen.append(f"ANSICHT_RICHTUNG: an den Ansichten nicht lesbar ({gelesen}) – Methode 1 angenommen")
+        elif eintritt:  # Review 04.12. (10): gedrehte Hauptansicht ohne Tabelle – Eintrittsseiten ungeprüft, nie still
+            meldungen.append(f"ANSICHT_RICHTUNG: keine Richtungstabelle (gedrehte Hauptansicht), an den Ansichten "
+                             f"{'nicht lesbar' if any(r is None for r in gelesen.values()) else 'ungeeicht'} "
+                             f"({gelesen}) – Angaben ohne Prüfung der Eintrittsseite")
+        return dict(tabelle)
+    umkehren = ist[0] != soll[0]
+    aus = {rolle: (("-" if r[0] == "+" else "+") + r[1]) if umkehren else r for rolle, r in gelesen.items()}
+    abweichend = {r: (aus[r], tabelle[r]) for r in aus if r in tabelle and aus[r] != tabelle[r]}
+    if abweichend:
+        meldungen.append(f"ANSICHT_RICHTUNG: Ansicht blickt anders als nach Methode 1 erwartet (ist, soll): {abweichend}")
+    return aus
 
 
 def _setze_lage(view, mitte_mm: tuple[float, float]) -> None:
@@ -161,16 +220,36 @@ def _laengsschnitt(drw, stirn, buchstabe: str = "A"):
     return drw.CreateSectionViewAt5(x0 - ABSTAND_PROBE_M, ym, 0, buchstabe, 0, None, 0)
 
 
+def schnitthoehe(kanten: list[tuple]) -> float:
+    """Blatt-y der waagrechten Schnittlinie durch ein Merkmal (Kanten wie `_kanten`: (Anfang, Ende, Bogen)). Mitte der
+    Kanten – außer das Merkmal hat senkrechte gerade Kanten (Langloch, Tasche): dann `SCHNITT_VERSATZ_MM` neben der
+    Mitte, höchstens ein Viertel ihrer Länge, also noch im geraden Teil. Auf der Mitte lag die Hilfslinie des
+    Lagemaßes zur Langlochmitte genau auf der Schnittlinie (Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026); ein
+    Kreis bleibt auf der Mitte (dort zeigt der Schnitt den ganzen Durchmesser). Versetzt wird zur Schnittansicht hin
+    (nach unten): Pfeile und Kennbuchstaben stehen auf der anderen Seite der Linie, eine Pfeillänge (~12 mm) weit –
+    3 mm darüber stand das „A“ auf der Hilfslinie der oberen Bogenmitte (lauf-6, 05.12.2026)."""
+    ys = [p[1] for a, e, _ in kanten for p in (a, e)]
+    ym = (min(ys) + max(ys)) / 2
+    gerade = [(a, e) for a, e, b in kanten if b is None and abs(a[0] - e[0]) < 0.01 and abs(a[1] - e[1]) > 0.01]
+    if not gerade:
+        return ym
+    lo = max(min(a[1], e[1]) for a, e in gerade)   # Bereich, den alle senkrechten Kanten abdecken
+    hi = min(max(a[1], e[1]) for a, e in gerade)
+    if not lo < ym < hi:
+        return ym
+    return ym - min(SCHNITT_VERSATZ_MM, (ym - lo) / 2)
+
+
 def _fraesschnitt(drw, mu, haupt, durch: tuple[str, ...], buchstabe: str = "A"):
     """Nutzer 19.11.2026: Taschentiefe in der unteren Ansicht ohne sichtbaren Bezug → untere Ansicht als Schnitt A-A.
     Schnittlinie waagrecht durch die Mitte des ersten Merkmals aus `durch` (seine sichtbaren Kanten in der Hauptansicht),
     über den Umriss hinaus; Schnitt darunter, Blick von oben wie die Projektion nach Methode 1
     (spikes/z1_diag_frässchnitt.py: ohne `ChangeDirection` liegt die Taschenöffnung unten wie in der Projektion)."""
     kanten = _kanten(mu, haupt)
-    punkte = next(([p for a, e, _ in kanten[m] for p in (a, e)] for m in durch if kanten.get(m)), None)
-    if not punkte:
+    eigene = next((kanten[m] for m in durch if kanten.get(m)), None)
+    if not eigene:
         return None
-    ym = (min(p[1] for p in punkte) + max(p[1] for p in punkte)) / 2
+    ym = schnitthoehe(eigene)
     x0, y0, x1, _ = _umriss_mm(haupt)
     _waehle_ansicht(drw, haupt)
     a, b = _in_ansicht(haupt, (x0 - 5) / 1000, ym / 1000), _in_ansicht(haupt, (x1 + 5) / 1000, ym / 1000)
@@ -284,7 +363,7 @@ def _radien_setzen(mu, views: dict, rahmen: dict | None = None, mittel: dict | N
             text = "".join(str(daten.GetTextAtIndex(i)) for i in range(_ruf(daten, "GetTextCount"))).strip()
             for a, e, (m, _) in boegen:
                 if math.dist(m, mitte) < 0.3:
-                    lage = radius_zahl_frei(m, a, e, RADIUS_ABSTAND_MM, hindernisse, ZEICHENBREITE_MM * len(text))
+                    lage = aufz.ruf("radius_zahl_frei", radius_zahl_frei, m, a, e, RADIUS_ABSTAND_MM, hindernisse, ZEICHENBREITE_MM * len(text))
                     if lage:
                         _ruf(dd, "GetAnnotation").SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
                         break
@@ -359,7 +438,7 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
         if len(hinein) < EINZELHEIT_MIN:
             meldungen.append(f"EINZELHEIT_NICHT_FUER: {merkmal} – nur {len(hinein)} Maße mit beiden Bezügen im Rahmen")
             continue
-        if not einzelheit_passt({r: _groesse_1zu1(views[r]) for r in genutzt}, groesse, sammel_mm, satz):
+        if not einzelheit_passt({r: _groesse_1zu1(views[r], mu) for r in genutzt}, groesse, sammel_mm, satz):
             meldungen.append(f"EINZELHEIT_ZU_GROSS: {merkmal} ({groesse[0]:.0f} × {groesse[1]:.0f} mm) passt "
                              "vergrößert nicht aufs Blatt")
             continue
@@ -379,15 +458,37 @@ def _einzelheit(drw, mu, views: dict, rolle: str, angebot: list[tuple[str, list[
     return None
 
 
-def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tuple]], list[str]]:
+def _ohne_kante_einordnen(richtung: str, frei: list[tuple[int, tuple[float, float]]],
+                          boegen: dict[str, list[tuple]], ueberstand: float, schnitt: bool = True
+                          ) -> tuple[dict[int, tuple], list[tuple], bool, bool]:
+    """Plan 2026-12-04, Nachbesserung A: freie Bezugspunkte eines Maßes ohne Mittenbezug einordnen. Ein Punkt in der
+    Mitte eines Langlochs (zwei gleiche Bögen eines Features, `mittellinien.langloch`) bekommt die Mittellinie des
+    Langlochs quer zur Messrichtung (`langloch_linie`); bleibt ein anderer freier Punkt, wird das Maß an Kanten
+    derselben Lage umgehängt (`anforderungen_setzen.dauerhaft_machen`, `umhaengen`) – nur in einer Schnittansicht
+    (`schnitt`); in einer ungeschnittenen liegt ein solcher Bezug meist verdeckt (Taschenboden), umhängen an eine fremde
+    kollineare Kante verdeckte den Befund: dort `BEZUG_OHNE_KANTE`. Liefert (Punktnummer → Langloch, Linien, umhängen,
+    melden)."""
+    loecher, aus = {}, []
+    for k, p in frei:
+        loch = next((lo for lo in (langloch(p, liste) for liste in boegen.values()) if lo), None)
+        if loch is not None:
+            loecher[k] = loch
+            aus.append(langloch_linie(p, richtung, loch, ueberstand))
+    rest = len(loecher) < len(frei)
+    return loecher, aus, rest and schnitt, rest and not schnitt
+
+
+def _mittellinien(drw, mu, views: dict, plan: list
+                  ) -> tuple[dict[str, list[tuple]], list[str], set[str], dict[str, dict[int, tuple]]]:
     """Nutzer 18.11.2026: Maße ab Teilmitte brauchen eine gezeichnete Mittellinie. Je Ansicht: Bezugspunkte ohne Kante
     (`mittellinien.ohne_kante`) von Maßen mit `bezug` ursprung/mitte → Mittellinie über den Körper
-    (`ISketchManager.CreateCenterLine`, spikes/z1_diag_mittellinie.py). Andere Maße mit Bezug ohne Kante (z. B. Tiefe
-    auf einen verdeckten Boden) werden gemeldet, nicht verziert. Liefert die Linien je Rolle (Hindernisse für
-    Radiuszahlen) und Meldungen."""
+    (`ISketchManager.CreateCenterLine`, spikes/z1_diag_mittellinie.py). Andere Maße mit Bezug ohne Kante: an der Mitte
+    eines Langlochs dessen Mittellinie, sonst umhängen an eine Kante derselben Lage (Plan 2026-12-04, Nachbesserung A,
+    `_ohne_kante_einordnen`; vorher nur `BEZUG_OHNE_KANTE`, z. B. Tiefe im Frässchnitt). Liefert die Linien je Rolle
+    (Hindernisse für Radiuszahlen), Meldungen, die umzuhängenden Maße und je Maß die Punkte an einer Langlochmitte."""
     mitten = {m.name for m in plan if m.quelle == "modell" and m.bezug in MITTENBEZUG}
     alle = {m.name for m in plan if m.quelle == "modell"}
-    je, meldungen = {}, []
+    je, meldungen, umhaengen, langloecher = {}, [], set(), {}
     for rolle, v in views.items():
         kanten = _kanten(mu, v)
         strecken = _strecken(kanten, _ruf(v, "ScaleDecimal"))
@@ -396,9 +497,15 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
         kreise = [(b[0], b[1] * _ruf(v, "ScaleDecimal")) for liste in kanten.values() for _, _, b in liste if b]
         gerade = [(a, e) for liste in kanten.values() for a, e, b in liste if not b]
         gebogen = _strecken({k: [x for x in liste if x[2]] for k, liste in kanten.items()}, _ruf(v, "ScaleDecimal"))
+        boegen = {f: [(b[0], b[1] * _ruf(v, "ScaleDecimal")) for a, e, b in liste if b and math.dist(a, e) > 1e-6]
+                  for f, liste in kanten.items()}  # nur Bögen (ein Vollkreis beginnt und endet im selben Punkt)
         xs = [p[0] for s in strecken for p in s]
         ys = [p[1] for s in strecken for p in s]
-        bezuege = []
+        bezuege, extra = [], []
+        try:  # Nachbesserung A: umgehängt wird nur im Schnitt (IView.Type, swDrawingSectionView = 2)
+            schnitt = _ruf(v, "Type") == anf.SCHNITTANSICHT
+        except Exception:  # noqa: BLE001 – COM: dann wie bisher melden
+            schnitt = False
         for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
             name, b = kurzname(dd), _bezuege(dd)
             if name not in alle or not b:
@@ -410,8 +517,19 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
                     if not dd.SetExtensionLineAsCenterline(k, True):
                         meldungen.append(f"HILFSLINIE_NICHT_MITTELLINIE: {name} in {rolle}")
             elif frei:
-                meldungen.append(f"BEZUG_OHNE_KANTE: {name} in {rolle} setzt an einem Punkt ohne sichtbare Kante an")
-        linien_rolle = linien(bezuege, (min(xs), min(ys), max(xs), max(ys)), MITTELLINIE_UEBERSTAND_MM)
+                loecher, neu, haengen, melden = _ohne_kante_einordnen(b[0], frei, boegen, MITTELLINIE_UEBERSTAND_MM,
+                                                                      schnitt)
+                extra += [s for s in neu if s not in extra]
+                for k in loecher:  # Hilfslinie an der Langlochmitte liegt auf der Mittellinie
+                    if not dd.SetExtensionLineAsCenterline(k, True):
+                        meldungen.append(f"HILFSLINIE_NICHT_MITTELLINIE: {name} in {rolle}")
+                if loecher:
+                    langloecher[name] = loecher
+                if haengen:
+                    umhaengen.add(name)
+                if melden:
+                    meldungen.append(f"BEZUG_OHNE_KANTE: {name} in {rolle} setzt an einem Punkt ohne sichtbare Kante an")
+        linien_rolle = linien(bezuege, (min(xs), min(ys), max(xs), max(ys)), MITTELLINIE_UEBERSTAND_MM) + extra
         if not linien_rolle:
             continue
         _waehle_ansicht(drw, v)
@@ -422,7 +540,39 @@ def _mittellinien(drw, mu, views: dict, plan: list) -> tuple[dict[str, list[tupl
                 meldungen.append(f"MITTELLINIE_NICHT_GEZEICHNET: {rolle} ({ax:.0f}, {ay:.0f})–({bx:.0f}, {by:.0f})")
         drw.ClearSelection2(True)
         je[rolle] = linien_rolle
-    return je, meldungen
+    return je, meldungen, umhaengen, langloecher
+
+
+KREUZ_EINZELN = 2   # swCenterMarkStyle_e.swCenterMark_Single
+
+
+def _bogen_marken(drw, mu, views: dict) -> list[str]:
+    """Nutzer 05.12.2026 („Ja, nur dann“, Kamerahalter): ein Mittelpunktkreuz an jedem Bogen (Langloch, Nutende), an
+    dessen Mitte ein lineares Maß ansetzt (`anforderungen_setzen.marken_boegen`) – Bogen wählen
+    (`IView.SelectEntity`), `IDrawingDoc.InsertCenterMark3(Einzeln, nicht fortpflanzen, kein Langloch-Satz)`. Sonst
+    keine automatischen Langloch-Marken (18.11.). Das Maß hängt an der Bogenmitte (Modellmaß der Skizze bzw.
+    Zeichnungsmaß mit Bogenbedingung Mitte); die Zeichnungsprüfung erkennt die Kreuze als Bezug."""
+    meldungen = []
+    for rolle, v in views.items():
+        punkte = []
+        for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
+            try:
+                h = anf.hilfslinien(dd)
+            except Exception:  # noqa: BLE001 – COM: Maß ohne lesbare Hilfslinien
+                h = None
+            if h is not None:
+                punkte += [(h[0], p, linie) for p, linie in zip(h[2], h[1])]
+        if not punkte:
+            continue
+        kanten = anf.sichtbare_kanten(mu, v)
+        for k in anf.marken_boegen(punkte, kanten):
+            drw.ClearSelection2(True)
+            drw.ActivateView(_ruf(v, "GetName2"))
+            if k.obj is None or not v.SelectEntity(k.obj, False) or drw.InsertCenterMark3(KREUZ_EINZELN, False,
+                                                                                          False) is None:
+                meldungen.append(f"KREUZ_NICHT_GESETZT: Bogenmitte ({k.kreis[0][0]:.0f}, {k.kreis[0][1]:.0f}) in {rolle}")
+        drw.ClearSelection2(True)
+    return meldungen
 
 
 EINZELHEIT_BUCHSTABEN = "ZYXWVUTSRPNMLKJHGFEDCBA"  # ab Z rückwärts, ohne I, O, Q (recherche.md: TUM, Beleg B)
@@ -540,7 +690,7 @@ class _Hinweis:
         """PDF-Befund: heutige Lage verwerfen; False, wenn alle Lagen verworfen sind."""
         if self.lage is not None and self.lage not in self.verworfen:
             self.verworfen.append(self.lage)
-        return len(self.verworfen) < len(HINWEIS_RICHTUNGEN_GRAD) * len(HINWEIS_ABSTAENDE_MM) * len(self.kreise)
+        return len(self.verworfen) < HINWEIS_LAGEN_ANZAHL * len(self.kreise)
 
 
 def _hinweislinie(kreis: tuple, lage: tuple, groesse: tuple, zeilen: int) -> tuple:
@@ -689,38 +839,47 @@ def _koerper(strecken: list[tuple]) -> tuple[float, float, float, float]:
 
 
 def _angaben_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int],
-                    enthalten: dict[str, set[str]] | None = None, hinweise: list | None = None) -> list[str]:
+                    enthalten: dict[str, set[str]] | None = None, hinweise: list | None = None,
+                    richtungen: dict[str, str] | None = None, eintritt: dict[str, str] | None = None) -> list[str]:
     """Bohrungsangaben (Plan-Einträge `quelle: angabe`) als Hinweis mit Hinweislinie (Spike Stufe 3: Kreiskante wählen
     – am Kreispunkt zum Text hin, sonst `IView.SelectEntity` –, dann `InsertNote`: die Hinweislinie hängt an der
     Auswahl). Je Angabe die erste Ansicht, deren Blickachse gleich `Mass.achse` ist und die eine Kreiskante des Merkmals
     oder seines Musters/Spiegels zeigt (`enthalten`); unter mehreren Bohrungen die mit der besten freien Lage
     (`hinweis_lagen_bewertet`). Die Größe des Texts ist zuerst geschätzt und wird nach einem PDF-Befund am PDF vermessen
     (`_hinweise_vermessen`; Live 19.11.: `INote.GetExtent` lieferte 53 × 13,5 mm samt Hinweislinie für 40 × 11 mm
-    Text); die Lage setzt später `_hinweise_legen`. Gesetzte Hinweise kommen nach `hinweise`. Liefert Meldungen (`ANGABE_OHNE_ANSICHT`, `ANGABE_NICHT_GESETZT`, `ANGABE_OHNE_HINWEISLINIE`)."""
-    meldungen, masslinien = [], None
+    Text); die Lage setzt später `_hinweise_legen`. Gesetzte Hinweise kommen nach `hinweise`. Liefert Meldungen (`ANGABE_OHNE_ANSICHT`, `ANGABE_NICHT_GESETZT`, `ANGABE_OHNE_HINWEISLINIE`).
+    Plan 2026-12-04 Punkt 4: mit `richtungen` (Betrachterseite je Rolle) und `eintritt` (Eintrittsseite je Bohrung)
+    zuerst die Ansichten von der Eintrittsseite (`ansichten.ansichten_fuer_angabe`); nur von der Gegenseite →
+    `ANGABE_GEGENSEITE` (Senkung, Fase, Sackloch dort verdeckt)."""
+    meldungen, masslinien, hilfslinien = [], None, []
     for m in (m for m in plan if m.quelle == "angabe"):
         namen = (enthalten or {}).get(m.merkmal) or {m.merkmal}
         notiz, zeilen = _notiztext(m.text or "")
         schaetzung = (max(len(z) for z in zeilen) * HINWEIS_ZEICHEN_MM, len(zeilen) * HINWEIS_ZEILE_MM)
-        wahl = None
-        for rolle, v in views.items():
-            if m.achse is None or achsen.get(rolle) != m.achse:
-                continue
+        wahl, gegen = None, False
+        seite = (eintritt or {}).get(m.merkmal)
+        for rolle, gegen in ansichten_fuer_angabe(list(views), achsen, richtungen or {}, m.achse, seite):
+            v = views[rolle]
             kreise = _kreiskanten(mu, v, namen)
             if not kreise:
                 continue
             strecken = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
             umriss = _koerper(strecken)
             if masslinien is None:  # Seiten der Maße stehen schon, die Reihen rücken später nur nach außen
-                masslinien = _masslinien(views)
+                masslinien = _masslinien(views, hilfslinien)
             kreise = [(kante, (mitte, r)) for kante, mitte, r in kreise]
-            wahl = min(((*hinweis_lagen_bewertet(kreis, umriss, strecken + masslinien, schaetzung)[0], i, rolle, v,
+            wahl = min(((*aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, umriss, strecken + masslinien, schaetzung,
+                                                 linien=masslinien, zeilen=len(zeilen),
+                                                 hilfslinien=hilfslinien)[0], i, rolle, v,
                          kreise, umriss) for i, (_, kreis) in enumerate(kreise)), key=lambda w: (w[0], w[2]))
             break
         if wahl is None:
             meldungen.append(f"ANGABE_OHNE_ANSICHT: {m.merkmal}")
             continue
         _, lage, i, rolle, v, kreise, umriss = wahl
+        if gegen:
+            meldungen.append(f"ANGABE_GEGENSEITE: {m.merkmal} in {rolle} – Eintritt {seite}, Ansicht von "
+                             f"{(richtungen or {}).get(rolle)}")
         gesetzt = _hinweis_einfuegen(drw, v, kreise[i][0], notiz, kreise[i][1],
                                      _ansatz(kreise[i][1], lage, schaetzung, len(zeilen)))
         if gesetzt is None:
@@ -754,6 +913,20 @@ def _dreizeilig(text: str) -> str | None:
     return ZEILENUMBRUCH.join([zeilen[0][:i], zeilen[0][i + 3:]] + zeilen[1:])
 
 
+def huellring_stoesst(zeilen: tuple[str, ...]) -> bool:
+    """Reicht der Ring des Hüllsymbols (im PDF ein alleinstehendes „E“) in die Zeile darüber oder darunter? Live
+    04.12.2026 (Kamerasäule): der Ring ist größer als die Zeilenhöhe; in „2 × Ø4 H7 Ⓔ – 9 tief“ / „Fase 0,5 × 45°“ lag
+    er auf „45°“. Maß ist die Zeichenzahl: Die Nachbarzeile stößt an, wenn sie bis unter das E reicht (linksbündig)."""
+    for i, z in enumerate(zeilen):
+        woerter = z.split(" ")
+        if "E" not in woerter:
+            continue
+        stelle = len(" ".join(woerter[:woerter.index("E")]))
+        if any(0 <= j < len(zeilen) and len(zeilen[j].rstrip()) > stelle for j in (i - 1, i + 1)):
+            return True
+    return False
+
+
 def _notiztext(text: str) -> tuple[str, tuple[str, ...]]:
     """Text für `InsertNote` und die Zeilen, wie das PDF sie zeigt. Live 27.11.: Das Unicode-Zeichen „Ⓔ“ lässt auch
     einen Hinweis verschwinden; das Symbol `<MOD-EP>` erscheint als umkreistes E, pymupdf liest „E“."""
@@ -777,9 +950,15 @@ def _kreis_am_punkt(drw, kreis: tuple, winkel: float) -> bool:
             continue
         try:
             c = _ruf(sm.GetSelectedObject6(i, -1), "GetCurve")
+        except Exception:  # noqa: BLE001 – COM: Kurve der gewählten Kante nicht lesbar
+            # lauf-6 Kamerahalter (06.12.2026): die gewählte Kante war „von den Clients getrennt“ (RPC_E_DISCONNECTED),
+            # bevor ihre Kurve lesbar war; gewählt ist sie, und der Punkt liegt auf dem gesuchten Kreis. Als Fehlschlag
+            # hing die Hinweislinie über `IView.SelectEntity` auf der Gegenseite, quer durch die Bohrung.
+            return True
+        try:
             return bool(_ruf(c, "IsCircle"))
-        except Exception:  # noqa: BLE001 – COM: gewähltes Objekt ohne Kurve
-            return False
+        except Exception:  # noqa: BLE001 – COM
+            return True
     return False
 
 
@@ -844,16 +1023,20 @@ def _kanten_und_linien(mu, views: dict, fest: dict, mittel: dict, format_: str,
     return _einmal(kanten), linien
 
 
-def _masslinien(views: dict) -> list[tuple]:
+def _masslinien(views: dict, hilfslinien: list | None = None) -> list[tuple]:
     """Maß- und Hilfslinien aller Anzeigemaße und die Rechtecke der linearen Maßzahlen (Blatt-mm), wie sie gerade
-    liegen (nach der Reihenanlage)."""
+    liegen (nach der Reihenanlage). In `hilfslinien` kommen dazu die Hilfslinien allein (Linie 0 und 1 eines linearen
+    Maßes wie `anf.hilfslinien`; Paket „Prüfung schärfen“: Hinweislinie darüber nur Z-LES-1)."""
     aus = []
     for v in views.values():
         for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
             daten = _ruf(dd, "GetDisplayData")
+            linear = _ruf(dd, "Type2") in anf.LINEAR
             for i in range(_ruf(daten, "GetLineCount")):
                 linie = list(daten.GetLineAtIndex3(i))
                 aus.append(((linie[4] * 1000, linie[5] * 1000), (linie[7] * 1000, linie[8] * 1000)))
+                if hilfslinien is not None and linear and i < 2:
+                    hilfslinien.append(aus[-1])
         for ann, m, _ in _lineare_masse(v):
             ax, ay = (c * 1000 for c in list(_ruf(ann, "GetPosition"))[:2])
             dx, dy = (m.text / 2, 2.0) if m.richtung == "h" else (2.0, m.text / 2)
@@ -894,24 +1077,30 @@ def _hinweise_legen(drw, hinweise: list, views: dict, statisch: list[tuple],
     gelegten Hinweise – nicht zu Kanten. Liefert Rechtecke und Hinweislinien aller Hinweise als Strecken."""
     if not hinweise:
         return []
-    masslinien = _masslinien(views)
+    hilfslinien: list[tuple] = []
+    masslinien = _masslinien(views, hilfslinien)
     hindernisse = statisch + masslinien
     gelegt: list[tuple] = []
     texte_gelegt: list[tuple] = []
     for h in hinweise:
         nah = masslinien + list(nah_texte) + texte_gelegt
-        formen = range(len(h.varianten)) if h.varianten else [h.variante]
+        # Live 04.12.2026: eine Form, deren Hüllring in die Nachbarzeile reicht, kreuzt an jeder Lage – nur ohne Wahl
+        formen = ([i for i, (_, z) in enumerate(h.varianten) if not huellring_stoesst(z)]
+                  or list(range(len(h.varianten)))) if h.varianten else [h.variante]
         beste = None
         if h.fixiert is not None:  # beste Runde wiederherstellen
             beste = (None, h.fixiert[0], h.fixiert[1], h.fixiert[2])
         for v in ([] if beste else formen):
             groesse = h.groesse_von(v)
             for j, (_, kreis) in enumerate(h.kreise):
-                for wert, lage in hinweis_lagen_bewertet(kreis, h.umriss, hindernisse + gelegt, groesse, nah):
+                zahl = len(h.varianten[v][1]) if h.varianten else len(h.zeilen)
+                for wert, lage in aufz.ruf("hinweis_lagen_bewertet", hinweis_lagen_bewertet, kreis, h.umriss, hindernisse + gelegt, groesse, nah,
+                                                         linien=masslinien, zeilen=zahl,
+                                                         hilfslinien=hilfslinien):
                     if any(math.dist(lage, w) <= 0.5 for w in h.verworfen):
                         continue
                     # frei vor Form: die dreizeilige Form nur, wenn die zweizeilige keine freie Lage hat (Review I1)
-                    schluessel = (wert[0], v, *wert[1:], j != h.instanz, j)
+                    schluessel = (wert[0], wert[1], v, *wert[2:], j != h.instanz, j)  # weitere Lagen nach Formen
                     if beste is None or schluessel < beste[0]:
                         beste = (schluessel, j, lage, v)
                     break  # Lagen kommen sortiert: die erste nicht verworfene ist die beste dieser Bohrung
@@ -1046,11 +1235,15 @@ def _projektion(drw, haupt, rolle: str):
     return drw.CreateUnfoldedViewAt3(lage[0], lage[1], 0, False)
 
 
-def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int]) -> dict:
+def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int], auftrag: str = "") -> dict:
+    """Eigenschaften der Zeichnung (Design §7). Zeichnungsnummer, Werkstoff (`Material`) und Ausgabedatum
+    (`DateCompleted` = Zeichnungsdatum) zeigt das Krampe-Format über die umgehängten Feldnotizen
+    (`_zeichnungsfelder_umhaengen`, `toleranzangaben.ZEICHNUNG_FELDER`)."""
     eig = spec.get("eigenschaften", {})
+    heute = time.strftime("%d.%m.%Y")
     werte = {"Description": eig.get("Benennung", spec["name"]), "Benennung": eig.get("Benennung", spec["name"]),
-             "Material": spec.get("material", ""), "Zeichnungsnummer": eig.get("Zeichnungsnummer", spec["name"]),
-             "DrawnBy": "swki", "DrawnDate": time.strftime("%d.%m.%Y"),
+             "Material": werkstoff(spec), "Zeichnungsnummer": zeichnungsnummer(spec, auftrag),
+             "DrawnBy": "swki", "DrawnDate": heute, "DateCompleted": heute,
              "Dokumentart": DOKUMENTART}
     cpm = _ruf(drw, "Extension").CustomPropertyManager("")
     for name, wert in werte.items():
@@ -1058,9 +1251,17 @@ def _eigenschaften(drw, spec: dict, format_: str, massstab: tuple[int, int]) -> 
     return werte
 
 
+def entfaellt_ergebnis(spec_pfad: Path, meldung: str) -> dict:
+    """Ergebnis ohne Zeichnung (`swki.zeichnung.pflicht`, Nutzer 29.11.2026): kein Fehler, klare Meldung."""
+    return {"spec": spec_pfad.name, "zeichnung": None, "entfaellt": True, "bestanden": None, "meldungen": [meldung]}
+
+
 def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     t0 = time.time()
     spec_pfad = spec_pfad.resolve()
+    entfaellt, pflicht_meldungen = zeichnungspflicht(lade_yaml(spec_pfad), spec_pfad.name)
+    if entfaellt:  # gezeichnet werden nur gefräste, gedrehte, geschliffene oder erodierte Teile
+        return entfaellt_ergebnis(spec_pfad, entfaellt)
     spec = lade_spec(spec_pfad)
     pruefe_freigabe(spec_pfad, spec)
     if veraltet := funktionen_veraltet(spec_pfad):  # Gesamtreview C1: nie mit geänderten Tabellenwerten zeichnen
@@ -1068,15 +1269,20 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     r, standard = lade_rechner(), lade_standard()
     satz, blattformate = formatsatz_waehlen(r)
     auftrag = auftrag_name(spec_pfad)
-    lauf, meldungen = waehle_lauf(spec_pfad, lauf)
-    meldungen += hinweise(spec)
+    lauf, meldungen, aus_bg = lauf_waehlen(spec_pfad, lauf)  # aus_bg: Teil aus dem Lauf einer Baugruppe/Änderung
+    if aus_bg is not None:
+        spec, auftrag_meldungen = spec_aus_baugruppe(spec_pfad, spec, aus_bg)
+        meldungen += auftrag_meldungen
+    meldungen += pflicht_meldungen + hinweise(spec)
     ordner = lauf_ordner(r, auftrag, lauf)
-    teil = ordner / f"{dateiname(spec, auftrag, standard)}.sldprt"
+    teil = ordner / (aus_bg.datei if aus_bg else f"{dateiname(spec, auftrag, standard)}.sldprt")
     if not teil.exists():
         raise SwkiFehler(f"{teil} fehlt (Lauf {lauf} ohne gespeichertes Teil)")
     ausgabe = ordner / "zeichnung"
     ausgabe.mkdir(exist_ok=True)
-    (ausgabe / "zeichnung.json").unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
+    uebergabe_ziel = uebergabe_datei(ausgabe, spec_pfad, aus_baugruppe=aus_bg is not None)
+    uebergabe_ziel.unlink(missing_ok=True)  # nie eine alte Übergabe neben einer neuen Zeichnung
+    aufz.loesche(aufz.datei(uebergabe_ziel))  # … und keine alte Aufzeichnung der Platzierung
     lauf_datei(spec_pfad, lauf, "zeichnung.pruefbericht").unlink(missing_ok=True)  # alter Prüfbericht gilt nicht mehr
     sha_teil = _sha(teil)
     ansichten = waehle_ansichten(spec)
@@ -1084,6 +1290,7 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
     model = oeffne(app, teil)
     drw = None
     try:
+        platzierung = aufz.starte()
         drw = app.NewDocument(app.GetUserPreferenceStringValue(SW_DEFAULT_TEMPLATE_DRAWING), 0, 0, 0)
         ext = _ruf(drw, "Extension")
         for toggle in AUTO_MITTELLINIEN:
@@ -1103,10 +1310,12 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         bezugsbuchstaben = set(spec.get("bezuege") or {})  # Runde E: der Schnitt heißt nicht wie ein Bezug
         views, schnitt, nicht_erzeugt, schnittbuchstaben = _erzeuge(drw, mu, teil, ansichten, bezugsbuchstaben)
         meldungen += nicht_erzeugt
-        protokoll = json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8"))
+        protokoll = (aus_bg.protokoll if aus_bg else
+                     json.loads(lauf_datei(spec_pfad, lauf, "protokoll").read_text(encoding="utf-8")))
         plan = massplan(spec, protokoll)
-        # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) keiner
-        sammel = 0.0 if satz.sammel_in_feldern else sammelhoehe_mm(spec)
+        # Platz der Sammelangaben über dem Schriftfeld (Task 5 schreibt sie); mit Feldern (krampe) nur für Zeichnungs-
+        # hinweise, die nicht in die Bemerkung passen (Nutzer 29.11.2026)
+        sammel = hinweishoehe_mm(spec, satz) if satz.sammel_in_feldern else sammelhoehe_mm(spec)
         basis = next(a.rolle for a in ansichten if a.modellansicht)
         # Runde D/E: Einzelheit ab Z rückwärts, Schnitt ab A; Bezugsbuchstaben und der Schnittbuchstabe sind vergeben
         buchstabe = einzelheit_buchstabe(0, {m.text for m in plan if m.quelle == "bezug"} | bezugsbuchstaben
@@ -1123,15 +1332,20 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                       {spec["features"][0]["id"]} if spec.get("features") else set(), gruppe)
         meldungen += bem.meldungen
         meldungen += massplan_meldungen(spec, protokoll)
-        for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)]:
+        kanten_rollen = _kantenmass_rollen(views, plan, blickachsen(ansichten, weitere_rollen(spec)))  # Review 04.12. (7)
+        for rolle in [r for r in list(views) if r not in ("haupt", basis) and not bem.je_ansicht.get(r)
+                      and r not in kanten_rollen]:
             if not _loesche_ansicht(drw, views.pop(rolle)):  # Ansicht ohne eigenes Maß entfällt (Design §6.1)
                 meldungen.append(f"ANSICHT_NICHT_GELOESCHT: {rolle} ohne Maß blieb auf dem Blatt")
-        groessen = {rolle: _groesse_1zu1(v) for rolle, v in views.items()}
+        groessen = {rolle: _groesse_1zu1(v, mu) for rolle, v in views.items()}   # Teilgröße (Kanten)
+        umrisse = {rolle: _groesse_1zu1(v) for rolle, v in views.items()}        # mit den eingefügten Maßen
         if "einzelheit" in views:
-            groessen["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand ~12 mm, später veraltet
-        format_, massstab, plaetze = anordnen(groessen, sammel, satz)
+            groessen["einzelheit"] = umrisse["einzelheit"] = bereich["groesse"]  # GetOutline einer Einzelheit: Rand
+            #                                                                      ~12 mm, später veraltet
+        format_, massstab, plaetze = anordnen_mit_umriss(groessen, umrisse, sammel, satz)
         gewollt = gewolltes_format(groessen, sammel, satz)[0]
-        if gewollt != format_:  # Z1.5: nie still (Krampe-Satz noch ohne A4)
+        if gewollt != format_ and gewollt not in (satz.formate or FORMATE):  # Z1.5: nie still (Krampe ohne A4); größer
+            #                                                  wegen des Umrisses (Plan 04.12. Punkt 5) ist kein Ersatz
             meldungen.append(f"FORMAT_ERSATZ: {gewollt} → {format_} (Formatsatz {satz.name} hat kein {gewollt})")
         blattformat = blattformate.get(format_)
         if blattformat is None:
@@ -1161,18 +1375,26 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
             b, h = bereich["groesse"][0] * f, bereich["groesse"][1] * f
             fest["rahmen"] = (cx - b / 2, cy - h / 2, cx + b / 2, cy + h / 2)
         neu_gesetzt = _neue_masse(drw, views, plan, bem.neu, achsvektor(spec), meldungen)
+        achsen = blickachsen(ansichten, weitere_rollen(spec))
+        for rolle, n in _kantenmasse_setzen(drw, mu, views, plan, achsen, meldungen).items():  # Plan 04.12. Punkt 1
+            neu_gesetzt[rolle] = neu_gesetzt.get(rolle, 0) + n
         for rolle, v in views.items():
             if not ordne_masse_an(drw, v):
                 meldungen.append(f"MASSE_NICHT_ANGEORDNET: {rolle}")
-        mittel, m_meld = _mittellinien(drw, mu, views, plan)
+        # Nutzer 04.12.2026: vor Mittellinien und Angaben (Blatt-mm), damit nichts Gesetztes veraltet
+        meldungen += _abstaende_anpassen(views, fest, format_, satz, {"haupt", "einzelheit", bereich.get("eltern")})
+        mittel, m_meld, umhaengen, langloecher = _mittellinien(drw, mu, views, plan)
         meldungen += m_meld
         notizen: list[_Hinweis] = []  # Bohrungsangaben (Name `hinweise` ist die Ansichtswahl-Funktion)
-        achsen = blickachsen(ansichten, weitere_rollen(spec))
-        meldungen += _angaben_setzen(drw, mu, views, plan, achsen, enthalten=_enthaltene(spec, plan), hinweise=notizen)
+        richtungen = _blickrichtungen(mu, views, blickrichtungen(ansichten, weitere_rollen(spec)), meldungen,
+                                      eintrittsseiten(spec))
+        meldungen += _angaben_setzen(drw, mu, views, plan, achsen, enthalten=_enthaltene(spec, plan), hinweise=notizen,
+                                     richtungen=richtungen, eintritt=eintrittsseiten(spec))
         # Stufe 4: nach allen Schritten, die Maße über `kurzname` suchen, vor der Reihenanlage (Toleranz und Zusatz
         # verbreitern die Zahl). Toleranz und Zusatz nur an Zeichnungsmaßen (Spike Stufe 4: am Modellmaß verloren).
-        namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan)
+        namen, d_meld = anf.dauerhaft_machen(drw, mu, views, plan, umhaengen, langloecher)
         meldungen += d_meld + anf.zusaetze_setzen(views, plan, namen, nur=set(namen))
+        meldungen += _bogen_marken(drw, mu, views)   # nach dem Umhängen: auch die neuen Zeichnungsmaße zählen
         anmerkungen: list[anf.Anmerkung] = []
         meldungen += anf.anmerkungen_setzen(drw, mu, views, plan, achsen,
                                             {f["id"]: f.get("typ") for f in spec.get("features", [])},
@@ -1181,14 +1403,22 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
                                             {m.merkmal: anf.instanzen(spec, m.merkmal) for m in plan})
         zeilen_sammel = sammelangaben(spec)
         if satz.sammel_in_feldern:  # Z1.5: die Felder zeigen Eigenschaften des Teils – nur lesen, nie schreiben
-            band = None
+            notiz = hinweis_zeilen(hinweise_als_notiz(spec), satz)
+            band = hinweisband(format_, satz, notiz)
             meldungen += schriftfeld_eigenschaften_fehlen(lies_eigenschaften(model), spec)
+            if band is not None:
+                meldungen += anf.hinweise_setzen(drw, notiz, band)
         else:
             band = anf.sammelband(format_, sammel)
             meldungen += anf.sammelangaben_setzen(drw, zeilen_sammel, format_, sammel)
-        eigenschaften = _eigenschaften(drw, spec, format_, massstab)
+        # Plan 2026-12-04 Aufgabe B: nach dem letzten `_blatt` (SetupSheet5 lädt das Format und seine Eigenschaften neu)
+        _vorlagenreste_entfernen(drw, satz)
+        meldungen += _zeichnungsfelder_umhaengen(drw, satz) + zeichnungsnummer_meldungen(spec, auftrag, satz)
+        meldungen += werkstoff_meldungen(spec)
+        eigenschaften = _eigenschaften(drw, spec, format_, massstab, auftrag)
         _ruf(drw, "EditRebuild3")
-        zeichnung, pdf = ausgabe / f"{zeichnungsname(spec)}.slddrw", ausgabe / f"{zeichnungsname(spec)}.pdf"
+        stamm = zeichnungsname(spec, auftrag)
+        zeichnung, pdf = ausgabe / f"{stamm}.slddrw", ausgabe / f"{stamm}.pdf"
         _speichern(ext, zeichnung)  # zuerst: das Schriftfeld zeigt den Dateinamen (sonst „Zeichn1“ im PDF)
         if satz.sammel_in_feldern:
             meldungen += _schriftfeld_einpassen(drw, format_, satz)
@@ -1218,17 +1448,21 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         meldungen += _lesbar_anlegen(drw, ext, views, pdf, format_, fest, nach_reihen,
                                      _kennbuchstabe(views[bereich["eltern"]], fest["rahmen"], buchstabe)
                                      if "rahmen" in fest else None, runden=5 if anmerkungen else 3,
-                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz)
-        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz) if satz.sammel_in_feldern
-                                     else _sammel_im_pdf(pdf, zeilen_sammel, band))
+                                     hinweise=notizen + anmerkungen, band=band, fremde_texte=fremde, satz=satz,
+                                     koerper=_koerper_je_ansicht(mu, views, fest),
+                                     schnitt_wahl=_schraffur_vorwahl(mu, views, fest))
+        meldungen += angaben_meld + (_felder_im_pdf(pdf, spec, format_, satz, auftrag) + _hinweise_im_pdf(pdf, notiz, band)
+                                     if satz.sammel_in_feldern else _sammel_im_pdf(pdf, zeilen_sammel, band))
         meldungen += anf.anmerkungen_wirkung(anmerkungen)  # Runde E (M7): Rahmen im Endstand nach Wirkung
         if anmerkungen:  # Nachbesserung C: was nach der letzten Runde noch kreuzt, steht in den Meldungen
             meldungen += _anmerkungen_kreuzen(views, notizen, anmerkungen, anm_kanten, pdf, anm_linien)
         meldungen += _hinweise_zu_nah(views, notizen, anmerkungen, pdf)
         _speichern(ext, zeichnung)
+        lizenz_sitzung = lizenz_name(app, model)  # None: Feld fehlt in der Übergabe
         info = [{"rolle": rolle, "name": _ruf(v, "GetName2"), "massstab": round(_ruf(v, "ScaleDecimal"), 4),
                  "umriss_mm": [round(x, 1) for x in fest.get(rolle) or _umriss_mm(v)]} for rolle, v in views.items()]
     finally:
+        aufz.beende()
         if drw is not None:
             sw.schliesse(app, drw)
         sw.schliesse(app, model)
@@ -1236,15 +1470,22 @@ def zeichnen(spec_pfad: Path, lauf: int | None = None) -> dict:
         raise ZeichnungFehler("ZEICHNUNG_TEIL_GEAENDERT", f"{teil.name} wurde beim Zeichnen verändert")
     masse = {"plan": _planzahlen(plan)[0], "gesetzt": bem.gesetzt + sum(neu_gesetzt.values()), "geloescht": bem.geloescht,
              "je_ansicht": {r: len(bem.je_ansicht.get(r, [])) + neu_gesetzt.get(r, 0) for r in views}}
+    platzierung_pfad = aufz.ablegen(aufz.datei(uebergabe_ziel), platzierung, meldungen,  # Spec 2026-12-05 §5.5
+                                    {"name": spec_pfad.stem, "spec": spec_pfad.name, "auftrag": auftrag, "lauf": lauf,
+                                     "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}",
+                                     "formatsatz": satz.name})
     uebergabe_pfad = schreibe_uebergabe(  # Eingabe für Z1.4 (Design §8.1)
-        ausgabe / "zeichnung.json",
+        uebergabe_ziel,
         uebergabe(plan, masse, _sha(zeichnung), meldungen, format_, massstab, lauf, {i["rolle"]: i["name"] for i in info},
-                  namen, satz.name))
+                  namen, satz.name, lizenz_sitzung))
+    png = _png(pdf)
+    aufz.sammle([aufz.datei(uebergabe_ziel), pdf, pdf.with_suffix(".png"), uebergabe_pfad],
+                f"{auftrag}__{zeichnung.stem}__lauf{lauf}")  # Referenzblätter (nur mit Schalter)
     anm_plan = sum(1 for m in plan if m.quelle in ("rauheit", "form_lage", "bezug"))
-    return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": _png(pdf), "format": format_, "formatsatz": satz.name,
+    return {"zeichnung": str(zeichnung), "pdf": str(pdf), "png": png, "format": format_, "formatsatz": satz.name,
             "massstab": f"{massstab[0]}:{massstab[1]}", "ansichten": info, "schnitt": schnitt,
             "eigenschaften": eigenschaften, "meldungen": meldungen,
-            "masse": masse, "uebergabe": str(uebergabe_pfad),
+            "masse": masse, "uebergabe": str(uebergabe_pfad), "platzierung": platzierung_pfad and str(platzierung_pfad),
             "angaben": {"plan": _planzahlen(plan)[1], "gesetzt": len(notizen)},
             "anmerkungen": {"plan": anm_plan, "gesetzt": len(anmerkungen)},
             "zeichnungsmasse": namen, "dauer_s": round(time.time() - t0, 1)}
@@ -1258,6 +1499,23 @@ def _sammel_im_pdf(pdf: Path, zeilen: list[str], band: tuple) -> list[str]:
     except ImportError:
         return ["SAMMELANGABE_FEHLT: Sammelangaben im PDF ungeprüft – pymupdf fehlt (Extra pdf)"]
     return anf.sammel_pruefen(pdf_texte, zeilen, band)
+
+
+def _hinweise_im_pdf(pdf: Path, zeilen: list[str], band: tuple | None) -> list[str]:
+    """`sammelfeld.hinweise_pruefen` am PDF (Hinweisnotiz über dem Firmen-Schriftfeld); ohne pymupdf
+    ZEICHNUNGSHINWEIS_FEHLT „ungeprüft“."""
+    if not zeilen:
+        return []
+    try:
+        pdf_texte = texte(pdf)
+    except ImportError:
+        return ["ZEICHNUNGSHINWEIS_FEHLT: Zeichnungshinweise im PDF ungeprüft – pymupdf fehlt (Extra pdf)"]
+    return hinweise_pruefen(pdf_texte, zeilen, band)
+
+
+def hinweishoehe_mm(spec: dict, satz: fs.Formatsatz) -> float:
+    """Höhe des Hinweisbands über dem Firmen-Schriftfeld (0 ohne Hinweisnotiz, `toleranzangaben.hinweise_als_notiz`)."""
+    return hinweisband_hoehe(len(hinweis_zeilen(hinweise_als_notiz(spec), satz)))
 
 
 def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:
@@ -1281,12 +1539,13 @@ def formatsatz_waehlen(r) -> tuple[fs.Formatsatz, dict[str, Path]]:
 def schriftfeld_eigenschaften_fehlen(teil: dict[str, str], spec: dict) -> list[str]:
     """Z1.5: die Felder des Firmen-Schriftfelds zeigen Eigenschaften des Teils (`swki bauen` schreibt sie). Fehlt eine
     (Lauf vor dem 28.11.2026 gebaut) oder ist sie leer: Meldung SCHRIFTFELD_EIGENSCHAFT_FEHLT (Z-SCH-1), nie still leer.
-    `swki zeichnen` ändert das Teil nicht."""
+    `swki zeichnen` ändert das Teil nicht. Die `ZEICHNUNG_FELDER` setzt die Zeichnung selbst (Plan 2026-12-04)."""
     return [f"SCHRIFTFELD_EIGENSCHAFT_FEHLT: {name} – nicht im Teil (Lauf vor Z1.5 gebaut? neu bauen)"
-            for name in schriftfeld_eigenschaften(spec, "") if not str(teil.get(name) or "").strip()]
+            for name in schriftfeld_eigenschaften(spec, "")
+            if name not in ZEICHNUNG_FELDER and not str(teil.get(name) or "").strip()]
 
 
-def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> list[str]:
+def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz, auftrag: str = "") -> list[str]:
     """`formatsatz.felder_pruefen` am PDF: Pflicht- und Sammelwerte (`schriftfeld_soll`) je in ihrem Feld, nichts ragt
     hinaus. Ohne pymupdf: SCHRIFTFELD_WERT_FEHLT „ungeprüft“."""
     try:
@@ -1294,7 +1553,58 @@ def _felder_im_pdf(pdf: Path, spec: dict, format_: str, satz: fs.Formatsatz) -> 
     except ImportError:
         return ["SCHRIFTFELD_WERT_FEHLT: Felder im PDF ungeprüft – pymupdf fehlt (Extra pdf) (Z-SAM-1)"]
     _, y0, x1, _ = zeichenfeld(format_)
-    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec), satz, (x1, y0), schriftfeld_werte(spec))
+    return fs.felder_pruefen(pdf_texte, schriftfeld_soll(spec, auftrag), satz, (x1, y0),
+                             schriftfeld_werte(spec, auftrag))
+
+
+def zeichnungsnummer_meldungen(spec: dict, auftrag: str, satz: fs.Formatsatz) -> list[str]:
+    """ZEICHNUNGSNUMMER_LANG (nur Bericht): Die Zeichnungsnummer passt in der Schrift des Formats nicht ohne
+    Verkleinerung in ihr Feld (Plan 2026-12-04 Punkt 6; `_schriftfeld_einpassen` verkleinert sie dann)."""
+    nr = zeichnungsnummer(spec, auftrag)
+    if not satz.feld("Zeichnungsnummer") or fs.passt_ins_feld(satz, "Zeichnungsnummer", nr):
+        return []
+    return [f"ZEICHNUNGSNUMMER_LANG: „{nr}“ passt nicht ohne Verkleinerung ins Feld Zeichnungsnummer – kurze Nummer als "
+            "`zeichnungsnummer` in die Spec setzen"]
+
+
+def _zeichnungsfelder_umhaengen(drw, satz: fs.Formatsatz) -> list[str]:
+    """Plan 2026-12-04 Aufgabe B (Sonde 04.12.2026): Die Feldnotizen der `ZEICHNUNG_FELDER` zeigen im Krampe-Format
+    `$PRPSHEET` (Eigenschaft des Teils). Im Blattformat dieser Zeichnung (`EditTemplate`, die .slddrt bleibt) zeigen sie
+    danach die Eigenschaft der Zeichnung (`INote.PropertyLinkedText` = `$PRP:"…"`, get/set); das Teil wird nicht
+    geändert. Fehlt eine Notiz oder hält die Verknüpfung nicht: SCHRIFTFELD_VERKNUEPFUNG (Z-SCH-1)."""
+    if not satz.sammel_in_feldern:
+        return []
+    offen = {e for e in ZEICHNUNG_FELDER if satz.feld(e)}
+    meldungen = []
+    _ruf(drw, "EditTemplate")
+    try:
+        for f, note in _feldnotizen(drw, satz):
+            if f.eigenschaft not in offen:
+                continue
+            soll = fs.zeichnungs_link(f.eigenschaft)
+            note.PropertyLinkedText = soll
+            if str(note.PropertyLinkedText or "") == soll:
+                offen.discard(f.eigenschaft)
+            else:
+                meldungen.append(f"SCHRIFTFELD_VERKNUEPFUNG: {f.eigenschaft} – Feldnotiz zeigt „{note.PropertyLinkedText}“ "
+                                 f"statt {soll} (Z-SCH-1)")
+                offen.discard(f.eigenschaft)
+    finally:
+        _ruf(drw, "EditSheet")
+    meldungen += [f"SCHRIFTFELD_VERKNUEPFUNG: {e} – keine Feldnotiz im Blattformat {satz.name} (Z-SCH-1)"
+                  for e in ZEICHNUNG_FELDER if e in offen]
+    return meldungen
+
+
+def _vorlagenreste_entfernen(drw, satz: fs.Formatsatz) -> list[str]:
+    """Plan 2026-12-04 Punkt 8: Eigenschaften, die `SetupSheet5` aus der .slddrt mitbringt und die zu keiner
+    swki-Zeichnung passen (`Formatsatz.vorlagenreste`, darunter „Zeichnungsstatus = Freigegeben“), entfernt
+    `ICustomPropertyManager.Delete2` (1, 2014). Liefert die entfernten Namen."""
+    if not satz.vorlagenreste:
+        return []
+    cpm = _ruf(drw, "Extension").CustomPropertyManager("")
+    vorhanden = set(_ruf(cpm, "GetNames") or ())
+    return [n for n in satz.vorlagenreste if n in vorhanden and cpm.Delete2(n) == 0]
 
 
 def _feldnotizen(drw, satz: fs.Formatsatz) -> list[tuple[fs.Feld, object]]:
@@ -1363,12 +1673,13 @@ def schreibe_uebergabe(pfad: Path, daten: dict) -> Path:
 def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: list[str], format_: str | None = None,
               massstab: tuple[int, int] | None = None, lauf: int | None = None,
               ansichten: dict[str, str] | None = None, namen: dict[str, str] | None = None,
-              formatsatz: str | None = None) -> dict:
+              formatsatz: str | None = None, lizenz: str | None = None) -> dict:
     """Übergabe an die Zeichnungsprüfung Z1.4 (Design §8.1), reine Funktion: Maßplan (Toleranz und FormLage als dict),
     was gesetzt wurde, SHA-256 der .slddrw und die Meldungen. `namen` (Stufe 4): Modellmaß → Zeichnungsmaß, das es
     ersetzt (`anforderungen_setzen.dauerhaft_machen`). `formatsatz` (Z1.5): Name des Formatsatzes, mit dem gezeichnet
     wurde – die Prüfung liest ihn hier, nicht aus der aktuellen config/rechner.yaml. Das JSON schreibt `zeichnen` als
-    `zeichnung/zeichnung.json`."""
+    `zeichnung/zeichnung.json` bzw. für ein Teil aus einer Baugruppe als `zeichnung/<teil>.zeichnung.json`
+    (`uebergabe_datei`). `lizenz`: Lizenz der Sitzung (Ausnahmeliste A-WASSERZEICHEN); fehlt sie, fehlt das Feld."""
     daten = {"schema": 1, "format": format_, "massstab": f"{massstab[0]}:{massstab[1]}" if massstab else None,
              "lauf": lauf, "plan": [asdict(m) for m in plan], "gesetzt": gesetzt, "sha256_slddrw": sha_zeichnung,
              "meldungen": list(meldungen)}
@@ -1378,6 +1689,8 @@ def uebergabe(plan: list[Mass], gesetzt: dict, sha_zeichnung: str, meldungen: li
         daten["zeichnungsmasse"] = dict(namen)
     if formatsatz is not None:
         daten["formatsatz"] = formatsatz
+    if lizenz is not None:
+        daten["lizenz"] = lizenz
     return daten
 
 
@@ -1414,29 +1727,150 @@ def _lineare_masse(view) -> list[tuple[object, LinMass, float]]:
         tx, ty = (v * 1000 for v in list(daten.GetTextPositionAtIndex(0))[:2])
         waagrecht = abs(h1[7] - h1[4]) < abs(h1[8] - h1[5])  # Hilfslinie senkrecht → Maßlinie waagrecht
         if waagrecht:
-            m = LinMass(i, "h", h1[4] * 1000, h2[4] * 1000, ty, 2 * abs(ax - tx))
+            m = LinMass(i, "h", h1[4] * 1000, h2[4] * 1000, ty, 2 * abs(ax - tx), (h1[5] * 1000, h2[5] * 1000))
             aus.append((ann, m, ay - ty))
         else:
-            m = LinMass(i, "v", h1[5] * 1000, h2[5] * 1000, tx, 2 * abs(ay - ty))
+            m = LinMass(i, "v", h1[5] * 1000, h2[5] * 1000, tx, 2 * abs(ay - ty), (h1[4] * 1000, h2[4] * 1000))
             aus.append((ann, m, ax - tx))
     return aus
 
 
-def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
+def _ist_masszahl(rechteck: tuple, platz: list) -> bool:
+    """Liegt ein PDF-Text auf der Zahl eines linearen Maßes (`platz` aus `_reihen_anlegen`: Seite, Zahlmitte, Länge)?
+    Dann regelt die Reihenanlage ihn, kein Seitenwechsel."""
+    mx, my = (rechteck[0] + rechteck[2]) / 2, (rechteck[1] + rechteck[3]) / 2
+    for (_, richtung, _), (x, y), laenge in platz:
+        dx, dy = (laenge / 2 + 1.0, 3.0) if richtung == "h" else (3.0, laenge / 2 + 1.0)
+        if abs(mx - x) <= dx and abs(my - y) <= dy:
+            return True
+    return False
+
+
+def _seitenwechsel(rechtecke: list[tuple], hilfslinien: dict[tuple, list[tuple]]) -> set[tuple]:
+    """Plan 2026-12-04, Nachbesserung A (Kamerahalter: Hilfslinien des Maßes unter dem Schnitt durch „SCHNITT A-A“):
+    die Maße (Schlüssel aus `hilfslinien`: (Rolle, Name) → Hilfslinien in Blatt-mm), deren Hilfslinie ein festes
+    Textrechteck kreuzt – Rücken nach außen hilft dort nie, das Maß wechselt die Seite der Ansicht."""
+    return {k for k, linien in hilfslinien.items() for r in rechtecke if any(_schneidet(a, b, r) for a, b in linien)}
+
+
+def _hilfslinien_je_mass(views: dict) -> dict[tuple, list[tuple]]:
+    """Hilfslinien (die ersten beiden Linien aus `IDisplayData`) jedes linearen Maßes, Schlüssel (Rolle, Name)."""
+    aus = {}
+    for rolle, v in views.items():
+        for dd in list(_ruf(v, "GetDisplayDimensions") or ()):
+            if _ruf(dd, "Type2") not in LINEAR:
+                continue
+            daten = _ruf(dd, "GetDisplayData")
+            if _ruf(daten, "GetLineCount") < 2:
+                continue
+            linien = []
+            for k in (0, 1):
+                li = list(daten.GetLineAtIndex3(k))
+                linien.append(((li[4] * 1000, li[5] * 1000), (li[7] * 1000, li[8] * 1000)))
+            aus[(rolle, kurzname(dd))] = linien
+    return aus
+
+
+def _auf_seite(m: LinMass, umriss: tuple, ziel: str) -> LinMass:
+    """Dasselbe Maß auf der Seite `ziel` („+“/„-“) der Ansicht (`reihen.seite` liest die Seite aus der Lage der
+    Maßlinie)."""
+    lo, hi = (umriss[1], umriss[3]) if m.richtung == "h" else (umriss[0], umriss[2])
+    return replace(m, lage=hi + 1.0 if ziel == "+" else lo - 1.0)
+
+
+def gewechselte_masse(masse: list, namen: list[str], rolle: str, umriss: tuple, gewechselt: dict,
+                      vorwahl: dict | None = None) -> list:
+    """Maße aus `_lineare_masse` mit Seitenwechsel (`gewechselt`: (Rolle, Name) → Zielseite; None = beim ersten Mal
+    die Gegenseite der heutigen Lage festhalten). Die Zielseite bleibt über die Runden (Live 04.12.: relativ zur
+    heutigen Lage pendelte das Maß jede Runde zwischen den Seiten). `vorwahl` (Nutzer 04.12.2026, `seiten.vorwahl`):
+    (Rolle, Name) → Seite weg von der Nachbaransicht; ein Seitenwechsel aus `gewechselt` geht ihr vor."""
+    aus = []
+    for ann, m, versatz in masse:
+        k = (rolle, namen[m.schluessel])
+        if vorwahl and k in vorwahl:
+            m = _auf_seite(m, umriss, vorwahl[k])
+        if k in gewechselt:
+            if gewechselt[k] is None:
+                gewechselt[k] = "+" if seite(m, umriss) == "-" else "-"
+            m = _auf_seite(m, umriss, gewechselt[k])
+        aus.append((ann, m, versatz))
+    return aus
+
+
+def _reihen_anlegen(views: dict, vorlauf: dict, fest: dict | None = None, gewechselt: dict | None = None,
+                    vorwahl: dict | None = None,
+                    gegenseiten: dict[str, dict] | None = None,
+                    stummel: dict | None = None) -> list[tuple[tuple, tuple[float, float]]]:
     """Nutzer 18.11.2026: Maße übereinander, Zahlen von Linien gekreuzt → lineare Maße je Ansichtsseite in Reihen
     (`swki.zeichnung.reihen`), Lage über `IAnnotation.SetPosition2` (Maßlinie folgt der Zahl). Liefert je Maß die
-    Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm."""
+    Ansichtsseite (Rolle, Richtung, Seite) und die Lage der Zahl in Blatt-mm. `gewechselt`: (Rolle, Name) der Maße,
+    die auf die andere Seite der Ansicht kommen (`_seitenwechsel`, `gewechselte_masse`). `gegenseiten`: je Rolle die
+    Seiten ohne Nachbaransicht mit freier Tiefe (`reihen.reihen`, Kamerahalter 05.12.). `stummel`: (Rolle, Name) →
+    (Lage der Maßlinie quer, Zahlmitte entlang) der Maße direkt an ihrer Kante (`seiten.stummel`), außerhalb der Reihen."""
     platz = []
     for rolle, v in views.items():
         masse, umriss = _lineare_masse(v), _rand(fest, rolle) or _umriss_mm(v)
         eigen = {(r, s): mm for (ro, r, s), mm in vorlauf.items() if ro == rolle}
-        lage = reihen([m for _, m, _ in masse], umriss, eigen)
+        if gewechselt or vorwahl or stummel:
+            namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+            masse = aufz.ruf("gewechselte_masse", gewechselte_masse, masse, namen, rolle, umriss, gewechselt if gewechselt is not None else {},
+                             vorwahl, roh={"masse": [(lm, vs) for _, lm, vs in masse], "namen": namen, "rolle": rolle,
+                                           "umriss": umriss, "gewechselt": gewechselt or {}, "vorwahl": vorwahl})
+            eigene ={i: s for i, n in enumerate(namen) if (s := (stummel or {}).get((rolle, n)))}
+            for ann, m, versatz in [x for x in masse if x[1].schluessel in eigene]:
+                quer, entlang = eigene[m.schluessel]
+                x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
+                ann.SetPosition2(x / 1000, y / 1000, 0)
+                platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
+                if (frei := aufz.ruf("stummel_vorlauf", seitenwahl.stummel_vorlauf, m, quer, entlang, umriss)) is not None:
+                    eigen[frei[0]] = eigen.get(frei[0], 0.0) + frei[1]   # Reihen hinter der Zahl des Stummels
+            masse = [x for x in masse if x[1].schluessel not in eigene]
+        lage = aufz.ruf("reihen", reihen, [m for _, m, _ in masse], umriss, eigen, (gegenseiten or {}).get(rolle))
         for ann, m, versatz in masse:
             entlang, quer = lage[m.schluessel]
             x, y = (entlang, quer + versatz) if m.richtung == "h" else (quer + versatz, entlang)
             ann.SetPosition2(x / 1000, y / 1000, 0)
-            platz.append(((rolle, m.richtung, seite(m, umriss)), (x, y), m.text))
+            platz.append(((rolle, m.richtung, seite(replace(m, lage=quer), umriss)), (x, y), m.text))
     return platz
+
+
+def _beschriftungen_setzen(views: dict, koerper: dict | None, umrisse: dict, sperren: list[tuple], feld: tuple,
+                           eigene: set[str]) -> None:
+    """Beschriftung jeder Schnittansicht („SCHNITT A-A“, von SolidWorks unter die Ansicht gesetzt) unter ihr unterstes
+    Maß (`seiten.beschriftung_lage`; Organizer 05.12.2026, Kamerahalter lauf-6). Die Beschriftung ist die einzige
+    Notiz der Schnittansicht, die nicht von swki stammt (`eigene`: Namen der Anmerkungen der Hinweise; Live 05.12.:
+    `IView.GetFirstNote` liefert sie, Text „SCHNITT “ in Zeile 2, Anker Mitte oben; `IAnnotation.SetPosition2` setzt
+    sie um). Sonst bleibt sie."""
+    for rolle, v in views.items():
+        try:
+            if _ruf(v, "Type") != anf.SCHNITTANSICHT:
+                continue
+            notizen, n = [], _ruf(v, "GetFirstNote")
+            while n is not None:
+                a = _ruf(n, "GetAnnotation")
+                if _ruf(a, "GetName") not in eigene:
+                    notizen.append(a)
+                n = _ruf(n, "GetNext")
+        except Exception:  # noqa: BLE001 – COM: Beschriftung bleibt, wo SolidWorks sie hinsetzt
+            continue
+        if len(notizen) != 1:
+            continue
+        x, y = (c * 1000 for c in list(_ruf(notizen[0], "GetPosition"))[:2])
+        lage = aufz.ruf("beschriftung_lage", seitenwahl.beschriftung_lage, (koerper or {}).get(rolle) or _umriss_mm(v),
+                        _masslinien({rolle: v}), (x, y), feld, [u for u, _ in _hindernisse(umrisse, rolle, sperren)],
+                        roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren})
+        if lage is not None:
+            notizen[0].SetPosition2(lage[0] / 1000, lage[1] / 1000, 0)
+
+
+def _eigene_namen(hinweise: list | None) -> set[str]:
+    aus = set()
+    for h in hinweise or []:
+        try:
+            aus.add(_ruf(h.ann, "GetName"))
+        except Exception:  # noqa: BLE001 – COM: Anmerkung ohne Namen
+            continue
+    return aus
 
 
 def _rand(fest: dict | None, rolle: str):
@@ -1445,12 +1879,120 @@ def _rand(fest: dict | None, rolle: str):
     return (r[0] - 6, r[1] - 6, r[2] + 6, r[3] + 6) if r else None
 
 
+def _umrisse(views: dict, fest: dict | None) -> dict[str, tuple]:
+    return {r: _rand(fest, r) or _umriss_mm(v) for r, v in views.items()}
+
+
+def _hindernisse(umrisse: dict, rolle: str, sperren: list[tuple]) -> list[tuple[tuple, bool]]:
+    return [(u, True) for r, u in umrisse.items() if r != rolle] + [(s, False) for s in sperren]
+
+
+def _stummel_fremd(m, masse: list) -> dict[str, list[float]]:
+    """Hilfslinien der Maße quer zum Stummel `m` (Lagen entlang, `seiten.stummel(fremd=…)`) auf beiden Seiten: vor der
+    Reihenanlage ist die Seite dieser Maße nicht endgültig (Live-Suite 05.12.2026, UrsprungZ: die 5,00 stand vorab
+    oben, kam nach unten, ihre Hilfslinie lief durch die Zahl des Stummels „2,00“)."""
+    lagen = [x for n in masse if n.richtung != m.richtung for x in (n.von, n.bis)]
+    return {"-": list(lagen), "+": list(lagen)}
+
+
+def _schraffur_vorwahl(mu, views: dict, fest: dict | None
+                       ) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], tuple[float, float]]]:
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): in einer Schnittansicht die Seite je linearem Maß, auf der
+    seine Hilfslinien kürzer durch die Schraffur laufen (`seiten.schraffur_seiten`; Ränder aus
+    `anforderungen_setzen.schraffur_strecken`, Kanten der Ansicht für den Anfang der Hilfslinie), und die Maße, die als
+    Stummel direkt an ihrer Kante stehen (`seiten.stummel`: (Lage der Maßlinie quer, Zahlmitte entlang)). Schlüssel
+    (Rolle, Name) wie `gewechselt`."""
+    aus, stummel = {}, {}
+    for rolle, v in views.items():
+        try:
+            schraffur, _ = anf.schraffur_strecken(mu, v)
+        except Exception:  # noqa: BLE001 – COM: dann ohne Schraffurwahl (Rückleser meldet SCHRAFFUR_UNGELESEN)
+            continue
+        if not schraffur:
+            continue
+        namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+        masse = [m for _, m, _ in _lineare_masse(v)]
+        kanten = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
+        umriss = _rand(fest, rolle) or _umriss_mm(v)
+        seiten_ = {k: s for k, (s, _, _) in aufz.ruf("schraffur_seiten", seitenwahl.schraffur_seiten, masse, umriss, schraffur, kanten).items()}
+        eigene = {}
+        for m in masse:
+            lage = aufz.ruf("stummel", seitenwahl.stummel, m, umriss, schraffur, kanten, _stummel_fremd(m, masse), roh={"masse": masse})
+            if lage is not None:
+                eigene[m.schluessel] = lage
+        stummel.update({(rolle, namen[k]): lage for k, lage in eigene.items()})
+        aus.update({(rolle, namen[k]): s for k, s in seiten_.items() if k not in eigene})
+    return aus, stummel
+
+
+def _gegenseiten(umrisse: dict, sperren: list[tuple], feld: tuple) -> dict[str, dict[tuple[str, str], float]]:
+    """Je Rolle die Ansichtsseiten ohne Nachbaransicht und ihre freie Tiefe (`seiten.platz`): dorthin darf
+    `reihen.reihen` ein Maß wechseln, dessen Hilfslinie sonst eine Maßlinie kreuzt (Kamerahalter 05.12.)."""
+    aus = {}
+    for rolle, u in umrisse.items():
+        hindernisse = _hindernisse(umrisse, rolle, sperren)
+        aus[rolle] = {(r, s): frei for r in ("h", "v") for s in ("+", "-")
+                      for frei, nachbar in [seitenwahl.platz(u, r, s, hindernisse, feld)] if not nachbar}
+    return aus
+
+
+def _vorwahl(views: dict, fest: dict | None, feld: tuple, sperren: list[tuple]) -> dict[tuple[str, str], str]:
+    """Nutzer 04.12.2026 (Kamerasäule): Seite je Maß weg von der Nachbaransicht (`seiten.vorwahl`), Schlüssel (Rolle,
+    Name) wie `gewechselt`."""
+    umrisse, aus = _umrisse(views, fest), {}
+    for rolle, v in views.items():
+        namen = [kurzname(dd) for dd in list(_ruf(v, "GetDisplayDimensions") or ())]
+        masse = [m for _, m, _ in _lineare_masse(v)]
+        for k, s in aufz.ruf("vorwahl", seitenwahl.vorwahl, masse, umrisse[rolle], _hindernisse(umrisse, rolle, sperren),
+                             feld, roh={"umrisse": umrisse, "rolle": rolle, "sperren": sperren}).items():
+            aus[(rolle, namen[k])] = s
+    return aus
+
+
+def _abstaende_anpassen(views: dict, fest: dict | None, format_: str, satz: fs.Formatsatz,
+                        fix: set[str]) -> list[str]:
+    """Nutzer 04.12.2026: reicht die Lücke zwischen Haupt- und Nachbaransicht für die Maße beider nicht, rückt die
+    Nachbaransicht weg (`seiten.abstaende`), bevor Mittellinien, Angaben und Reihen auf dem Blatt liegen. Hauptansicht,
+    Einzelheit und ihre Elternansicht (`fix`) bleiben."""
+    masse = {r: [m for _, m, _ in _lineare_masse(v)] for r, v in views.items()}
+    schiebe, meldungen = seitenwahl.abstaende(_umrisse(views, fest), masse, fix, zeichenfeld(format_),
+                                          belegt(format_, satz))
+    for rolle, (dx, dy) in schiebe.items():
+        px, py = (c * 1000 for c in list(_ruf(views[rolle], "Position"))[:2])
+        _setze_lage(views[rolle], (px + dx, py + dy))
+    return meldungen
+
+
+def _koerper_je_ansicht(mu, views: dict, fest: dict | None) -> dict[str, tuple | None]:
+    """Rechteck der sichtbaren Kanten je Ansicht (Einzelheit: ihr Rahmen) für `seiten.hilfslinien_fremd`."""
+    aus = {}
+    for rolle, v in views.items():
+        if rolle == "einzelheit":
+            aus[rolle] = (fest or {}).get("einzelheit")
+            continue
+        strecken = _strecken(_kanten(mu, v), _ruf(v, "ScaleDecimal"))
+        aus[rolle] = _koerper(strecken) if strecken else None
+    return aus
+
+
+def hilfslinien_meldungen(views: dict, koerper: dict) -> list[str]:
+    """LESBARKEIT (Z-LES-1) je Maß, dessen Hilfslinie in eine fremde Ansicht reicht (wie die Zeichnungsprüfung)."""
+    masse = [(rolle, name, linien) for (rolle, name), linien in _hilfslinien_je_mass(views).items()]
+    return [f"LESBARKEIT: hilfslinie_in_fremder_ansicht „{name}“ ({rolle}) reicht in {fremd}"
+            for rolle, name, fremd in seitenwahl.hilfslinien_fremd(masse, koerper)]
+
+
 def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict | None = None,
                     nach_reihen: Callable[[], None] | None = None,
                     kennbuchstabe: tuple[str, Callable[[], bool]] | None = None, runden: int = 3,
                     hinweise: list | None = None, band: tuple | None = None,
-                    fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD) -> list[str]:
-    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). Ein Befund an einer Maßzahl rückt alle
+                    fremde_texte: list | None = None, satz: fs.Formatsatz = fs.SW_STANDARD,
+                    koerper: dict | None = None, schnitt_wahl: tuple | None = None) -> list[str]:
+    """Reihen anlegen, PDF speichern, am PDF prüfen (was der Leser sieht). `schnitt_wahl` (`_schraffur_vorwahl`): je
+    (Rolle, Name) die Seite mit weniger Schraffur im Weg der Hilfslinien – geht der Vorwahl und dem Seitenwechsel an
+    einer Ansichtsbeschriftung vor (Organizer 05.12.2026: Funktionsmaß, kürzere Strecke) – und die Stummelmaße direkt
+    an ihrer Kante (außerhalb der Reihen). Nach den Reihen rückt die Beschriftung jeder Schnittansicht unter deren
+    unterstes Maß (`_beschriftungen_setzen`). Ein Befund an einer Maßzahl rückt alle
     Reihen ihrer Ansichtsseite um einen Reihenabstand nach außen (Beschriftungen von SolidWorks, die die Reihenanlage
     nicht kennt), dann neu; höchstens `runden` Mal. Ein Befund am Kennbuchstaben der Einzelheit (`kennbuchstabe`:
     Buchstabe, Umsetzen auf die nächste Rahmenecke → False, wenn keine mehr) setzt ihn um (Live 19.11.: „A“ lag auf der
@@ -1460,7 +2002,9 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     zählen nicht für den Kennbuchstaben („A“, „B“ gibt es als Bezug und als Kennbuchstabe). `band`: Sammelangaben, für
     Maßzahlen und Hinweise gesperrt wie das Schriftfeld. Endet die letzte Runde mit mehr Befunden als die beste, wird
     die beste wiederhergestellt (Reihenabstände und `fixiert` je Hinweis/Anmerkung, Review Task 5 I1). Was bleibt,
-    wird gemeldet."""
+    wird gemeldet. Nutzer 04.12.2026: die Seite je Maß wählt vorab `_vorwahl` (weg von der Nachbaransicht); ein
+    Reihenabstand nach außen unterbleibt, wo die Reihen dann an eine andere Ansicht, das Zeichenfeld oder das Schriftfeld
+    stießen. Mit `koerper` (Rechteck je Ansicht): Hilfslinien in einer fremden Ansicht als LESBARKEIT."""
     try:
         import pymupdf  # noqa: F401
     except ImportError:
@@ -1468,13 +2012,20 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     else:
         pruefen = True
     vorlauf: dict[tuple, float] = {}
+    gewechselt: dict[tuple, str | None] = {}  # Nachbesserung A: Maße auf der anderen Seite der Ansicht
     x0, y0, x1, _ = zeichenfeld(format_)
     sperren = belegt(format_, satz) + ([band] if band else [])
+    schraffur_wahl, stummel = schnitt_wahl or ({}, {})
+    vorwahl = {**_vorwahl(views, fest, zeichenfeld(format_), sperren), **schraffur_wahl}
+    umrisse = _umrisse(views, fest)
+    gegenseiten = _gegenseiten(umrisse, sperren, zeichenfeld(format_))
 
     def anlegen_und_pruefen():
-        platz = _reihen_anlegen(views, vorlauf, fest)
+        aufz.neue_runde()
+        platz = _reihen_anlegen(views, vorlauf, fest, gewechselt, vorwahl, gegenseiten, stummel)
         if nach_reihen:  # Radiuszahlen meiden die Linien der eben angelegten Maße
             nach_reihen()
+        _beschriftungen_setzen(views, koerper, umrisse, sperren, zeichenfeld(format_), _eigene_namen(hinweise))
         _ruf(drw, "EditRebuild3")
         _speichern(ext, pdf)
         if not pruefen:
@@ -1499,7 +2050,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         if fremde_texte is not None:  # Texte, die sich nicht bewegen (Ansichtsbeschriftung, Maßzahlen): Hindernis
             fremde_texte[:] = _fremde_texte(texte(pdf), hinweise or [])
         if beste is None or len(befunde) < beste[0]:  # Review Task 5 (I1): beste Runde merken
-            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []])
+            beste = (len(befunde), dict(vorlauf), [(h, h.stand()) for h in hinweise or []], dict(gewechselt))
         if not befunde or runde == runden + 1:
             break
         umgesetzt = False
@@ -1510,6 +2061,15 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
         umgesetzt = umgesetzt or bool(vermessen)
         for h in {id(h): h for h in an_hinweis.values() if all(h is not v for v in vermessen)}.values():
             umgesetzt = h.verwerfen() or umgesetzt
+        if runde < runden:  # Nachbesserung A: Hilfslinie durch eine Ansichtsbeschriftung → Seite wechseln; nicht an
+            #                 Kennbuchstaben (einzelne Buchstaben an der Schnittlinie, Live 04.12.: „A“ der UrsprungZ)
+            fest_texte = [b.rechteck_mm for b in befunde if b.art == "linie_durch_text" and id(b) not in an_hinweis
+                          and len(b.text.replace(" ", "")) > 2 and not _ist_masszahl(b.rechteck_mm, platz)]
+            wechsel = (_seitenwechsel(fest_texte, _hilfslinien_je_mass(views)) - set(gewechselt)
+                       - set(schraffur_wahl) - set(stummel)) if fest_texte else set()
+            if wechsel:
+                gewechselt.update(dict.fromkeys(wechsel))
+                umgesetzt = True
         seiten = set()
         for b in (b for b in befunde if b.art != "ausserhalb"  # Rücken nach außen hilft da nicht
                   and id(b) not in an_hinweis
@@ -1520,6 +2080,7 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
                 seiten.add(nah[0])
         if runde >= runden:
             seiten = set()
+        seiten = {s for s in seiten if _rueckt_frei(s, platz, umrisse, sperren, zeichenfeld(format_))}
         if not seiten and not umgesetzt:
             break
         for s in seiten:
@@ -1527,13 +2088,32 @@ def _lesbar_anlegen(drw, ext, views: dict, pdf: Path, format_: str, fest: dict |
     if beste is not None and len(befunde) > beste[0]:  # letzte Runde schlechter: die beste wiederherstellen
         vorlauf.clear()
         vorlauf.update(beste[1])
+        gewechselt.clear()
+        gewechselt.update(beste[3])
         for h, stand in beste[2]:
             h.fixiert = stand
         platz, befunde = anlegen_und_pruefen()
         for h, _ in beste[2]:
             h.fixiert = None
     return [f"LESBARKEIT: {b.art} „{b.text}“{' / „' + b.anderes + '“' if b.anderes else ''} bei "
-            f"({b.rechteck_mm[0]:.0f}, {b.rechteck_mm[1]:.0f}) mm" for b in befunde]
+            f"({b.rechteck_mm[0]:.0f}, {b.rechteck_mm[1]:.0f}) mm" for b in befunde] + (
+        hilfslinien_meldungen(views, koerper) if koerper else [])
+
+
+def _rueckt_frei(s: tuple, platz: list, umrisse: dict, sperren: list[tuple], feld: tuple) -> bool:
+    """Darf die Ansichtsseite `s` (Rolle, Richtung, Seite) einen Reihenabstand nach außen rücken? Nur wenn ihre Reihen
+    danach (samt Zahl) noch vor der nächsten Ansicht, dem Zeichenfeld oder dem Schriftfeld enden (Live 04.12.,
+    Kamerasäule: zwei Runden schoben die senkrechten Maße der Hauptansicht 16 mm weiter in die Seitenansicht)."""
+    rolle, richtung, seite_ = s
+    umriss = umrisse.get(rolle)
+    if umriss is None:
+        return True
+    q = 0 if richtung == "v" else 1
+    kante = umriss[q + 2] if seite_ == "+" else umriss[q]
+    lagen = [xy[q] for k, xy, _ in platz if k == s]
+    tiefe = max((abs(c - kante) for c in lagen), default=0.0) + seitenwahl.ZAHL_MM + ABSTAND_MM
+    frei, _ = seitenwahl.platz(umriss, richtung, seite_, _hindernisse(umrisse, rolle, sperren), feld)
+    return tiefe <= frei
 
 
 def _loesche_ansicht(drw, view) -> bool:
@@ -1570,25 +2150,219 @@ def _neue_masse(drw, views: dict, plan: list, neu: dict, achse: tuple, meldungen
     return gesetzt
 
 
-def zeichnungsname(spec: dict) -> str:
-    """Dateiname der Zeichnung = Zeichnungsnummer (das ISO-Muster zeigt ihn groß im Schriftfeld; Nutzer 17.11.2026)."""
-    return (spec.get("eigenschaften") or {}).get("Zeichnungsnummer") or spec["name"]
+def _kante_quer(linien: list, achse: int, blick: int, lage: float):
+    """Gerade Kante (aus `bemassen._linien`, Modell-mm) quer zur Modellachse `achse` und quer zur Blickachse an der
+    Lage `lage` auf `achse`; None, wenn die Ansicht keine zeigt."""
+    for k, p, d in linien:
+        if abs(d[achse]) < 1e-6 and abs(d[blick]) < 1e-6 and abs(p[achse] - lage) < 1e-3:
+            return k, p
+    return None
 
 
-def waehle_lauf(spec_pfad: Path, lauf: int | None) -> tuple[int, list[str]]:
+def _kreise_modell(view) -> list[tuple]:
+    """Sichtbare Kreiskanten der Ansicht: (Kante, Mitte Modell-mm, Achse) (`ICurve.CircleParams`)."""
+    aus = []
+    for k in list(view.GetVisibleEntities2(callout_leer(), KANTE_SICHTBAR) or ()):
+        try:
+            c = _ruf(k, "GetCurve")
+            if not _ruf(c, "IsCircle"):
+                continue
+            cx, cy, cz, ax, ay, az, *_ = list(_ruf(c, "CircleParams"))
+        except Exception:  # noqa: BLE001 – COM: Kante ohne Kurve überspringen
+            continue
+        aus.append((k, (cx * 1000, cy * 1000, cz * 1000), (ax, ay, az)))
+    return aus
+
+
+def _kreis_quer(kreise: list, achse: int, blick: int, lage: float):
+    """Review 04.12. (5): Kreiskante (Bohrung, Kreis, Langlochbogen), die die Ansicht als Kreis zeigt (Achse entlang der
+    Blickachse) und deren Mitte auf `achse` bei `lage` liegt – ein neues Lagemaß zur Mitte setzt an ihr an (sonst
+    MASS_NICHT_GESETZT, die Mitte hat keine Kante)."""
+    for k, p, n in kreise:
+        if abs(abs(n[blick]) - 1.0) < 1e-6 and abs(p[achse] - lage) < 1e-3:
+            return k, p
+    return None
+
+
+def _kantenmass_ansicht(views: dict, m, achsen: dict[str, int], linien_je: dict, kreise_je: dict):
+    """Erste Ansicht aus `_kantenmass_ansichten` oder None."""
+    return next(_kantenmass_ansichten(views, m, achsen, linien_je, kreise_je), None)
+
+
+def _kantenmass_ansichten(views: dict, m, achsen: dict[str, int], linien_je: dict, kreise_je: dict):
+    """Ansichten (Hauptansicht zuerst), deren Blickachse quer zur Modellachse des neuen Maßes liegt und die beide
+    Bezüge zeigen: gerade Kante quer zur Achse, sonst Kreiskante mit der Mitte dort. Je eine (Rolle, von, bis) mit
+    von/bis = (Kante, Punkt, Kreis?). `linien_je`/`kreise_je`: Zwischenspeicher je Rolle."""
+    from swki.zeichnung.bemassen import _linien
+
+    g = m.geometrie
+    a = g["modellachse"]
+    for rolle, v in views.items():
+        blick = achsen.get(rolle)
+        if rolle == "einzelheit" or blick is None or blick == a:
+            continue
+        if rolle not in linien_je:
+            linien_je[rolle] = _linien(v)
+        linien = linien_je[rolle]
+        bezuege = []
+        for lage in (g["von"], g["bis"]):
+            k = _kante_quer(linien, a, blick, lage)
+            if k is None:
+                if rolle not in kreise_je:
+                    kreise_je[rolle] = _kreise_modell(v)
+                k = _kreis_quer(kreise_je[rolle], a, blick, lage)
+                k = None if k is None else (*k, True)
+            else:
+                k = (*k, False)
+            bezuege.append(k)
+        if all(bezuege):
+            yield rolle, bezuege[0], bezuege[1]
+
+
+def _kantenmass_rollen(views: dict, plan: list, achsen: dict[str, int]) -> set[str]:
+    """Review 04.12. (7): Ansichten, in die neue Kantenmaße kommen – sie bleiben, auch ohne Modellmaß."""
+    from swki.zeichnung.massplan import kantenmass
+
+    linien_je, kreise_je = {}, {}
+    return {w[0] for m in plan if kantenmass(m) and (w := _kantenmass_ansicht(views, m, achsen, linien_je, kreise_je))}
+
+
+def _klammer_setzen(dd, m) -> bool:
+    """Hilfsmaß (`Mass.hilfsmass`, Gesamtmaß einer Achse; Zeichnungsprüfer lauf-6 Kamerahalter, 05.12.2026) in
+    Klammern: `IDisplayDimension.ShowParenthesis` setzen und zurücklesen. Andere Maße bleiben, wie sie sind."""
+    if not getattr(m, "hilfsmass", False):
+        return True
+    try:
+        dd.ShowParenthesis = True
+        return bool(dd.ShowParenthesis)
+    except Exception:  # noqa: BLE001 – COM
+        return False
+
+
+def _kantenmasse_setzen(drw, mu, views: dict, plan: list, achsen: dict[str, int], meldungen: list[str]) -> dict[str, int]:
+    """Plan 2026-12-04 Punkt 1: neue Lagemaße eines Frästeils (`massplan.kantenmass`) zwischen zwei Kanten quer zur
+    Modellachse, in der ersten Ansicht, deren Blickachse quer zu ihr liegt und die beide Kanten zeigt (Hauptansicht
+    zuerst; `_kantenmass_ansicht`, eine Mitte über ihre Kreiskante). Danach Wert gegen den Plan (sonst wieder gelöscht;
+    an einer Kreiskante vorher Bogenbedingung Mitte) und Toleranz. Liefert die Zahl je Ansicht."""
+    from swki.zeichnung.bemassen import _loesche
+    from swki.zeichnung.massplan import kantenmass
+
+    gesetzt: dict[str, int] = {}
+    linien_je, kreise_je = {}, {}
+    for m in (m for m in plan if kantenmass(m)):
+        g = m.geometrie
+        a = g["modellachse"]
+        ok = False
+        for rolle, von, bis in _kantenmass_ansichten(views, m, achsen, linien_je, kreise_je):  # abgelehnt → nächste
+            v = views[rolle]
+            t = _ruf(v, "ModelToViewTransform")
+            pa, pb = ([c * 1000 for c in mu.CreatePoint(r8_array([x / 1000 for x in p])).MultiplyTransform(t).ArrayData[:2]]
+                      for p in (von[1], bis[1]))
+            x0, y0, x1, y1 = _umriss_mm(v)
+            waagrecht = abs(pb[0] - pa[0]) >= abs(pb[1] - pa[1])
+            platz = (((pa[0] + pb[0]) / 2) / 1000, (y1 + 12) / 1000) if waagrecht else \
+                ((x1 + 12) / 1000, ((pa[1] + pb[1]) / 2) / 1000)
+            drw.ClearSelection2(True)
+            v.SelectEntity(von[0], False)
+            v.SelectEntity(bis[0], True)
+            dd = drw.AddDimension2(platz[0], platz[1], 0)
+            drw.ClearSelection2(True)
+            if dd is None:
+                continue
+            wert = anf.wert_mm(dd)
+            if (wert is None or abs(wert - m.wert) > 0.01) and (von[2] or bis[2]):  # Kreiskante: Bedingung Mitte
+                for i in (i for i, b in enumerate((von, bis)) if b[2]):
+                    try:
+                        dd.GetDimension2(0).SetArcEndCondition(i + 1, anf.BOGEN_MITTE)
+                    except Exception:  # noqa: BLE001 – COM: der Wertvergleich meldet es
+                        pass
+                wert = anf.wert_mm(dd)
+            if wert is None or abs(wert - m.wert) > 0.01:
+                _loesche(drw, dd)
+                continue
+            gesetzt[rolle] = gesetzt.get(rolle, 0) + 1
+            if not anf.toleranz_setzen(dd, m.toleranz):
+                meldungen.append(f"TOLERANZ_NICHT_GESETZT: {m.id}")
+            if not _klammer_setzen(dd, m):
+                meldungen.append(f"KLAMMER_NICHT_GESETZT: {m.id} ({m.wert:g}) – Hilfsmaß ohne Klammern")
+            ok = True
+            break
+        if not ok:
+            meldungen.append(f"MASS_NICHT_GESETZT: {m.id} ({m.art} {m.wert:g}) – keine Ansicht quer zur Achse "
+                             f"{'xyz'[a]} zeigt Kanten bei {g['von']:g} und {g['bis']:g}")
+    return gesetzt
+
+
+def zeichnungsname(spec: dict, auftrag: str = "") -> str:
+    """Dateiname der Zeichnung = Zeichnungsnummer (das ISO-Muster zeigt ihn groß im Schriftfeld; Nutzer 17.11.2026),
+    `toleranzangaben.zeichnungsnummer` (Spec-Feld, Eigenschaft, Name ohne Auftragspräfix)."""
+    return zeichnungsnummer(spec, auftrag)
+
+
+def uebergabe_datei(ausgabe: Path, spec_pfad: Path, aus_baugruppe: bool) -> Path:
+    """Übergabe an Z1.4 im Ordner `zeichnung/` des Laufs: `zeichnung.json` im eigenen Lauf eines Einzelteils (ein Teil je
+    Lauf, Name wie bisher), `<teil>.zeichnung.json` für ein Teil aus dem Lauf einer Baugruppe oder Änderung – dort teilen
+    sich mehrere Teile den Ordner."""
+    return ausgabe / (f"{spec_pfad.stem}.zeichnung.json" if aus_baugruppe else "zeichnung.json")
+
+
+def spec_aus_baugruppe(spec_pfad: Path, spec: dict, t: TeilLauf) -> tuple[dict, list[str]]:
+    """Für ein Teil aus dem Lauf einer Baugruppe/Änderung: (Spec, aus der das Teil gebaut ist, Meldungen). Die Spec ist bei
+    einer Änderung die Freigabe-Kopie (`swki.bestand.punkte_baugruppe._teil`), bei einer Baugruppe die Arbeitsdatei.
+    Verbindlich ist wie beim Einzelteil die Freigabe der Teil-Spec (eigener Eintrag in freigabe.json, vom Aufrufer
+    geprüft); gilt die eine Freigabe des Auftrags nicht mehr (`pruefe_freigabe_auftrag`, z. B. ein anderes Teil geändert),
+    steht das als Meldung FREIGABE_AUFTRAG_VERALTET im Ergebnis – solange das Teil selbst nicht die Ursache ist: Passt der
+    Lauf nicht mehr zur Teil-Spec (`TeilLauf.veraltet`: nach dem Lauf neu freigegeben, geändert, aus der Baugruppe
+    entfernt), bricht es ab (TEIL_LAUF_VERALTET, auch mit --lauf: Soll und gebautes Teil passen nicht zusammen). Trägt
+    ein anderes Teil desselben Laufs denselben Zeichnungsnamen, bricht es ab (ZEICHNUNG_NAME_BELEGT)."""
+    if t.veraltet:
+        raise ZeichnungFehler("TEIL_LAUF_VERALTET", f"Lauf {t.lauf} von {t.baugruppe.name} passt nicht zu {spec_pfad.name}: "
+                                                    f"{t.veraltet} – keine Zeichnung (das Soll wäre nicht das des Teils)")
+    meldungen = []
+    try:
+        pruefe_freigabe_auftrag(t)
+    except SwkiFehler as e:
+        meldungen.append(f"FREIGABE_AUFTRAG_VERALTET: {t.baugruppe.name}: {e} – die Teil-Spec selbst ist freigegeben")
+    auftrag = auftrag_name(spec_pfad)
+    name = zeichnungsname(spec, auftrag).casefold()
+    for andere in t.andere_teile:
+        try:
+            fremd = lade_yaml(spec_pfad.parent / andere)
+        except SpecFehler:
+            continue
+        if zeichnungsname(fremd, auftrag).casefold() == name:
+            raise ZeichnungFehler("ZEICHNUNG_NAME_BELEGT", f"{spec_pfad.name} und {andere} ergäben im Lauf {t.lauf} dieselbe "
+                                  f"Zeichnung {zeichnungsname(spec, auftrag)}.slddrw (Zeichnungsnummer bzw. Name) – eine überschriebe "
+                                  "die andere")
+    return (freigegebene_spec(spec_pfad) if t.art == "aenderung" else spec), meldungen
+
+
+def lauf_waehlen(spec_pfad: Path, lauf: int | None) -> tuple[int, list[str], TeilLauf | None]:
     """Design §5: gezeichnet wird der letzte bestandene Lauf (Bau ok, keine Code-Mängel, Prüfer bestanden). Ein
-    ausdrücklich genannter Lauf darf ungeprüft sein; dann trägt das Ergebnis eine Meldung (nur zur Ansicht)."""
+    ausdrücklich genannter Lauf darf ungeprüft sein; dann trägt das Ergebnis eine Meldung (nur zur Ansicht). Ein Teil ohne
+    eigene Läufe in einem Baugruppen- oder Änderungs-Auftrag nimmt die Läufe der Baugruppe (`swki.pruefung.teillauf`, einmal
+    ausgewertet): Bestanden heißt dort Baugruppen-Lauf bestanden, Teilprüfung bestanden und Lauf passt zur Teil-Spec.
+    Drittes Element: der TeilLauf des gewählten Laufs (None: eigener Lauf)."""
     alle = lies_laeufe(spec_pfad)
+    aus_bg = teil_laeufe(spec_pfad) if not alle else None
+    if aus_bg is not None:
+        alle = [{**t.als_lauf(), "grund": t.grund} for t in aus_bg]
     if lauf is None:
         bestanden = [e["lauf"] for e in alle if e["bestanden"]]
         if not bestanden:
-            raise ZeichnungFehler("ZEICHNUNG_LAUF_NICHT_BESTANDEN", "kein bestandener Lauf (Bau, swki pruefen, Prüfer); "
+            wo = (f" – das Teil wird in {aus_bg[-1].baugruppe.name} gebaut und geprüft (Lauf {aus_bg[-1].lauf}: "
+                  f"{aus_bg[-1].grund})" if aus_bg else "")
+            raise ZeichnungFehler("ZEICHNUNG_LAUF_NICHT_BESTANDEN", f"kein bestandener Lauf (Bau, swki pruefen, Prüfer){wo}; "
                                   "zur Ansicht eines ungeprüften Laufs: swki zeichnen <spec> --lauf N")
-        return bestanden[-1], []
-    eintrag = next((e for e in alle if e["lauf"] == lauf), None)
-    if eintrag is None or not eintrag["bestanden"]:
-        return lauf, [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden – Zeichnung nur zur Ansicht"]
-    return lauf, []
+        lauf, meldungen = bestanden[-1], []
+    else:
+        eintrag = next((e for e in alle if e["lauf"] == lauf), None)
+        meldungen = []
+        if eintrag is None or not eintrag["bestanden"]:
+            wo = f" (Lauf von {eintrag['baugruppe']}: {eintrag['grund']})" if eintrag and eintrag.get("baugruppe") else ""
+            meldungen = [f"LAUF_NICHT_BESTANDEN: Lauf {lauf} ist nicht bestanden{wo} – Zeichnung nur zur Ansicht"]
+    # TEIL_NICHT_IM_LAUF, wenn ein genannter Lauf das Teil nicht baut
+    return lauf, meldungen, (lauf_aus(aus_bg, spec_pfad, lauf) if aus_bg is not None else None)
 
 
 def _erzeuge(drw, mu, teil: Path, ansichten: list[Ansicht],

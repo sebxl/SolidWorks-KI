@@ -144,6 +144,26 @@ def vorzugsansichten(spec: dict, plan: list) -> dict[str, str]:
             and (m.merkmal == basis or richtung.get(m.merkmal) == haupt)}
 
 
+def _gegen(richtung: str) -> str:
+    return ("-" if richtung[0] == "+" else "+") + richtung[1]
+
+
+def eintrittsseiten(spec: dict) -> dict[str, str]:
+    """Eintrittsseite je Bohrung/Normbohrung: die Flächenrichtung ihres Ankers („-x“); ohne Flächenrichtung fehlt sie."""
+    return {f["id"]: r for f in spec.get("features", []) if f.get("typ") in _BOHRUNGEN and (r := _richtung(f))}
+
+
+def _seitenrollen(spec: dict, haupt: str) -> tuple[str, str]:
+    """Plan 2026-12-04 Punkt 4: Bohrungsangaben gehören in die Ansicht von der Eintrittsseite. Seiten- bzw. Draufsicht
+    entsteht auf der Seite, von der Bohrungen eintreten (Methode 1: `seite_rechts` blickt von der Bildrechten der
+    Hauptansicht, `unter` von unten); treten welche von beiden Seiten ein oder keine, bleibt es bei `seite`/`drauf`."""
+    _, rechts, oben = BLICK[MODELLANSICHT[haupt]]
+    seiten = set(eintrittsseiten(spec).values())
+    seite = "seite_rechts" if rechts in seiten and _gegen(rechts) not in seiten else "seite"
+    drauf = "unter" if _gegen(oben) in seiten and oben not in seiten else "drauf"
+    return seite, drauf
+
+
 def _fraesteil(spec: dict) -> list[Ansicht]:
     haupt = hauptrichtung(spec)
     achse = haupt[1]
@@ -154,9 +174,12 @@ def _fraesteil(spec: dict) -> list[Ansicht]:
     # Schnitt durch die Taschen (blinde Bohrungen nicht: ihre Tiefe steht in der Bohrungsangabe)
     taschen = tuple(f["id"] for f in spec.get("features", [])[1:]
                     if f.get("typ") == "schnitt" and _richtung(f) == haupt and _blind(f))
-    # Grundsatz drei Ansichten (Nutzer 17.11.2026: meist 3–4); Ansichten ohne Maß entfallen in `zeichnen`
-    return [Ansicht("haupt", MODELLANSICHT[haupt]), Ansicht("drauf", None, schnitt=blind or bool(taschen), durch=taschen),
-            Ansicht("seite", None)]
+    # Grundsatz drei Ansichten (Nutzer 17.11.2026: meist 3–4); Ansichten ohne Maß entfallen in `zeichnen`. Der Schnitt
+    # durch Taschen entsteht nur als `drauf` (`zeichnen._erzeuge`)
+    seite, drauf = _seitenrollen(spec, haupt)
+    drauf = "drauf" if taschen else drauf
+    return [Ansicht("haupt", MODELLANSICHT[haupt]), Ansicht(drauf, None, schnitt=blind or bool(taschen), durch=taschen),
+            Ansicht(seite, None)]
 
 
 def _blind(f: dict) -> bool:
@@ -221,9 +244,44 @@ def blickachsen(ansichten: list[Ansicht], weitere: list[str]) -> dict[str, int]:
 
 
 def weitere_rollen(spec: dict) -> list[str]:
-    """Zusätzliche Projektionen, wenn Maße keinen Platz finden (Design §6.1): von rechts (links der Hauptansicht),
-    von unten (über ihr). Drehteile haben in Stufe 2 keine weiteren (Einzelheit folgt)."""
-    return [] if ist_drehteil(spec) and _hat_rotation(spec) else ["seite_rechts", "unter"]
+    """Zusätzliche Projektionen, wenn Maße keinen Platz finden (Design §6.1): die Gegenseiten der gewählten Seiten- und
+    Draufsicht – meist von rechts (links der Hauptansicht) und von unten (über ihr). Drehteile haben in Stufe 2 keine
+    weiteren (Einzelheit folgt)."""
+    if ist_drehteil(spec) and _hat_rotation(spec):
+        return []
+    rollen = {a.rolle for a in _fraesteil(spec)}
+    return ["seite" if "seite_rechts" in rollen else "seite_rechts", "drauf" if "unter" in rollen else "unter"]
+
+
+# Betrachterseite, Bildrechte und Bildoben je Modellansicht (SolidWorks-Standardansichten)
+BLICK = {"*Vorderseite": ("+z", "+x", "+y"), "*Rückseite": ("-z", "-x", "+y"), "*Oben": ("+y", "+x", "-z"),
+         "*Unten": ("-y", "+x", "+z"), "*Rechts": ("+x", "-z", "+y"), "*Links": ("-x", "+z", "+y")}
+
+
+def ansichten_fuer_angabe(rollen: list[str], achsen: dict[str, int], richtungen: dict[str, str], achse: int | None,
+                          eintritt: str | None) -> list[tuple[str, bool]]:
+    """Plan 2026-12-04 Punkt 4: Ansichten für eine Bohrungsangabe in Vorrang-Reihenfolge – Blickachse gleich der
+    Bohrungsachse, zuerst von der Eintrittsseite (oder Richtung unbekannt), dann von der Gegenseite (zweites Element
+    True: dort sind Senkung, Fase und Sackloch verdeckt, `zeichnen` meldet ANGABE_GEGENSEITE)."""
+    passend = [r for r in rollen if achse is not None and achsen.get(r) == achse]
+    if eintritt is None:
+        return [(r, False) for r in passend]
+    vorn = [r for r in passend if richtungen.get(r) in (eintritt, None)]
+    return [(r, False) for r in vorn] + [(r, True) for r in passend if r not in vorn]
+
+
+def blickrichtungen(ansichten: list[Ansicht], weitere: list[str]) -> dict[str, str]:
+    """Betrachterseite je Rolle („+x“: der Betrachter steht auf der +x-Seite) nach Projektionsmethode 1: `seite`
+    (rechts der Hauptansicht) blickt von der Bildlinken, `seite_rechts` von der Bildrechten, `drauf` (darunter) von
+    oben, `unter` von unten. Nur für eine ungedrehte Hauptansicht als Modellansicht; sonst leer (unbekannt).
+    `zeichnen` liest die wirkliche Richtung zusätzlich an der Ansicht (`_blickrichtung`)."""
+    basis = next((a for a in ansichten if a.modellansicht), None)
+    if basis is None or basis.rolle != "haupt" or round(basis.winkel_grad) % 360 or basis.modellansicht not in BLICK:
+        return {}
+    b, r, u = BLICK[basis.modellansicht]
+    alle = {"haupt": b, "seite": _gegen(r), "seite_rechts": r, "drauf": u, "unter": _gegen(u)}
+    rollen = [a.rolle for a in ansichten] + list(weitere)
+    return {rolle: alle[rolle] for rolle in alle if rolle in rollen}
 
 
 def waehle_ansichten(spec: dict) -> list[Ansicht]:

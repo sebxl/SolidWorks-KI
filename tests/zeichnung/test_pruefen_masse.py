@@ -97,6 +97,32 @@ def test_klammermass_zaehlt_nicht():
     assert p["ok"] is False and "200" in p["maengel"][0]["text"]
 
 
+def _plan_mit_gesamtmass():
+    """Spannplatte Z und ein Gesamtmaß 50 als Hilfsmaß (wie die Tiefe des Kamerahalters; die Spannplatte trägt selbst
+    eine 50, D1@t1_skizze – das Hilfsmaß darf sie nicht belegen)."""
+    gesamt = Mass("gesamt:z", "neu", "laenge", 50.0, "f4", geometrie={"modellachse": 2, "von": -258.3, "bis": -208.3},
+                  achse=2, modus="quer", hilfsmass=True)
+    return plan_spannplatte_z() + [gesamt]
+
+
+def test_gesamtmass_in_klammern_ist_vollstaendig():
+    plan = _plan_mit_gesamtmass()
+    ist = ideal_ist(plan)
+    assert [m.klammer for m in ist.masse if m.name == "gesamt:z"] == [True]
+    assert pruefe_vollstaendig(ist, plan, REGELN)["ok"] is True
+
+
+def test_fehlendes_gesamtmass_ist_z_voll_1():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): das fehlende Gesamtmaß einer Achse meldet die maschinelle
+    Prüfung als Z-VOLL-1 – nur ein Maß in Klammern erfüllt es; die 50 von t1 bleibt bei t1."""
+    plan = _plan_mit_gesamtmass()
+    p = pruefe_vollstaendig(_ohne(ideal_ist(plan), name="gesamt:z"), plan, REGELN)
+    assert p["ok"] is False and [m["regel"] for m in p["maengel"]] == ["Z-VOLL-1"]
+    assert p["maengel"][0]["text"] == "fehlt: Gesamtmaß z 50 als Hilfsmaß in Klammern (f4)"
+    ohne_klammer = replace(ideal_ist(plan), masse=tuple(replace(m, klammer=False) for m in ideal_ist(plan).masse))
+    assert "fehlt: Gesamtmaß" in " ".join(m["text"] for m in pruefe_vollstaendig(ohne_klammer, plan, REGELN)["maengel"])
+
+
 def test_zusatz_fehlt_teilung():
     plan = plan_spannplatte_z()
     ist = ideal_ist(plan)
@@ -264,7 +290,7 @@ def test_einzelheit_vorzugsreihe_ok():
     assert "2:1" in VORZUGSMASSSTAEBE and "1:1" in VORZUGSMASSSTAEBE and "3:1" not in VORZUGSMASSSTAEBE
     ist = _ist_mit(ansichten=[IstAnsicht("Einzelheit", None, "einzelheit", "2 : 1", "B"),
                               IstAnsicht("Schnitt", None, "schnitt", "1:1", "A-A")])
-    assert pruefe_ansichten(ist, REGELN)["ok"] is True
+    assert pruefe_ansichten(ist, REGELN)["ok"] is None   # ohne PDF: Beschriftung nicht geprüft (Z-ANS-3 nicht gelaufen)
 
 
 def _pdf(*zeilen):
@@ -282,14 +308,14 @@ def test_einzelheit_heisst_detail_oder_ausschnitt(blatt, einzelheit, richtig, fa
         p = pruefe_ansichten(ist, REGELN, _pdf(text))
         assert p["ok"] is False and _regeln_der(p) == {"Z-ANS-3"} and f"{richtig} Z" in p["maengel"][0]["text"], p
     p = pruefe_ansichten(ist, REGELN)   # ohne PDF: nicht still – Hinweis, Ergebnis wie bisher
-    assert p["ok"] is True and "Beschriftung" in p["hinweis"]
+    assert p["ok"] is None and "Beschriftung" in p["hinweis"]
 
 
 def test_einzelheit_ohne_buchstabe_beschriftung_nicht_still():
     from swki.zeichnung.ist import Ist
     ist = Ist("A3quer", "1:2", (IstAnsicht("Zeichenansicht4", "einzelheit", "einzelheit", "1:1", None),), (), ())
     p = pruefe_ansichten(ist, REGELN, _pdf("DETAIL Z"))
-    assert p["ok"] is True and "Zeichenansicht4 nicht geprüft" in p["hinweis"], p
+    assert p["ok"] is None and "Zeichenansicht4 nicht geprüft" in p["hinweis"], p
 
 
 def test_verdeckt_unbekannt_ist_nicht_ok():
@@ -327,6 +353,16 @@ def test_kein_drehteil():
     assert p["ok"] is None and p["hinweis"] == "kein Drehteil"
 
 
+def test_kantenmass_eines_fraesteils_ist_kein_drehteil():
+    """Plan 2026-12-04 Punkt 1: neue Lagemaße (Quelle neu, `geometrie.modellachse`) machen ein Frästeil nicht zum
+    Drehteil."""
+    plan = plan_spannplatte_z() + [Mass("f4:lage:D1@Ebene3", "neu", "lage", 7.5, "f4",
+                                        geometrie={"modellachse": 0, "von": -187.0, "bis": -194.5}, achse=0,
+                                        modus="quer")]
+    p = pruefe_drehteil(ideal_ist(plan), plan, REGELN)
+    assert p["ok"] is None and p["hinweis"] == "kein Drehteil"
+
+
 # --- Gewinde ------------------------------------------------------------------------------------------------------------
 
 def test_gewinde_ideal_ok():
@@ -348,6 +384,28 @@ def test_gewinde_notiz_fehlt():
     ist = ideal_ist(plan)
     p = pruefe_gewinde(replace(ist, angaben=tuple(a for a in ist.angaben if "M6" not in a.text)), plan, REGELN)
     assert p["ok"] is False and _regeln_der(p) == {"Z-GEW-1"} and "M6" in p["maengel"][0]["text"]
+
+
+def test_gewinde_ohne_bohrtiefe():
+    """Plan 2026-12-04 Punkt 3: Z-GEW-1 verlangt die getrennte Bohrtiefe. Das Soll kommt aus der Spec (`tiefe` ≠
+    `gewindetiefe`), nicht aus dem Plantext – sonst bestünde eine Zeichnung, deren Plan die Zeile schon nicht kennt."""
+    from tests.zeichnung.ist_bau import _lade_ref
+    spec = _lade_ref("zeichnung/spannplatte_z.yaml")
+    plan = plan_spannplatte_z()
+    ist = ideal_ist(plan)
+    assert any("Kernloch 12 tief" in a.text for a in ist.angaben)
+    assert pruefe_gewinde(ist, plan, REGELN, spec)["ok"] is True
+
+    def ohne_zeile(text: str) -> str:
+        return "\n".join(z for z in text.replace("\r\n", "\n").split("\n") if z.strip() != "Kernloch 12 tief")
+
+    ohne = replace(ist, angaben=tuple(replace(a, text=ohne_zeile(a.text)) if "M6" in a.text else a
+                                      for a in ist.angaben))
+    p = pruefe_gewinde(ohne, plan, REGELN, spec)
+    assert p["ok"] is False and _regeln_der(p) == {"Z-GEW-1"} and "Kernloch 12 tief" in p["maengel"][0]["text"]
+    # auch wenn der Plan die Zeile nicht kennt (der alte Fehlschluss)
+    alt = [replace(m, text=ohne_zeile(m.text)) if m.quelle == "angabe" else m for m in plan]
+    assert pruefe_gewinde(ohne, alt, REGELN, spec)["ok"] is False
 
 
 def test_gewinde_ohne_gewinde_im_plan():

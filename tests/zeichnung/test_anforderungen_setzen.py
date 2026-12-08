@@ -122,9 +122,9 @@ class _Drw:
     """Zeichnung: AddDimension2 legt ein Zeichnungsmaß mit `neu_wert` und den Hilfslinien `neu_linien` an (Vorgabe:
     `_HILFSLINIEN`, wie das Modellmaß); DeleteSelection2 löscht das gewählte Maß."""
 
-    def __init__(self, view, neu_wert=None, gtol=True, neu_linien=None):
+    def __init__(self, view, neu_wert=None, gtol=True, neu_linien=None, achs_wert=None):
         self.view, self.neu_wert, self.neu, self.gtol = view, neu_wert, [], gtol
-        self.neu_linien = neu_linien
+        self.neu_linien, self.achs_wert, self.aufrufe = neu_linien, achs_wert, []
         drw = self
 
         def loeschen(s, o):
@@ -141,14 +141,20 @@ class _Drw:
     def ActivateView(self, name):
         return True
 
-    def AddDimension2(self, x, y, zz):
+    def AddDimension2(self, x, y, zz, wert=None):
+        self.aufrufe.append("AddDimension2" if wert is None else "achsgebunden")
         if self.neu_wert is None:
             return None
         linien = _HILFSLINIEN if self.neu_linien is None else self.neu_linien
-        dd = _DD(self.view, f"RD{len(self.neu) + 1}@{self.view.name}", self.neu_wert, linien, modell=False)
+        dd = _DD(self.view, f"RD{len(self.neu) + 1}@{self.view.name}", wert or self.neu_wert, linien, modell=False)
         self.neu.append(dd)
         self.view.masse.append(dd)
         return dd
+
+    def AddHorizontalDimension2(self, x, y, zz):  # noqa: N802 – Name der SolidWorks-API
+        return self.AddDimension2(x, y, zz, self.achs_wert or self.neu_wert)
+
+    AddVerticalDimension2 = AddHorizontalDimension2
 
     def InsertGtol(self):
         return None if not self.gtol else object()
@@ -190,6 +196,19 @@ def test_neuer_wert_weicht_ab_neues_geloescht(monkeypatch):
     namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, [_plan_mass()])
     assert namen == {} and v.masse == [alt]
     assert meld == ["MASS_NICHT_DAUERHAFT: D3@m1 – neues Maß misst 30.5 statt 30.0; Toleranz und Zusatz entfallen"]
+
+
+def test_versetzte_bohrungen_achsgebunden(monkeypatch):
+    """Lochbild (Nutzer 29.11.2026): zwischen versetzten Kreisen misst AddDimension2 schräg (live 45,37 statt 10,5) –
+    dann gelöscht und in der Richtung des Modellmaßes neu gesetzt."""
+    v = _View()
+    alt = _DD(v, "D3@f3_positionen", 10.5, _HILFSLINIEN)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=45.372, achs_wert=10.5)
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _KREISE)
+    namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, [_plan_mass("D3@f3_positionen")])
+    assert meld == [] and namen == {"D3@f3_positionen": f"RD2@{v.name}"}, meld
+    assert drw.aufrufe == ["AddDimension2", "achsgebunden"] and [an.wert_mm(d) for d in v.masse] == [10.5]
 
 
 def test_zeichnungsmass_ersetzt_modellmass(monkeypatch):
@@ -689,7 +708,7 @@ def test_hinweis_haelt_abstand_zu_masszahl():
     from swki.zeichnung.angaben import hinweis_lagen_bewertet
 
     kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
-    lage = next(l for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse) if w[2] == 0)
+    lage = next(l for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse) if w[-1] == 0)
 
     def zahl(x0, y0):
         return z._rechteck_strecken((x0, y0, x0 + 14.0, y0 + 4.0))
@@ -702,6 +721,110 @@ def test_hinweis_haelt_abstand_zu_masszahl():
     assert wert(zahl(rechts + 4.0, lage[1] - 2.0)) == 0
     assert wert(zahl(lage[0] - 7.0, oben + 0.6)) == 1                  # darüber, 0,6 mm
     assert wert(zahl(lage[0] - 7.0, oben + 1.5)) == 0
+
+
+def test_hinweislinie_kreuzt_keine_masslinie():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026): die Hinweislinie von „3 × Ø3,4 – durch …“ lief durch den
+    Maßpfeil der 16,35. Eine Lage, deren Hinweislinie eine Maß- oder Hilfslinie (`linien`) kreuzt, ist schlechter als
+    jede freie; das Textrechteck allein (`nah`) sah sie nicht."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)[0][1]
+    assert frei[1] > 100.0 and frei[0] > 100.0                         # ohne Linie: 45°, rechts oben
+    masslinie = [((104.0, 101.0), (104.0, 130.0))]                    # senkrecht rechts über der Bohrung
+    bewertet = hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=masslinie)
+    (wert, lage) = bewertet[0]
+    assert wert[0] == 0 and not (lage[0] > 100.0 and lage[1] > 100.0), bewertet[:3]
+    gekreuzt = next(w for w, l in bewertet if l == frei)
+    assert gekreuzt[0] == 1.5
+
+
+def test_hinweislinie_ueber_hilfslinie_ist_besser_als_ueber_masslinie():
+    """lauf-6 Kamerahalter nach dem Paket „Prüfung schärfen“ (Nutzer 06.12.2026): eine Hinweislinie über einer
+    Hilfslinie ist nur ein Hinweis (Z-LES-1), über einer Maßlinie ein Mangel (Z-LES-2). `hilfslinien` (Teilmenge von
+    `linien`) zählt 1,2, mit nahem Text 1,3 – besser als jede gekreuzte Maßlinie (1,5), schlechter als ein naher Text
+    allein (1). Ohne `hilfslinien` bleibt alles wie bisher (aufgezeichnete Blätter)."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    frei = hinweis_lagen_bewertet(kreis, umriss, [], groesse)[0][1]
+    hilfs = ((104.0, 101.0), (104.0, 130.0))                        # kreuzt die 45°-Lagen rechts oben
+    mass = ((90.0, 96.0), (99.0, 96.0))                             # kreuzt die Lagen links unten
+    wert = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[hilfs, mass],
+                                                     hilfslinien=[[list(hilfs[0]), list(hilfs[1])]])}
+    assert wert[frei][0] == 1.2
+    alt = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[hilfs, mass])}
+    assert alt[frei][0] == 1.5
+    nah = [((110.0, frei[1] - 3.0 - 0.5), (130.0, frei[1] - 3.0 - 0.5))]   # 0,5 mm unter dem Text
+    mit_nah = {l: w for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, nah, linien=[hilfs],
+                                                        hilfslinien=[hilfs])}
+    assert math.isclose(mit_nah[frei][0], 1.3)
+
+
+def test_flache_richtung_meidet_die_masslinie_ueber_der_bohrung():
+    """lauf-6 Kamerahalter (06.12.2026): über der Bohrung liegt die Maßlinie der 16,35 von der Bohrung bis zur Kante,
+    die Hinweislinie zur ersten von drei Zeilen läuft unter 45° steiler und kreuzt sie in jedem Abstand. Weitere Lagen
+    unter 35° (bzw. 145°/325°/215°) kommen an ihrem Ende vorbei und kreuzen nur die Hilfslinie (1,2)."""
+    from swki.zeichnung.angaben import HINWEIS_LAGEN_ANZAHL, hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 16.5)
+    mass = ((100.0, 118.0), (118.0, 118.0))
+    hilfs = ((118.0, 101.0), (118.0, 125.0))
+    bewertet = hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=[mass, hilfs], zeilen=3, hilfslinien=[hilfs])
+    assert len(bewertet) == HINWEIS_LAGEN_ANZAHL
+    wert = {l: w for w, l in bewertet}
+    flach = (round(100 + 35 * math.cos(math.radians(35)) + 15, 3), round(100 + 35 * math.sin(math.radians(35)), 3))
+    d45 = (round(100 + 35 / 2 ** 0.5 + 15, 3), round(100 + 35 / 2 ** 0.5, 3))
+    assert wert[flach][0] == 1.2 and wert[d45][0] == 1.5
+    # zuletzt im Rang: bei gleicher Bewertung gewinnt jede ältere Lage
+    assert wert[flach][-1] > max(w[-1] for w, l in bewertet if l != flach and w[-1] < HINWEIS_LAGEN_ANZAHL - 40)
+
+
+def test_hinweislinie_endet_an_der_ersten_zeile():
+    """Vorschau 05.12.2026 (Kamerahalter): SolidWorks führt die Hinweislinie zur ersten Zeile, nicht zur Textmitte –
+    bei drei Zeilen steiler; sie lief durch den Maßpfeil der 16,35, die Bewertung unter 45° zur Textmitte sah es nicht."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 16.5)
+    linie = [((90.0, 110.0), (107.0, 110.0))]           # Maßlinie, endet 1 mm links der 45°-Linie
+    lage = (round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))
+    einzeilig = dict((l, w) for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=linie))
+    dreizeilig = dict((l, w) for w, l in hinweis_lagen_bewertet(kreis, umriss, [], groesse, linien=linie, zeilen=3))
+    assert einzeilig[lage][0] == 0 and dreizeilig[lage][0] == 1.5
+
+
+def test_gekreuzte_hinweislinie_und_nah_ist_schlechter_als_nur_gekreuzt():
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, ANGABE_ZU_NAH f3): kreuzt die Hinweislinie ohnehin (Hilfslinie
+    der 38,50), zählt die Nähe des Texts weiter – sonst gewann nach Reihenfolge die Lage mit nahem Text (dort 25 mm,
+    1,3 mm neben der Hilfslinie). Modell: Lage 12 mm mit nahem Text gegen 18 mm mit freiem Text."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 6.0)
+    linie = [((104.0, 101.0), (104.0, 130.0))]           # kreuzt jede Hinweislinie unter 45°
+    nah = [((110.0, 104.8), (130.0, 104.8))]             # 0,7 mm unter dem Text der Lage 12 mm
+    wert = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, [], groesse, nah, linien=linie)}
+    d12 = wert[(round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))]
+    d18 = wert[(round(100 + 18 / 2 ** 0.5 + 15, 3), round(100 + 18 / 2 ** 0.5, 3))]
+    assert d18[0] == 1.5 and d12[0] > d18[0] and d12[0] < 2
+
+
+def test_hinweislinie_durch_den_eigenen_text_ist_gekreuzt():
+    """Live-Suite 05.12.2026 (LochbildZ, „2 × Ø4 H7“): Text rechts vom Ende der Hinweislinie unter 120°, die Bohrung
+    unter dem Text – die Hinweislinie lief von unten zur ersten Zeile, an „8 tief“ und „Fase 0,5 × 45°“ vorbei durch den
+    eigenen Text (LESBARKEIT linie_durch_text). Solche Lagen zählen 1,9: schlechter als jede gekreuzte Hinweislinie
+    (1,5; mit nahem Text 1,75), besser als ein Text auf einer fremden Linie (2); von außen bleibt die Linie frei."""
+    from swki.zeichnung.angaben import hinweis_lagen_bewertet
+
+    kreis, umriss, groesse = ((100.0, 100.0), 2.0), (0.0, 0.0, 101.0, 101.0), (30.0, 13.0)
+    wert = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, [], groesse, zeilen=3)}
+    durch = (round(100 + 45 * math.cos(math.radians(120)) + 15, 3), round(100 + 45 * math.sin(math.radians(120)), 3))
+    aussen = (round(100 + 12 / 2 ** 0.5 + 15, 3), round(100 + 12 / 2 ** 0.5, 3))
+    assert wert[durch][0] == 1.9 and wert[aussen][0] == 0
+    # Text auf einer fremden Linie bleibt schlechter als die Hinweislinie durch den eigenen Text
+    quer = [((aussen[0], aussen[1] - 10), (aussen[0], aussen[1] + 10))]
+    auf_linie = {lage: w for w, lage in hinweis_lagen_bewertet(kreis, umriss, quer, groesse, zeilen=3)}
+    assert auf_linie[aussen][0] == 2 and auf_linie[durch][0] == 1.9
 
 
 def test_orte_der_flaeche_im_schnitt():
@@ -1409,3 +1532,84 @@ def test_fixierte_lage_verfaellt_wenn_umhaengen_scheitert():
     an.instanzen_umhaengen(drw, [a], meld)
     assert a.instanz() is links and a.fixiert is None
     assert any(m.startswith("ANMERKUNG_NICHT_UMGEHAENGT") for m in meld)
+
+
+# --- Nachbesserung A (Plan 2026-12-04): Bezugspunkt ohne Kante ------------------------------------------------------
+# Schnitt durch einen Winkel (Blatt-mm, 1:1): Schenkel 10 dick (y 70 … 80), dahinter eine Stufe 1,5 (y 68,5, nur
+# x 155 … 170), Steg x 167,5 … 177,5 nach oben, Langloch x 184,25 … 189,75. Die Tiefenmaße der Extrusionen setzen
+# bei (155 | 70) an – im Material, weil die Stufe dahinter sitzt; die Kante y 70 beginnt erst bei x 170.
+_WINKELSCHNITT = [_kante((155.0, 68.5), (170.0, 68.5)), _kante((155.0, 80.0), (155.0, 68.5)),
+            _kante((155.0, 80.0), (167.5, 80.0)), _kante((177.5, 80.0), (184.25, 80.0)),
+            _kante((184.25, 70.0), (184.25, 80.0)), _kante((170.0, 70.0), (184.25, 70.0)),
+            _kante((170.0, 70.0), (170.0, 68.5)), _kante((177.5, 80.0), (177.5, 118.5)),
+            _kante((167.5, 80.0), (167.5, 118.5)), _kante((189.75, 70.0), (195.0, 70.0)),
+            _kante((189.75, 80.0), (189.75, 70.0)), _kante((189.75, 80.0), (195.0, 80.0)),
+            _kante((195.0, 70.0), (195.0, 80.0)), _kante((184.25, 70.0), (189.75, 70.0), ((187.0, 70.0), 2.75))]
+_TIEFE = [((156.0, 70.0), (206.94, 70.0)), ((156.0, 80.0), (206.94, 80.0))]   # D1@f1, Maßlinie bei x 207
+
+
+def test_kante_auf_gerade_naechste_zur_masslinie():
+    """Liegt kein Bezugspunkt auf einer Kante, gilt eine sichtbare gerade Kante quer zur Messrichtung auf derselben
+    Geraden (gleiche gemessene Koordinate) – die der Maßlinie nächste, damit die Hilfslinie kurz bleibt."""
+    k = an.kante_auf_gerade((155.0, 70.0), "v", _WINKELSCHNITT, (206.94, 70.0))
+    assert (k.a, k.e) == ((189.75, 70.0), (195.0, 70.0))
+    k = an.kante_auf_gerade((155.0, 80.0), "v", _WINKELSCHNITT, (206.94, 80.0))
+    assert (k.a, k.e) == ((189.75, 80.0), (195.0, 80.0))
+    assert an.kante_auf_gerade((155.0, 75.0), "v", _WINKELSCHNITT, (206.94, 75.0)) is None   # keine Kante auf y 75
+    assert an.kante_auf_gerade((175.0, 70.0), "h", _WINKELSCHNITT, (175.0, 40.0)) is None    # nur Kanten quer zur Messung
+
+
+def test_umhaengen_an_schnittkanten(monkeypatch):
+    """BEZUG_OHNE_KANTE (Tiefe im Frässchnitt): das Modellmaß wird ein Zeichnungsmaß an den Schnittkanten derselben
+    Lage, der neue Name geht in die Zuordnung; entlang der Hilfslinie zählt die Lage dann nicht."""
+    v = _View("Schnittansicht A-A")
+    alt = _DD(v, "D1@f1", 10.0, _TIEFE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=10.0, neu_linien=[((196.0, 70.0), (206.94, 70.0)), ((196.0, 80.0), (206.94, 80.0))])
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _WINKELSCHNITT)
+    plan = [Mass("D1@f1", "modell", "tiefe", 10.0, "f1", name="D1@f1")]
+    namen, meld = an.dauerhaft_machen(drw, None, {"drauf": v}, plan, umhaengen={"D1@f1"})
+    assert meld == [] and namen == {"D1@f1": "RD1@Schnittansicht A-A"} and v.masse == drw.neu
+    assert v.auswahl == [_WINKELSCHNITT[9].obj, _WINKELSCHNITT[11].obj]
+
+
+def test_umhaengen_ohne_kante_bleibt_gemeldet(monkeypatch):
+    v = _View("Schnittansicht A-A")
+    alt = _DD(v, "D1@f1", 10.0, _TIEFE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=10.0)
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: [k for k in _WINKELSCHNITT if k.a[1] != 70.0])
+    plan = [Mass("D1@f1", "modell", "tiefe", 10.0, "f1", name="D1@f1")]
+    namen, meld = an.dauerhaft_machen(drw, None, {"drauf": v}, plan, umhaengen={"D1@f1"})
+    assert namen == {} and v.masse == [alt] and drw.neu == []
+    assert meld == ["BEZUG_OHNE_KANTE: D1@f1 in drauf setzt an einem Punkt ohne sichtbare Kante an"]
+
+
+# Hauptansicht: Langloch wie in test_mittellinien (Bögen um (187 | 184,12) und (187 | 214,12)), Anlagekante x 170
+_LANGLOCH = ((187.0, 184.12), (187.0, 214.12), 2.75)
+_HAUPT = [_kante((170.0, 229.12), (170.0, 169.12)),
+          _kante((189.75, 214.12), (184.25, 214.12), ((187.0, 214.12), 2.75)),
+          _kante((184.25, 184.12), (189.75, 184.12), ((187.0, 184.12), 2.75))]
+_LAGE = [((187.0, 200.12), (187.0, 249.07)), ((170.0, 230.12), (170.0, 249.07))]   # D3: Langlochmitte – Anlagekante
+
+
+def test_langlochmitte_toleriert_an_der_bogenmitte(monkeypatch):
+    """Toleriertes Lagemaß zur Langlochmitte (KA ±0,1): Zeichnungsmaß an der Bogenmitte auf der Seite der Maßlinie
+    (gleiche gemessene Koordinate) und der Anlagekante – die Toleranz bleibt nach dem Wiederöffnen."""
+    v = _View()
+    alt = _DD(v, "D3@f2_skizze", 17.0, _LAGE)
+    v.masse.append(alt)
+    drw = _Drw(v, neu_wert=17.0, neu_linien=[((187.0, 218.0), (187.0, 249.07)), ((170.0, 230.12), (170.0, 249.07))])
+    monkeypatch.setattr(an, "sichtbare_kanten", lambda mu, view: _HAUPT)
+    plan = [_plan_mass("D3@f2_skizze", "", "", Toleranz(None, 0.1, -0.1, False))]
+    namen, meld = an.dauerhaft_machen(drw, None, {"haupt": v}, plan, langloch={"D3@f2_skizze": {0: _LANGLOCH}})
+    assert meld == [] and namen == {"D3@f2_skizze": "RD1@Zeichenansicht1"}
+    assert v.auswahl == [_HAUPT[1].obj, _HAUPT[0].obj]           # obere Bogenmitte (Maßlinie oben), Anlagekante
+
+
+def test_bezuege_abweichung_nur_in_messrichtung():
+    alt = [(187.0, 199.12), (170.0, 229.12)]
+    neu = ("h", [], [(187.0, 217.0), (170.0, 229.12)])
+    assert an.bezuege_abweichung("h", alt, neu).startswith("neues Maß setzt")
+    assert an.bezuege_abweichung("h", alt, neu, nur_mess={0}) == ""
+    assert an.bezuege_abweichung("h", alt, ("h", [], [(187.5, 217.0), (170.0, 229.12)]), nur_mess={0}) != ""

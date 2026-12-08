@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from swki.bemassung import ist_rand_oder_flaeche
 from swki.compiler.anker import Vektor
 from swki.compiler.fehler import GLEICHUNG_FEHLER, BauFehler
 from swki.spec.ausdruck import auswerten, ist_ausdruck, sw_ausdruck
@@ -82,7 +83,7 @@ class Kontext:
             "wert": abs(self.wert(roh)) if wert is None else wert,
             "einheit": einheit or einheit_der_art(art),
         })
-        zur_geometrie = isinstance(bezug, dict) or bezug in ("-rand", "+rand")
+        zur_geometrie = ist_rand_oder_flaeche(bezug)  # ein Bohrungsbezug hängt allein am Ausdruck
         if not self.gleichungen or not ist_ausdruck(roh) or zur_geometrie or wert is not None:
             return
         rechts = sw_ausdruck(roh) if vorzeichen > 0 else f"-({sw_ausdruck(roh)})"

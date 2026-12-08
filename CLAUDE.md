@@ -146,6 +146,11 @@ docs/laufzeit-audit/ergebnisse.md; Bemaßungsbezug: docs/bemassungsbezug/ergebni
   (ohne Feature-IDs); ISO 8015, Hülle Ⓔ nur an Passmaßen, Allgemeintoleranz ISO 2768-1 Klasse m, geschrieben „ISO 2768-m“ ohne Jahr (Nutzer 16. und 28.11.2026).
 - Zeichnungen für die Fertigung nur auf der SolidWorks-Vollversion (Firmenrechner); Rechner A (Student) nur Entwicklung.
 - Nach der Zeichnung: `swki zeichnung pruefen` (oder `durchlauf --zeichnung`), dann Agent `zeichnungspruefer` (Pflicht, Urteil an `sha256_slddrw` gebunden), Skill `konstruieren`.
+- Lesbarkeit: Z-LES-2 ist hart (Überdeckung, Kreuzung von Maß- und Hinweislinien, Linie auf der Schnittlinie, vermeidbare
+  Hilfslinie durch Körper/Schraffur), Z-LES-1 bleibt Hinweis. Bekannte Hinweise stehen in `swki/wissen/zeichnung_ausnahmen.yaml`.
+- Nachlauf ohne SolidWorks: `-m werkzeuge.zeichnung_nachlauf` (Exit 1, wenn ein Regressionsblatt schlechter ist); Baseline nur
+  mit `--baseline-erneuern` im selben Commit wie die Codeänderung, mit Grund. Live-Suite der Zeichnung:
+  `-m werkzeuge.live_frisch … --grenze-mb 4000`.
 
 ## Schnellbau und Simulation (Stufe C1)
 - Zweites Backend der Spec ohne SolidWorks (Entscheidung `docs/entscheidungen/2026-10-25-schnelle-konstruktionsschleife.md`,

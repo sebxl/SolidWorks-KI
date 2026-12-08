@@ -74,7 +74,7 @@ def auftrag(tmp_path, monkeypatch):
                        uebergabe(plan, {}, _sha(b"zeichnung"), [VORMELDUNG], "A3quer", (1, 1), 1,
                                  {"haupt": "Zeichnungsansicht1"}))
     monkeypatch.setattr(zp, "lade_rechner", lambda: SimpleNamespace(arbeitsordner=arbeits, sw_jahr=2025))
-    monkeypatch.setattr(zp, "waehle_lauf", lambda p, lauf: (lauf or 1, []))
+    monkeypatch.setattr(zp, "lauf_waehlen", lambda p, lauf: (lauf or 1, [], None))
     return SimpleNamespace(spec_pfad=spec_pfad, spec=spec, plan=plan, teil=teil, drw=drw, ordner=ordner)
 
 
@@ -166,6 +166,48 @@ def test_plan_namen_zaehlen_nicht(auftrag):
     assert not any("PLAN_VERALTET" in m for m in bericht["meldungen"])
 
 
+def _standard_attrappe(monkeypatch, auftrag):
+    """Rückleser-Attrappe für den Standardleser (Task 8, Ruling R5): merkt sich das übergebene PDF."""
+    from swki.zeichnung import rueckleser
+
+    gesehen = []
+
+    def lies_zeichnung(slddrw, rollen, app=None, pdf=None):
+        gesehen.append(pdf)
+        return ideal_ist(auftrag.plan, spec=auftrag.spec)
+
+    monkeypatch.setattr(rueckleser, "lies_zeichnung", lies_zeichnung)
+    return gesehen
+
+
+def test_standardleser_bekommt_das_pdf_nur_mit_kopf_ok(auftrag, monkeypatch):
+    """Ruling R5: der Standardleser bekommt das PDF, wenn es da ist und die Kopfprüfung nichts meldet; sonst None (der
+    Rückleser meldet dann GEOMETRIE_UNGELESEN „kein PDF“). Fremde Leser bleiben zweistellig."""
+    gesehen = _standard_attrappe(monkeypatch, auftrag)
+    zp.zeichnung_pruefen(auftrag.spec_pfad)
+    assert gesehen == [None]                                   # kein PDF im Lauf
+    pdf = auftrag.drw.with_suffix(".pdf")
+    pdf.write_bytes(b"%PDF")
+    monkeypatch.setattr(zp, "bewerte", lambda *a, **kw: {"bestanden": True, "pruefungen": [], "maengel": [],
+                                                          "meldungen": []})
+    zp.zeichnung_pruefen(auftrag.spec_pfad)
+    assert gesehen[-1] == pdf
+    auftrag.drw.write_bytes(b"von hand geaendert")              # Kopfmangel: das PDF gehört nicht sicher dazu
+    zp.zeichnung_pruefen(auftrag.spec_pfad)
+    assert gesehen[-1] is None
+
+
+def test_standardleser_reicht_pdf_als_schluesselwort(monkeypatch):
+    from swki.zeichnung import rueckleser
+
+    aufrufe = []
+    monkeypatch.setattr(rueckleser, "lies_zeichnung", lambda slddrw, rollen, app=None, pdf=None:
+                        aufrufe.append((slddrw, rollen, pdf)))
+    zp._standardleser(Path("z.pdf"))(Path("z.slddrw"), {"haupt": "A"})
+    zp._standardleser()(Path("z.slddrw"), {})
+    assert aufrufe == [(Path("z.slddrw"), {"haupt": "A"}, Path("z.pdf")), (Path("z.slddrw"), {}, None)]
+
+
 def test_leser_aendert_zeichnung(auftrag):
     def leser(slddrw, rollen):
         slddrw.write_bytes(b"veraendert")
@@ -239,8 +281,8 @@ def test_standardleser_ohne_rueckleser_klare_meldung(auftrag, monkeypatch):
     assert _code(e) == "ZEICHNUNG_RUECKLESER_FEHLT"
 
 
-def test_lauf_meldung_aus_waehle_lauf(auftrag, monkeypatch):
-    monkeypatch.setattr(zp, "waehle_lauf", lambda p, lauf: (1, ["LAUF_NICHT_BESTANDEN: nur Ansicht"]))
+def test_lauf_meldung_aus_lauf_waehlen(auftrag, monkeypatch):
+    monkeypatch.setattr(zp, "lauf_waehlen", lambda p, lauf: (1, ["LAUF_NICHT_BESTANDEN: nur Ansicht"], None))
     bericht = zp.zeichnung_pruefen(auftrag.spec_pfad, leser=_ideal_leser(auftrag))
     assert "LAUF_NICHT_BESTANDEN: nur Ansicht" in bericht["meldungen"]
 
@@ -318,7 +360,8 @@ def test_meldungen_des_ruecklesers_im_bericht(auftrag):
 
 def test_standardleser_ist_der_rueckleser():
     from swki.zeichnung import rueckleser
-    assert zp._standardleser() is rueckleser.lies_zeichnung
+    leser = zp._standardleser()   # Task 8: mit dem PDF als Schlüsselwort (Ruling R5)
+    assert leser.func is rueckleser.lies_zeichnung and leser.keywords == {"pdf": None}
 
 
 # --- Gesamtreview: Spec und Freigabe (I1, C1) -------------------------------------------------------------------------

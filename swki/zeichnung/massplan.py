@@ -19,8 +19,10 @@ from swki.spec.funktionen import FunktionFehler, aufloesen
 from swki.spec.konturen import kontur_punkte_roh
 from swki.zeichnung.angaben import _enthalten, bohrbilder, bohrungsangabe, reihenzusatz, zahl
 from swki.zeichnung.ansichten import achsvektor, drehachse, elementpunkte, ist_drehteil, profilpunkte
+from swki.zeichnung.quader import EPS, quadermodell, schnitt_geht_durch
 from swki.zeichnung.toleranzangaben import (FormLage, Toleranz, form_lage_angaben, parameter_toleranzen, rauheitstext,
                                             treibende_parameter)
+from swki.zeichnung.ursprung import entscheide, steigung, strecke, ungepruefte
 
 WEG_ARTEN = {"versatz", "konstruktion", "skript"}
 _ARTEN = {"groesse": "laenge"}
@@ -47,6 +49,13 @@ class Mass:
     treiber_alle: tuple[str, ...] = ()  # alle tolerierten Parameter im Ausdruck, wenn es mehr als einer ist
     form_lage: FormLage | None = None  # nur quelle form_lage
     anker: dict | None = None   # nur quelle bezug: Flächenanker aus `bezuege`
+    hilfsmass: bool = False     # Hilfsmaß in Klammern (Gesamtmaß einer Achse, das die Kette der Features festlegt)
+
+
+def kantenmass(m: Mass) -> bool:
+    """Neues Lagemaß eines Frästeils zwischen zwei Flächen quer zu einer Modellachse (Plan 2026-12-04 Punkt 1), im
+    Unterschied zu den neuen Maßen des Drehprofils (Ø, Längen auf der Drehachse)."""
+    return m.quelle == "neu" and "modellachse" in (m.geometrie or {})
 
 
 def _rund(x: float) -> float:
@@ -131,8 +140,37 @@ def _angaben(spec: dict) -> tuple[list[Mass], list[str]]:
     return plan, meldungen
 
 
-def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = frozenset()) -> list[Mass]:
+def _beruehren(modell, f1: str, f2: str, achse: int) -> bool:
+    """Berühren oder überlappen sich die Quader zweier Features quer zur Achse (Review 04.12., 3: zwei getrennte
+    Aufsätze gleicher Höhe messen nicht dieselbe Strecke)? Dasselbe Feature immer; ein Feature ohne Quader nie."""
+    if f1 == f2:
+        return True
+    q1, q2 = modell.quader.get(f1), modell.quader.get(f2)
+    if q1 is None or q2 is None:
+        return False
+    return all(q1.lo[i] <= q2.hi[i] + EPS and q2.lo[i] <= q1.hi[i] + EPS for i in range(3) if i != achse)
+
+
+def _toleranz_neu(spec: dict, fid: str, m: dict, basis: str | None, treiber: str | None,
+                  toleranz: Toleranz | None) -> tuple[Toleranz | None, str | None]:
+    """Toleranz eines neuen Lagemaßes (Review 04.12., 4): nur, wenn das Maß sich mit dem Treiber um ±1 ändert; bei −1
+    (Bezug auf der Gegenseite) mit getauschten Abmaßen; sonst keine und eine Meldung."""
+    if toleranz is None or treiber is None:
+        return toleranz, None
+    s = steigung(spec, fid, m, basis, treiber)
+    if s is not None and abs(s - 1) < 1e-3:
+        return toleranz, None
+    if s is not None and abs(s + 1) < 1e-3 and toleranz.passung is None and None not in (toleranz.oben, toleranz.unten):
+        return replace(toleranz, oben=-toleranz.unten, unten=-toleranz.oben), None
+    grund = "nicht rechenbar" if s is None else f"ändert das Maß um {s:+.3g} je mm"
+    return None, (f"TOLERANZ_NICHT_UEBERTRAGEN: {m.get('name')} ({fid}) – {treiber} {grund}; das neue Lagemaß "
+                  "trägt die Toleranz nicht")
+
+
+def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = frozenset(),
+                       meldungen: list[str] | None = None) -> list[Mass]:
     """Modellmaße aus dem Maßprotokoll; `ohne`: Feature-IDs, deren Maße ein anderer Plan liefert (Drehprofil).
+    `meldungen`: nimmt auf, was entfällt (Review 04.12., 6: nie still) und Toleranzen, die nicht übertragbar sind.
 
     Dazu je Bohrung eine Angabe (Stufe 3): Ø und Größe der Bohrung stehen dann im Angabetext, ebenso der Teilkreis
     (Lage einer Bohrung im Kreismuster ab Mitte/Ursprung entfällt); Teilungsmaß der Reihe und Fasen bekommen Textzusätze."""
@@ -142,15 +180,60 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
     im_kreismuster = {fid for fid in bilder if any(m["typ"] == "muster_kreis" for m in _enthalten(spec, fid))}
     reihen = {b.reihe: b for b in bilder.values() if b.reihe}
     tol = parameter_toleranzen(spec)
+    modell = quadermodell(spec)
+    basis = spec["features"][0]["id"] if spec.get("features") else None
     plan, gesehen, punktmasse = [], set(), set()
+    strecken: dict[tuple, list[tuple[int, str]]] = {}   # Punkt 2: (Modellachse, von, bis) → [(Index im Plan, Feature)]
+    meldungen = meldungen if meldungen is not None else []
+
+    def doppelt(s: tuple, fid: str, neu: Mass) -> bool:
+        """Punkt 2 (Review 04.12., 3): dieselbe Strecke eines berührenden Aufsatzes schon im Plan → nur einmal; die
+        Toleranz geht mit. Weicht die Toleranz ab, bleiben beide (die engere ginge sonst verloren)."""
+        for i, f in strecken.get(s, []):
+            if not _beruehren(modell, f, fid, s[0]):
+                continue
+            alt = plan[i]
+            if alt.toleranz is not None and neu.toleranz is not None and alt.toleranz != neu.toleranz:
+                continue
+            if alt.toleranz is None and neu.toleranz is not None:
+                plan[i] = replace(alt, toleranz=neu.toleranz, treiber=neu.treiber, treiber_alle=neu.treiber_alle)
+            meldungen.append(f"MASS_ENTFAELLT: {neu.name or neu.id} ({fid}) – gleiche Strecke wie {alt.name or alt.id}")
+            return True
+        strecken.setdefault(s, []).append((len(plan), fid))
+        return False
     for knoten in protokoll.get("knoten", []):
         fid = knoten.get("id")
         if fid in ohne:
             continue
         for m in knoten.get("masse") or []:
             pfad = m.get("pfad", "")
-            if m["art"] in WEG_ARTEN or "mittellinie" in pfad or pfad.endswith(".fase") or m["name"] in gesehen:
+            if "mittellinie" in pfad or pfad.endswith(".fase") or m["name"] in gesehen:
                 continue
+            # Punkt 1 (Plan 2026-12-04): Lage zum Ursprung außerhalb des Teils → zur Teilfläche, bündig oder Grundkörper:
+            # entfällt; Ebenenversatz ebenso (bisher immer still weg)
+            wahl = entscheide(spec, modell, fid, m, basis)
+            if wahl.art == "weg":
+                continue
+            if wahl.art == "neu":
+                gesehen.add(m["name"])
+                alle = treibende_parameter(m.get("roh"), tol)
+                treiber = alle[0] if alle else None
+                toleranz, meldung = _toleranz_neu(spec, fid, m, basis, treiber, tol.get(treiber))
+                if meldung:
+                    meldungen.append(meldung)
+                neu = Mass(":".join((fid, "lage", m["name"])), "neu", "lage", _rund(abs(wahl.bis - wahl.von)), fid,
+                           geometrie={"modellachse": wahl.achse, "von": wahl.von, "bis": wahl.bis},
+                           achse=wahl.achse, modus="quer", toleranz=toleranz, treiber=treiber if toleranz else None,
+                           treiber_alle=tuple(alle) if len(alle) > 1 and toleranz else ())
+                s = (wahl.achse, round(min(wahl.von, wahl.bis), 4), round(max(wahl.von, wahl.bis), 4))
+                if not doppelt(s, fid, neu):
+                    plan.append(neu)
+                continue
+            if m["art"] in WEG_ARTEN:
+                continue
+            if typ.get(fid) == "schnitt" and pfad.endswith(".ende.tiefe") and schnitt_geht_durch(modell, fid):
+                meldungen.append(f"MASS_ENTFAELLT: {m['name']} ({fid}) – Tiefe eines durchgehenden Schnitts (geht durch)")
+                continue                                              # Punkt 2: Tiefe eines durchgehenden Schnitts
             if typ.get(fid) == "bohrung" and (m["art"] in ("durchmesser", "groesse", "tiefe") or ".senkung." in pfad):
                 continue                                              # Ø, Tiefe und Senkung stehen in der Bohrungsangabe
             if typ.get(fid) == "fase" and m["art"] == "winkel":
@@ -177,11 +260,43 @@ def massplan_fraesteil(spec: dict, protokoll: dict, ohne: frozenset[str] = froze
             achse, modus = _achse_modus(features, fid, pfad)
             alle = treibende_parameter(m.get("roh"), tol)
             treiber = alle[0] if alle else None
-            plan.append(Mass(m["name"], "modell", art, _rund(m["wert"]), fid, name=m["name"], achse=achse, modus=modus,
-                             bezug=m.get("bezug"), praefix=praefix, suffix=suffix,
-                             toleranz=tol.get(treiber), treiber=treiber,
-                             treiber_alle=tuple(alle) if len(alle) > 1 else ()))
-    return plan + _angaben(spec)[0]
+            neu = Mass(m["name"], "modell", art, _rund(m["wert"]), fid, name=m["name"], achse=achse, modus=modus,
+                       bezug=m.get("bezug"), praefix=praefix, suffix=suffix,
+                       toleranz=tol.get(treiber), treiber=treiber,
+                       treiber_alle=tuple(alle) if len(alle) > 1 else ())
+            s = strecke(spec, modell, fid, m)
+            if s is not None and doppelt(s, fid, neu):  # Punkt 2: dieselbe Strecke schon im Plan; Toleranz geht mit
+                continue
+            plan.append(neu)
+    return plan + _gesamtmasse(modell, strecken, plan, meldungen) + _angaben(spec)[0]
+
+
+def _gesamtmasse(modell, strecken: dict[tuple, list[tuple[int, str]]], plan: list[Mass],
+                 meldungen: list[str]) -> list[Mass]:
+    """Zeichnungsprüfer lauf-6 Kamerahalter (05.12.2026, Z-VOLL-1): jede Achse des Hüllquaders bekommt ein Gesamtmaß –
+    der Fertiger richtet damit den Rohling ab. Misst schon ein Maß des Plans die ganze Hülle (`strecken`: Größen und
+    Tiefen im Quadermodell, neue Lagemaße), bleibt es dabei; ebenso, wenn ein Längenmaß ohne bekannte Strecke den Wert
+    der Hülle hat (Grundkörper aus Polygon oder Kontur – lieber kein Doppel). Sonst legt die Kette der Features die
+    Hülle fest (Kamerahalter Y: 38,50 + 10,00 + 1,50): ein Kantenmaß zwischen den Außenflächen als Hilfsmaß in Klammern
+    (keine geschlossene Kette, Z-UEB-1), gemeldet als GESAMTMASS_HILFSMASS. Ohne Hülle (Quadermodell unvollständig,
+    Drehteil) kommt nichts dazu und `pruefe_vollstaendig` prüft nichts."""
+    bekannt = {plan[i].id for eintraege in strecken.values() for i, _ in eintraege}
+    aus = []
+    for a in range(3):
+        h = modell.huelle(a)
+        if h is None:
+            continue
+        lo, hi = round(h[0], 4), round(h[1], 4)
+        laenge = _rund(hi - lo)
+        if (a, lo, hi) in strecken or any(m.quelle == "modell" and m.art == "laenge" and m.id not in bekannt
+                                          and abs(m.wert - laenge) < 1e-3 for m in plan):
+            continue
+        merkmal = next(q.fid for q in modell.quader.values() if q.op == "plus" and abs(q.lo[a] - h[0]) < EPS)
+        aus.append(Mass(f"gesamt:{'xyz'[a]}", "neu", "laenge", laenge, merkmal,
+                        geometrie={"modellachse": a, "von": lo, "bis": hi}, achse=a, modus="quer", hilfsmass=True))
+        meldungen.append(f"GESAMTMASS_HILFSMASS: Achse {'xyz'[a]} {zahl(laenge)} (Kette der Features) – als Hilfsmaß "
+                         "in Klammern")
+    return aus
 
 
 def _roh_ausdruecke(e: dict) -> list[tuple[list, list]] | None:
@@ -380,6 +495,13 @@ def massplan_meldungen(spec: dict, protokoll: dict | None = None) -> list[str]:
                 meldung = f"TOLERANZ_MEHRDEUTIG: {m.name or m.merkmal}: {', '.join(m.treiber_alle)}"
                 if meldung not in aus:
                     aus.append(meldung)
+    if protokoll is not None:  # Plan 2026-12-04: Rückfall bei Lagen zum Ursprung nie still
+        aus += ungepruefte(spec, protokoll, quadermodell(spec))
+        entfallen: list[str] = []   # Review 04.12. (4, 6): was entfällt bzw. ohne Toleranz bleibt, nie still
+        rotationen = frozenset(f["id"] for f in spec.get("features", []) if f.get("typ") == "rotation")
+        massplan_fraesteil(spec, protokoll, ohne=rotationen if ist_drehteil(spec) and rotationen else frozenset(),
+                           meldungen=entfallen)
+        aus += [x for x in entfallen if x not in aus]
     return aus + _angaben(spec)[1] + anforderung
 
 

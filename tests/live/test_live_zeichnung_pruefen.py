@@ -36,6 +36,7 @@ die Spannplatte Z hat nur noch Z-TOL-4 (Rauheit an einer von zwei Taschen). Die 
 
 import hashlib
 import json
+import re
 import shutil
 from collections import Counter
 from dataclasses import replace
@@ -54,9 +55,13 @@ from swki.zeichnung.zeichnung_pruefen import zeichnung_pruefen
 pytestmark = pytest.mark.sw
 REFERENZ = Path(__file__).parents[1] / "referenz" / "zeichnung"
 # spec, bestanden, Rückfall auf die SW-Standardformate (dort fehlt der Buchse nur Z1_5_SCHRIFTFELD)
-FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True)]
+FAELLE = [("spannplatte_z.yaml", False, False), ("buchse_z.yaml", True, False), ("buchse_z.yaml", False, True),
+          ("lochbild_z.yaml", True, False), ("lochbild_z.yaml", False, True)]   # Lochbild: Nutzer 29.11.2026
 # Gesamtreview „Z“: die Vorlage verknüpft BENENNUNG nicht mit der Eigenschaft und zeigt keine Dokumentart (Z1.5)
 Z1_5_SCHRIFTFELD = {("schriftfeld", "Z-SCH-1", "Benennung"), ("schriftfeld", "Z-SCH-1", "Dokumentart")}
+# LochbildZ: „2 × Ø4 H7“ und „3 × Ø3,4“ queren Hilfslinien der Maße 90, 12, 21 (4× je Blatt, Lauf B). Nutzer 06.12.2026:
+# „Wir können mit dem auch leben“ – Hinweislinie über Hilfslinie ist Z-LES-1 (`hinweislinie_kreuzt_hilfslinie`), das
+# Blatt besteht.
 OEFFNEN_SCHREIBEN = 1     # swOpenDocOptions_Silent (ohne ReadOnly: die Kopie wird verändert)
 SPEICHERN_STILL = 1       # swSaveAsOptions_Silent
 SUFFIX = 2                # swDimensionTextParts_e.swDimensionTextSuffix
@@ -165,7 +170,9 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
         assert len(ist["masse"]) == z["masse"]["gesetzt"], (len(ist["masse"]), z["masse"])
         uebergabe = set(z["meldungen"])
         luecke = set() if felder else Z1_5_SCHRIFTFELD
-        aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe
+        # Z-LES-1 ist Hinweisregel und macht `ok` nie False; seit Z-LES-2 scharf ist `lesbarkeit` False und zieht die
+        # Z-LES-1-Hinweise derselben Prüfung mit (Lauf B, LochbildZ): sie zählen hier nicht als hart.
+        aus_dem_lesen = [m for m in b["maengel"] if m["text"] not in uebergabe and m["regel"] != "Z-LES-1"
                          and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False
                          and (m["pruefung"], m["regel"], m["merkmal"]) not in luecke]
         assert aus_dem_lesen == [], aus_dem_lesen
@@ -177,10 +184,22 @@ def test_zeichnung_pruefen(capsys, tmp_path, request, spec, bestanden, rueckfall
             assert p["schriftfeld"]["ok"] is True and p["sammelangaben"]["ok"] is True, b["maengel"]
         if spec == "buchse_z.yaml":
             assert oe_linear, "Längsschnitt der Buchse ohne lineare Ø-Maße"
+            # Rückleser-Geometrie (Plan 2026-12-05 Task 8): jedes Maß außer Winkelmaßen mit Zahl, Maßlinie, Pfeilen;
+            # jede Ansicht mit Kanten, jede Angabe mit Hinweislinien (Liste, auch leer), der Schnitt mit Schnittlinie
+            ohne = [m["name"] for m in ist["masse"] if m["art"] != "winkel"
+                    and (m["zahl"] is None or m["masslinie"] is None or m["pfeile"] is None)]
+            assert not ohne, ohne
+            assert all(v["kanten"] for v in ist["ansichten"]), [v["name"] for v in ist["ansichten"] if not v["kanten"]]
+            assert all(isinstance(a["hinweislinien"], list) for a in ist["angaben"]), [
+                a["text"] for a in ist["angaben"] if not isinstance(a["hinweislinien"], list)]
+            schnitte = [v for v in ist["ansichten"] if v["art"] == "schnitt"]
+            assert schnitte and all(v["schnittlinie"] for v in schnitte), schnitte
         assert b["bestanden"] is bestanden, b["maengel"]
         hart = {(m["pruefung"], m["regel"], m["merkmal"]) for m in b["maengel"]
-                if next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
-        if spec == "buchse_z.yaml":   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
+                if m["regel"] != "Z-LES-1"   # Hinweisregel, s. oben
+                and next(p for p in b["pruefungen"] if p["id"] == m["pruefung"])["ok"] is False}
+        if spec in ("buchse_z.yaml", "lochbild_z.yaml"):   # Rückfall: nur die Lücke des Schriftfelds; Krampe: nichts
+            # (Lochbild bis 04.12.2026 fälschlich unter der Erwartung der Spannplatte Z, Plan 2026-12-04 Punkt 9)
             assert hart == luecke, b["maengel"]
         else:   # Spannplatte Z: nur die Rauheit an einer von zwei Taschen (offene Nutzerentscheidung)
             assert {r for _, r, _ in hart} == {"Z-TOL-4"}, b["maengel"]
@@ -241,18 +260,32 @@ def _mangelmenge(bericht: dict) -> Counter:
     return Counter((m["pruefung"], m["regel"], m["merkmal"], m["text"]) for m in bericht["maengel"])
 
 
-def _neue_maengel(capsys, spec_pfad: Path, lauf: str, kopie: Path, ersetzt=frozenset()) -> tuple[list[tuple], dict]:
+# Review M4: in der Kopie erwartete Lücken der Geometrie – ohne PDF die Texte; mit dem geteilten PDF des Originals
+# fehlen neu eingefügte oder geänderte Texte (Kasten einer Notiz, Maßzahl). Nie erwartet: Kreislage, Schnittlinie u. a.
+_KOPIE_ERWARTET = re.compile(r"^GEOMETRIE_UNGELESEN: (?:Blatt – Texte: kein PDF"
+                             r"|.+ – (?:Kasten|Maßzahl) .+: kein Text im PDF am Anker)$")
+
+
+def _neue_maengel(capsys, spec_pfad: Path, lauf: str, kopie: Path, ersetzt=frozenset(),
+                  entfallen=()) -> tuple[list[tuple], dict]:
     """Bericht des Originals (CLI) und der Kopie (dieselbe Kette mit einem Leser, der die Kopie liest); zurück: die
     Mängel, die nur die Kopie hat, und ihr Bericht. `ersetzt`: (Prüfung, Regel, Merkmal) von Mängeln des Originals,
-    die die Änderung durch einen anderen ersetzt (eine geleerte Benennung ist „leer“ statt „nicht auf dem Blatt“)."""
+    die die Änderung durch einen anderen ersetzt (eine geleerte Benennung ist „leer“ statt „nicht auf dem Blatt“).
+    `entfallen`: Namen von Maßen, die die Kopie löscht – Mängel des Originals, deren Text sie nennt, entfallen zu Recht
+    (z. B. `hilfslinie_kreuzt` mit dem gelöschten Maß)."""
     code, basis = _lauf(capsys, "zeichnung", "pruefen", str(spec_pfad), "--lauf", lauf)
     assert code == 0, basis
-    bericht = zeichnung_pruefen(spec_pfad, int(lauf), leser=lambda _pfad, rollen: lies_zeichnung(kopie, rollen))
+    # Task 8: die Kopie teilt das PDF des Originals (Breite der Texte); was sie geändert hat (neue Notiz), steht dort
+    # nicht – GEOMETRIE_UNGELESEN der Kopie ist erwartet
+    pdf = Path(basis["pdf"]) if basis.get("pdf") else None
+    bericht = zeichnung_pruefen(spec_pfad, int(lauf),
+                                leser=lambda _pfad, rollen: lies_zeichnung(kopie, rollen, pdf=pdf))
     assert not [m for m in bericht["meldungen"] if m.startswith("RUECKLESEN_")], bericht["meldungen"]
-    assert not bericht["ist"]["meldungen"], bericht["ist"]["meldungen"]
+    fremd = [m for m in bericht["ist"]["meldungen"] if not _KOPIE_ERWARTET.match(m)]
+    assert not fremd, fremd
     assert not bericht["kopf"]["meldungen"], bericht["kopf"]
     weg = _mangelmenge(basis) - _mangelmenge(bericht)
-    weg = Counter({k: n for k, n in weg.items() if k[:3] not in ersetzt})
+    weg = Counter({k: n for k, n in weg.items() if k[:3] not in ersetzt and not any(e in k[3] for e in entfallen)})
     assert not weg, f"Mängel des Originals fehlen in der Kopie: {sorted(weg.elements())}"
     return sorted((_mangelmenge(bericht) - _mangelmenge(basis)).elements()), bericht
 
@@ -297,7 +330,8 @@ def test_negativ_spannplatte_z(capsys, tmp_path, request, rueckfall):
 
         kopie = _veraendere(drw, "negativ", aendern)
         neu, bericht = _neue_maengel(capsys, spec_pfad, lauf, kopie,
-                                     {("schriftfeld", "Z-SCH-1", "Benennung")} if rueckfall else frozenset())
+                                     {("schriftfeld", "Z-SCH-1", "Benennung")} if rueckfall else frozenset(),
+                                     entfallen=("D2@k1_pfad",))   # das gelöschte Maß 27 (hilfslinie_kreuzt)
         assert (_sha(teil), _sha(drw)) == vorher, "das Original (Teil oder Zeichnung) wurde verändert"
         assert bericht["bestanden"] is False
         regeln = Counter((p, r, m) for p, r, m, _ in neu)

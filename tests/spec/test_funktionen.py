@@ -16,6 +16,11 @@ def test_tabelle_vollstaendig():
 def test_aufloesen_aus_tabelle():
     a = aufloesen({"id": "f3", "typ": "normbohrung", "funktion": "stiftbohrung"})
     assert a["passung"] == "H7" and a["huelle"] is True and a["rauheit"] is None
+    assert a["unbestaetigt"] == []   # Nutzer 29.11.2026: H7 bestätigt
+
+
+def test_unbestaetigter_eintrag_meldet_tabellenwerte():
+    a = aufloesen({"id": "w", "typ": "extrusion", "funktion": "lagersitz_welle"})
     assert "passung" in a["unbestaetigt"]
 
 
@@ -23,7 +28,13 @@ def test_stiftbohrung_ohne_eigene_rauheit():
     """Nutzer 28.11.2026: Stiftbohrungen brauchen keine eigene Rauheitsangabe (Sammelrauheit gilt)."""
     e = lade_funktionen()["stiftbohrung"]
     assert "rauheit" not in e and "rauheit" not in e["beleg"] and "Nutzer 28.11.2026" in e["quelle"]
-    assert e["passung"] == "H7" and e["beleg"]["passung"] == "C" and e["bestaetigt"] is False
+    assert e["passung"] == "H7" and e["beleg"]["passung"] == "C"
+
+
+def test_stiftbohrung_h7_bestaetigt():
+    """Nutzer 29.11.2026 „Ja, H7“: bestätigt, der Beleg der Passung bleibt C (Quelle nennt die Bestätigung)."""
+    e = lade_funktionen()["stiftbohrung"]
+    assert e["bestaetigt"] is True and e["beleg"]["passung"] == "C" and "Nutzer 29.11.2026" in e["quelle"]
 
 
 def test_feature_ueberschreibt_tabelle():
